@@ -412,4 +412,103 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
             Assert.Null(basics);
         });
     }
+
+    [Fact]
+    public async Task UpdateClientBasicsAsync_ExistingClient_UsesSingleReadCommandAndPreservesChildCollections()
+    {
+        string clientId = "basics-single-read-" + Guid.NewGuid().ToString("N");
+        Client model = MakeClient(clientId, "Original Basics Name", "Original Basics Description");
+        model.PostLogoutRedirectUris = new List<string> { "https://localhost:5001/signout-callback-oidc" };
+        model.AllowedCorsOrigins = new List<string> { "https://localhost:5001" };
+        model.Properties = new Dictionary<string, string> { ["custom:tag"] = "keep-me" };
+        await SeedAsync(model);
+
+        _factory.ConfigurationCommands.Reset();
+
+        AdminMutationResult result = default!;
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientOverviewService service = sp.GetRequiredService<IClientOverviewService>();
+            result = await service.UpdateClientBasicsAsync(
+                ClientId.Create(clientId),
+                "Updated Basics Name",
+                "Updated Basics Description");
+        });
+
+        Assert.True(result.Succeeded, result.ErrorMessage);
+        Assert.Equal(1, _factory.ConfigurationCommands.ReadCount);
+        string sql = Assert.Single(_factory.ConfigurationCommands.Commands,
+            c => c.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain("ClientScopes", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ClientCorsOrigins", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ClientPostLogoutRedirectUris", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"ClientClaims\"", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ClientIdPRestrictions", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ClientProperties", sql, StringComparison.Ordinal);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            Duende.IdentityServer.EntityFramework.Entities.Client persisted = await configDb.Clients
+                .AsNoTracking()
+                .AsSplitQuery()
+                .Include(c => c.AllowedGrantTypes)
+                .Include(c => c.RedirectUris)
+                .Include(c => c.PostLogoutRedirectUris)
+                .Include(c => c.AllowedCorsOrigins)
+                .Include(c => c.AllowedScopes)
+                .Include(c => c.ClientSecrets)
+                .Include(c => c.Properties)
+                .SingleAsync(c => c.ClientId == clientId);
+
+            Assert.Equal("Updated Basics Name", persisted.ClientName);
+            Assert.Equal("Updated Basics Description", persisted.Description);
+            Assert.Equal(new[] { "authorization_code" }, persisted.AllowedGrantTypes.Select(g => g.GrantType));
+            Assert.Equal(2, persisted.RedirectUris.Count);
+            Assert.Single(persisted.PostLogoutRedirectUris);
+            Assert.Single(persisted.AllowedCorsOrigins);
+            Assert.Equal(3, persisted.AllowedScopes.Count);
+            Assert.Single(persisted.ClientSecrets);
+            Assert.Contains(persisted.Properties, p => p.Key == "custom:tag" && p.Value == "keep-me");
+        });
+    }
+
+    [Fact]
+    public async Task UpdateClientBasicsAsync_InvalidDuendeConfiguration_PreservesErrorWithoutMutating()
+    {
+        string clientId = "basics-invalid-config-" + Guid.NewGuid().ToString("N");
+        Client model = MakeClient(clientId, "Original Invalid Name", "Original Invalid Description",
+            requireClientSecret: true);
+        model.ClientSecrets = new List<Secret>();
+        await SeedAsync(model);
+
+        _factory.ConfigurationCommands.Reset();
+
+        AdminMutationResult result = default!;
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientOverviewService service = sp.GetRequiredService<IClientOverviewService>();
+            result = await service.UpdateClientBasicsAsync(
+                ClientId.Create(clientId),
+                "Should Not Persist",
+                "Should Not Persist Description");
+        });
+
+        Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+        Assert.True(result.Errors.ContainsKey("Input.ClientName"));
+        Assert.Equal(1, _factory.ConfigurationCommands.ReadCount);
+        Assert.DoesNotContain(_factory.ConfigurationCommands.Commands,
+            c => c.TrimStart().StartsWith("UPDATE", StringComparison.OrdinalIgnoreCase));
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            Duende.IdentityServer.EntityFramework.Entities.Client persisted = await sp
+                .GetRequiredService<ConfigurationDbContext>().Clients
+                .AsNoTracking()
+                .SingleAsync(c => c.ClientId == clientId);
+
+            Assert.Equal("Original Invalid Name", persisted.ClientName);
+            Assert.Equal("Original Invalid Description", persisted.Description);
+        });
+    }
 }

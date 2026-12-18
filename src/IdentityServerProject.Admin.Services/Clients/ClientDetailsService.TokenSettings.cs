@@ -86,7 +86,7 @@ public partial class ClientDetailsService
         if (errors.HasErrors)
             return await DenyTokenSettingsValidationFailureAsync(clientId, errors, cancellationToken);
 
-        Client? client = await LoadCompleteClientAsync(clientId, true, cancellationToken);
+        Client? client = await LoadTrackedClientForScalarUpdateAsync(clientId, cancellationToken);
 
         if (client is null)
             return await DenyTokenSettingsClientNotFoundAsync(clientId, cancellationToken);
@@ -111,30 +111,28 @@ public partial class ClientDetailsService
             if (validationError is not null)
                 return await DenyTokenSettingsInvalidConfigurationAsync(clientId, client, validationError, cancellationToken);
 
-            Client trackedClient = await _configurationDbContext.Clients
-                .FirstAsync(c => c.ClientId == clientId, cancellationToken);
             var oldValues = new ClientTokenSettingsAuditValue(
-                TokenLifetime.FromSeconds(trackedClient.AccessTokenLifetime),
-                TokenLifetime.FromSeconds(trackedClient.IdentityTokenLifetime),
-                trackedClient.RequireConsent,
-                trackedClient.AllowOfflineAccess,
+                TokenLifetime.FromSeconds(client.AccessTokenLifetime),
+                TokenLifetime.FromSeconds(client.IdentityTokenLifetime),
+                client.RequireConsent,
+                client.AllowOfflineAccess,
                 new RefreshTokenSettings
                 {
-                    Usage = (TokenUsage)trackedClient.RefreshTokenUsage,
-                    Expiration = (TokenExpiration)trackedClient.RefreshTokenExpiration,
-                    AbsoluteLifetime = TokenLifetime.FromSeconds(trackedClient.AbsoluteRefreshTokenLifetime),
-                    SlidingLifetime = TokenLifetime.FromSeconds(trackedClient.SlidingRefreshTokenLifetime)
+                    Usage = (TokenUsage)client.RefreshTokenUsage,
+                    Expiration = (TokenExpiration)client.RefreshTokenExpiration,
+                    AbsoluteLifetime = TokenLifetime.FromSeconds(client.AbsoluteRefreshTokenLifetime),
+                    SlidingLifetime = TokenLifetime.FromSeconds(client.SlidingRefreshTokenLifetime)
                 });
-            trackedClient.AccessTokenLifetime = input.AccessTokenLifetime.Seconds;
-            trackedClient.IdentityTokenLifetime = input.IdentityTokenLifetime.Seconds;
-            trackedClient.RequireConsent = input.RequireConsent;
-            trackedClient.AllowOfflineAccess = input.AllowOfflineAccess;
+            client.AccessTokenLifetime = input.AccessTokenLifetime.Seconds;
+            client.IdentityTokenLifetime = input.IdentityTokenLifetime.Seconds;
+            client.RequireConsent = input.RequireConsent;
+            client.AllowOfflineAccess = input.AllowOfflineAccess;
             if (input.AllowOfflineAccess)
             {
-                trackedClient.RefreshTokenUsage = (int)refresh.Usage;
-                trackedClient.RefreshTokenExpiration = (int)refresh.Expiration;
-                trackedClient.AbsoluteRefreshTokenLifetime = refresh.AbsoluteLifetime.Seconds;
-                trackedClient.SlidingRefreshTokenLifetime = refresh.SlidingLifetime.Seconds;
+                client.RefreshTokenUsage = (int)refresh.Usage;
+                client.RefreshTokenExpiration = (int)refresh.Expiration;
+                client.AbsoluteRefreshTokenLifetime = refresh.AbsoluteLifetime.Seconds;
+                client.SlidingRefreshTokenLifetime = refresh.SlidingLifetime.Seconds;
             }
 
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
@@ -147,16 +145,16 @@ public partial class ClientDetailsService
                 clientId, client.ClientName ?? clientId,
                 oldValues,
                 new ClientTokenSettingsAuditValue(
-                    TokenLifetime.FromSeconds(trackedClient.AccessTokenLifetime),
-                    TokenLifetime.FromSeconds(trackedClient.IdentityTokenLifetime),
-                    trackedClient.RequireConsent,
-                    trackedClient.AllowOfflineAccess,
+                    TokenLifetime.FromSeconds(client.AccessTokenLifetime),
+                    TokenLifetime.FromSeconds(client.IdentityTokenLifetime),
+                    client.RequireConsent,
+                    client.AllowOfflineAccess,
                     new RefreshTokenSettings
                     {
-                        Usage = (TokenUsage)trackedClient.RefreshTokenUsage,
-                        Expiration = (TokenExpiration)trackedClient.RefreshTokenExpiration,
-                        AbsoluteLifetime = TokenLifetime.FromSeconds(trackedClient.AbsoluteRefreshTokenLifetime),
-                        SlidingLifetime = TokenLifetime.FromSeconds(trackedClient.SlidingRefreshTokenLifetime)
+                        Usage = (TokenUsage)client.RefreshTokenUsage,
+                        Expiration = (TokenExpiration)client.RefreshTokenExpiration,
+                        AbsoluteLifetime = TokenLifetime.FromSeconds(client.AbsoluteRefreshTokenLifetime),
+                        SlidingLifetime = TokenLifetime.FromSeconds(client.SlidingRefreshTokenLifetime)
                     }
                 ),
                 "Updated token and consent settings"), cancellationToken);

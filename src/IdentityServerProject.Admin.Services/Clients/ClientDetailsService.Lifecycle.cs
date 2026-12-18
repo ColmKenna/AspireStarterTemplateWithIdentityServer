@@ -349,7 +349,7 @@ public partial class ClientDetailsService
         if (errors.HasErrors)
             return await DenyBasicsValidationFailureAsync(clientId, trimmedName, errors, cancellationToken);
 
-        Client? client = await LoadCompleteClientAsync(clientId, true, cancellationToken);
+        Client? client = await LoadTrackedClientForScalarUpdateAsync(clientId, cancellationToken);
 
         if (client is null)
             return await DenyBasicsClientNotFoundAsync(clientId, trimmedName, cancellationToken);
@@ -363,10 +363,8 @@ public partial class ClientDetailsService
             if (validationError is not null)
                 return await DenyBasicsInvalidConfigurationAsync(clientId, trimmedName, validationError, cancellationToken);
 
-            Client trackedClient = await _configurationDbContext.Clients
-                .FirstAsync(c => c.ClientId == clientId, cancellationToken);
-            trackedClient.ClientName = trimmedName;
-            trackedClient.Description = trimmedDescription;
+            client.ClientName = trimmedName;
+            client.Description = trimmedDescription;
 
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
 

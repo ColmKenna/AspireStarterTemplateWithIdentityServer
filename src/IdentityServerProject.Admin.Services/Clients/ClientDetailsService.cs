@@ -59,6 +59,16 @@ public partial class ClientDetailsService(
         return await query.FirstOrDefaultAsync(client => client.ClientId == clientId, cancellationToken);
     }
 
+    private Task<Client?> LoadTrackedClientForScalarUpdateAsync(
+        string clientId,
+        CancellationToken cancellationToken) =>
+        _configurationDbContext.Clients
+            .Include(client => client.AllowedGrantTypes)
+            .Include(client => client.RedirectUris)
+            .Include(client => client.ClientSecrets)
+            .AsSingleQuery()
+            .FirstOrDefaultAsync(client => client.ClientId == clientId, cancellationToken);
+
     private async Task<string?> ValidateClientAsync(
         Duende.IdentityServer.Models.Client proposed,
         CancellationToken cancellationToken)

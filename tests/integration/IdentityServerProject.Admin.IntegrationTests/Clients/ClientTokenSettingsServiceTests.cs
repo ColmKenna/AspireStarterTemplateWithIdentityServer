@@ -241,4 +241,154 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
             Assert.Equal(300, persisted.IdentityTokenLifetime);
         });
     }
+
+    [Fact]
+    public async Task UpdateClientTokenSettingsAsync_ConfidentialClient_UsesSingleReadCommandAndPreservesChildCollections()
+    {
+        string clientId = "token-settings-single-read-" + Guid.NewGuid().ToString("N");
+        await SeedClientAsync(new Client
+        {
+            ClientId = clientId,
+            ClientName = "Confidential Token Settings Client",
+            RequireClientSecret = true,
+            RequirePkce = true,
+            AllowedGrantTypes = new[] { "authorization_code" },
+            RedirectUris = new[] { "https://example.test/callback" },
+            PostLogoutRedirectUris = new[] { "https://example.test/signout" },
+            AllowedCorsOrigins = new[] { "https://example.test" },
+            AllowedScopes = new[] { "openid", "profile" },
+            ClientSecrets = new[] { new Secret("hashed_secret") },
+            Properties = new Dictionary<string, string> { ["custom:tag"] = "keep-me" },
+            AccessTokenLifetime = 3600,
+            IdentityTokenLifetime = 300,
+            RequireConsent = false,
+            AllowOfflineAccess = false,
+            RefreshTokenUsage = TokenUsage.ReUse,
+            RefreshTokenExpiration = TokenExpiration.Absolute,
+            AbsoluteRefreshTokenLifetime = 86400,
+            SlidingRefreshTokenLifetime = 43200
+        });
+
+        _factory.ConfigurationCommands.Reset();
+
+        AdminMutationResult updateResult = default!;
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientTokenSettingsService service = sp.GetRequiredService<IClientTokenSettingsService>();
+            var input = new ClientTokenSettingsInputModel
+            {
+                AccessTokenLifetime = TokenLifetime.FromSeconds(7200),
+                IdentityTokenLifetime = TokenLifetime.FromSeconds(600),
+                RequireConsent = true,
+                AllowOfflineAccess = true,
+                RefreshToken = new RefreshTokenSettings
+                {
+                    Usage = TokenUsage.OneTimeOnly,
+                    Expiration = TokenExpiration.Sliding,
+                    AbsoluteLifetime = TokenLifetime.FromSeconds(172800),
+                    SlidingLifetime = TokenLifetime.FromSeconds(72000)
+                }
+            };
+
+            updateResult = await service.UpdateClientTokenSettingsAsync(ClientId.Create(clientId), input);
+        });
+
+        Assert.True(updateResult.Succeeded, updateResult.ErrorMessage);
+        Assert.Equal(1, _factory.ConfigurationCommands.ReadCount);
+        string sql = Assert.Single(_factory.ConfigurationCommands.Commands,
+            c => c.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain("ClientScopes", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ClientCorsOrigins", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ClientPostLogoutRedirectUris", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"ClientClaims\"", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ClientIdPRestrictions", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ClientProperties", sql, StringComparison.Ordinal);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            Duende.IdentityServer.EntityFramework.Entities.Client persisted = await configDb.Clients
+                .AsNoTracking()
+                .AsSplitQuery()
+                .Include(c => c.AllowedGrantTypes)
+                .Include(c => c.RedirectUris)
+                .Include(c => c.PostLogoutRedirectUris)
+                .Include(c => c.AllowedCorsOrigins)
+                .Include(c => c.AllowedScopes)
+                .Include(c => c.ClientSecrets)
+                .Include(c => c.Properties)
+                .SingleAsync(c => c.ClientId == clientId);
+
+            Assert.Equal(7200, persisted.AccessTokenLifetime);
+            Assert.Equal(600, persisted.IdentityTokenLifetime);
+            Assert.True(persisted.RequireConsent);
+            Assert.True(persisted.AllowOfflineAccess);
+            Assert.Equal((int)TokenUsage.OneTimeOnly, persisted.RefreshTokenUsage);
+            Assert.Equal((int)TokenExpiration.Sliding, persisted.RefreshTokenExpiration);
+            Assert.Equal(172800, persisted.AbsoluteRefreshTokenLifetime);
+            Assert.Equal(72000, persisted.SlidingRefreshTokenLifetime);
+
+            Assert.Equal(new[] { "authorization_code" }, persisted.AllowedGrantTypes.Select(g => g.GrantType));
+            Assert.Single(persisted.RedirectUris);
+            Assert.Single(persisted.PostLogoutRedirectUris);
+            Assert.Single(persisted.AllowedCorsOrigins);
+            Assert.Equal(2, persisted.AllowedScopes.Count);
+            Assert.Single(persisted.ClientSecrets);
+            Assert.Contains(persisted.Properties, p => p.Key == "custom:tag" && p.Value == "keep-me");
+        });
+    }
+
+    [Fact]
+    public async Task UpdateClientTokenSettingsAsync_InvalidDuendeConfiguration_PreservesErrorWithoutMutating()
+    {
+        string clientId = "token-settings-invalid-config-" + Guid.NewGuid().ToString("N");
+        await SeedClientAsync(new Client
+        {
+            ClientId = clientId,
+            ClientName = "Invalid Config Token Settings Client",
+            RequireClientSecret = true,
+            RequirePkce = true,
+            AllowedGrantTypes = new[] { "authorization_code" },
+            RedirectUris = new[] { "https://example.test/callback" },
+            ClientSecrets = Array.Empty<Secret>(),
+            AccessTokenLifetime = 3600,
+            IdentityTokenLifetime = 300,
+            RequireConsent = false,
+            AllowOfflineAccess = false
+        });
+
+        _factory.ConfigurationCommands.Reset();
+
+        AdminMutationResult result = default!;
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientTokenSettingsService service = sp.GetRequiredService<IClientTokenSettingsService>();
+            result = await service.UpdateClientTokenSettingsAsync(ClientId.Create(clientId),
+                new ClientTokenSettingsInputModel
+                {
+                    AccessTokenLifetime = TokenLifetime.FromSeconds(7200),
+                    IdentityTokenLifetime = TokenLifetime.FromSeconds(600),
+                    RequireConsent = true,
+                    AllowOfflineAccess = false
+                });
+        });
+
+        Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+        Assert.True(result.Errors.ContainsKey("Input.AccessTokenLifetime"));
+        Assert.Equal(1, _factory.ConfigurationCommands.ReadCount);
+        Assert.DoesNotContain(_factory.ConfigurationCommands.Commands,
+            c => c.TrimStart().StartsWith("UPDATE", StringComparison.OrdinalIgnoreCase));
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            Duende.IdentityServer.EntityFramework.Entities.Client persisted = await sp
+                .GetRequiredService<ConfigurationDbContext>().Clients
+                .AsNoTracking()
+                .SingleAsync(c => c.ClientId == clientId);
+
+            Assert.Equal(3600, persisted.AccessTokenLifetime);
+            Assert.Equal(300, persisted.IdentityTokenLifetime);
+            Assert.False(persisted.RequireConsent);
+        });
+    }
 }
