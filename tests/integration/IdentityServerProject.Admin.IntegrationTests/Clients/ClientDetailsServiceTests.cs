@@ -414,6 +414,150 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
+    public async Task ToggleClientStatusAsync_UsesSplitQueriesAndFiltersDisabledAtProperty()
+    {
+        string clientId = "toggle-split-" + Guid.NewGuid().ToString("N");
+        Client model = MakeClient(clientId, "Toggle Split Client", enabled: true);
+        model.AllowedCorsOrigins = Enumerable.Range(0, 10)
+            .Select(i => $"https://origin-{i}.example.test")
+            .ToList();
+        model.Properties = Enumerable.Range(0, 10)
+            .ToDictionary(i => $"custom:prop{i}", i => $"value-{i}");
+        await SeedAsync(model);
+
+        _factory.ConfigurationCommands.Reset();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientOverviewService service = sp.GetRequiredService<IClientOverviewService>();
+            bool disabled = await service.ToggleClientStatusAsync(ClientId.Create(clientId));
+            Assert.True(disabled);
+        });
+
+        AssertSplitLifecycleQueries(_factory.ConfigurationCommands, expectedPropertiesRows: 0, expectedCorsRows: 10);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            Duende.IdentityServer.EntityFramework.Entities.Client entity = await configDb.Clients
+                .AsNoTracking()
+                .Include(c => c.Properties)
+                .SingleAsync(c => c.ClientId == clientId);
+
+            Assert.False(entity.Enabled);
+            Assert.Equal(11, entity.Properties.Count);
+            Assert.Contains(entity.Properties, p => p.Key == ClientDetailsService.DisabledAtPropertyKey);
+            for (int i = 0; i < 10; i++)
+                Assert.Contains(entity.Properties, p => p.Key == $"custom:prop{i}" && p.Value == $"value-{i}");
+        });
+
+        _factory.ConfigurationCommands.Reset();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientOverviewService service = sp.GetRequiredService<IClientOverviewService>();
+            bool reEnabled = await service.ToggleClientStatusAsync(ClientId.Create(clientId));
+            Assert.True(reEnabled);
+        });
+
+        AssertSplitLifecycleQueries(_factory.ConfigurationCommands, expectedPropertiesRows: 1, expectedCorsRows: 10);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            Duende.IdentityServer.EntityFramework.Entities.Client entity = await configDb.Clients
+                .AsNoTracking()
+                .Include(c => c.Properties)
+                .SingleAsync(c => c.ClientId == clientId);
+
+            Assert.True(entity.Enabled);
+            Assert.Equal(10, entity.Properties.Count);
+            Assert.DoesNotContain(entity.Properties, p => p.Key == ClientDetailsService.DisabledAtPropertyKey);
+            for (int i = 0; i < 10; i++)
+                Assert.Contains(entity.Properties, p => p.Key == $"custom:prop{i}" && p.Value == $"value-{i}");
+        });
+    }
+
+    [Fact]
+    public async Task DeleteClientAsync_UsesSplitQueriesAndFiltersDisabledAtProperty()
+    {
+        string clientId = "delete-split-" + Guid.NewGuid().ToString("N");
+        Client model = MakeClient(clientId, "Delete Split Client", enabled: false);
+        model.AllowedCorsOrigins = Enumerable.Range(0, 10)
+            .Select(i => $"https://delete-origin-{i}.example.test")
+            .ToList();
+        model.Properties = Enumerable.Range(1, 9)
+            .ToDictionary(i => $"custom:prop{i}", i => $"value-{i}");
+        model.Properties[ClientDetailsService.DisabledAtPropertyKey] =
+            DateTime.UtcNow.AddDays(-91).ToString("O");
+        await SeedAsync(model);
+
+        int entityId = 0;
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            entityId = await configDb.Clients
+                .Where(c => c.ClientId == clientId)
+                .Select(c => c.Id)
+                .SingleAsync();
+        });
+
+        _factory.ConfigurationCommands.Reset();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientOverviewService service = sp.GetRequiredService<IClientOverviewService>();
+            ClientDeleteResult result = await service.DeleteClientAsync(ClientId.Create(clientId));
+            Assert.True(result.Success, result.ErrorMessage);
+        });
+
+        AssertSplitLifecycleQueries(_factory.ConfigurationCommands, expectedPropertiesRows: 1, expectedCorsRows: 10);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            Assert.False(await configDb.Clients.AnyAsync(c => c.ClientId == clientId));
+            Assert.Equal(0, await configDb.Set<ClientProperty>().CountAsync(p => p.ClientId == entityId));
+            Assert.Equal(0, await configDb.Set<ClientCorsOrigin>().CountAsync(o => o.ClientId == entityId));
+        });
+    }
+
+    private static void AssertSplitLifecycleQueries(
+        ConfigurationDbCommandCounter counter,
+        int expectedPropertiesRows,
+        int expectedCorsRows)
+    {
+        string[] selectCommands = counter.Commands
+            .Where(c => c.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        IReadOnlyList<int> rowCounts = counter.SelectRowCounts;
+
+        Assert.True(
+            counter.ReadCount == 3 && selectCommands.Length == 3,
+            $"Expected 3 SELECT commands, got {selectCommands.Length} with row counts [{string.Join(", ", rowCounts)}].\nSQL:\n{string.Join("\n---\n", selectCommands)}");
+
+        string rootSql = selectCommands[0];
+        Assert.DoesNotContain("ClientProperties", rootSql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ClientCorsOrigins", rootSql, StringComparison.Ordinal);
+        Assert.Equal(1, rowCounts[0]);
+
+        int propertiesIndex = Array.FindIndex(selectCommands,
+            sql => sql.Contains("ClientProperties", StringComparison.Ordinal));
+        Assert.True(propertiesIndex > 0, "Expected a dedicated SELECT for ClientProperties.");
+        Assert.DoesNotContain("ClientCorsOrigins", selectCommands[propertiesIndex], StringComparison.Ordinal);
+        Assert.Contains(ClientDetailsService.DisabledAtPropertyKey, selectCommands[propertiesIndex],
+            StringComparison.Ordinal);
+        Assert.Equal(expectedPropertiesRows, rowCounts[propertiesIndex]);
+
+        int corsIndex = Array.FindIndex(selectCommands,
+            sql => sql.Contains("ClientCorsOrigins", StringComparison.Ordinal));
+        Assert.True(corsIndex > 0, "Expected a dedicated SELECT for ClientCorsOrigins.");
+        Assert.NotEqual(propertiesIndex, corsIndex);
+        Assert.DoesNotContain("ClientProperties", selectCommands[corsIndex], StringComparison.Ordinal);
+        Assert.Equal(expectedCorsRows, rowCounts[corsIndex]);
+    }
+
+    [Fact]
     public async Task UpdateClientBasicsAsync_ExistingClient_UsesSingleReadCommandAndPreservesChildCollections()
     {
         string clientId = "basics-single-read-" + Guid.NewGuid().ToString("N");

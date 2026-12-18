@@ -160,7 +160,8 @@ public partial class ClientDetailsService
                         IsolationLevel.Serializable, cancellationToken);
 
                 Client? client = await _configurationDbContext.Clients
-                    .Include(c => c.Properties)
+                    .AsSplitQuery()
+                    .Include(c => c.Properties.Where(p => p.Key == DisabledAtPropertyKey))
                     .Include(c => c.AllowedCorsOrigins)
                     .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken);
                 if (client is null)
@@ -252,7 +253,8 @@ public partial class ClientDetailsService
                         IsolationLevel.Serializable, cancellationToken);
 
                 Client? client = await _configurationDbContext.Clients
-                    .Include(c => c.Properties)
+                    .AsSplitQuery()
+                    .Include(c => c.Properties.Where(p => p.Key == DisabledAtPropertyKey))
                     .Include(c => c.AllowedCorsOrigins)
                     .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken);
                 if (client is null)
