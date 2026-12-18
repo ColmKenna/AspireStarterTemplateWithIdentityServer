@@ -135,8 +135,57 @@ public class ClientAuthenticationValidatorTests
             ["Front-channel logout URI must be an absolute HTTP or HTTPS URL within the configured length limit."],
             errors["Input.FrontChannelLogoutUri"]);
         Assert.Equal(
-            ["Back-channel logout URI must be an absolute HTTP or HTTPS URL within the configured length limit."],
+            ["Back-channel logout URI must be an absolute HTTPS URL targeting an allowed public host within the configured length limit."],
             errors["Input.BackChannelLogoutUri"]);
+    }
+
+    [Theory]
+    [InlineData("http://client.example.com/logout")]
+    [InlineData("https://127.0.0.1/logout")]
+    [InlineData("https://localhost:7203/logout")]
+    [InlineData("https://169.254.169.254/latest/meta-data/")]
+    [InlineData("https://10.0.0.1/logout")]
+    [InlineData("https://[::ffff:127.0.0.1]/logout")]
+    [InlineData("https://user:pass@client.example.com/logout")]
+    public void ValidateAndNormalize_StrictPolicy_RejectsUnsafeBackChannelLogoutUris(string unsafeUri)
+    {
+        var errors = new ValidationErrorDictionary();
+
+        ClientAuthenticationValidator.ValidateAndNormalize(
+            grantTypes: ["authorization_code"],
+            redirectUris: ["https://client.example.com/callback"],
+            postLogoutRedirectUris: [],
+            corsOrigins: [],
+            errors: errors,
+            fieldPrefix: "Input.",
+            requireGrantType: true,
+            validateLogoutUris: true,
+            backChannelLogoutUri: unsafeUri);
+
+        Assert.True(errors.HasErrors);
+        Assert.Contains("Input.BackChannelLogoutUri", errors.Keys);
+    }
+
+    [Fact]
+    public void ValidateAndNormalize_DevelopmentPolicy_AllowsLocalhostBackChannelLogoutUri()
+    {
+        var errors = new ValidationErrorDictionary();
+        BackChannelLogoutPolicy devPolicy = BackChannelLogoutPolicy.Create(isDevelopmentOrTesting: true);
+
+        NormalizedClientAuthentication result = ClientAuthenticationValidator.ValidateAndNormalize(
+            grantTypes: ["authorization_code"],
+            redirectUris: ["https://localhost:7203/signin-oidc"],
+            postLogoutRedirectUris: [],
+            corsOrigins: [],
+            errors: errors,
+            fieldPrefix: "Input.",
+            requireGrantType: true,
+            validateLogoutUris: true,
+            backChannelLogoutUri: " https://localhost:7203/backchannel-logout ",
+            backChannelLogoutPolicy: devPolicy);
+
+        Assert.False(errors.HasErrors);
+        Assert.Equal("https://localhost:7203/backchannel-logout", result.BackChannelLogoutUri);
     }
 
     [Fact]

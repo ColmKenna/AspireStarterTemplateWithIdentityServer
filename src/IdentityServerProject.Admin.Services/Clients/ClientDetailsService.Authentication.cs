@@ -86,7 +86,8 @@ public partial class ClientDetailsService
             requireGrantType: true,
             validateLogoutUris: true,
             frontChannelLogoutUri: input.FrontChannelLogoutUri,
-            backChannelLogoutUri: input.BackChannelLogoutUri);
+            backChannelLogoutUri: input.BackChannelLogoutUri,
+            backChannelLogoutPolicy: _backChannelLogoutPolicy);
 
         List<string> grantTypes = normalizedAuth.GrantTypes;
         List<string> redirectUris = normalizedAuth.RedirectUris;

@@ -1,0 +1,179 @@
+using System.Net;
+using IdentityServerProject.Services.Validation;
+
+namespace IdentityServerProject.Admin.UnitTests.Validation;
+
+public class BackChannelLogoutUriValidationTests
+{
+    [Theory]
+    [InlineData("https://client.example.com/backchannel-logout")]
+    [InlineData("https://client.example.com:8443/signout-oidc")]
+    [InlineData("https://93.184.216.34/logout")]
+    [InlineData("https://[2606:2800:220:1:248:1893:25c8:1946]/logout")]
+    public void IsValidBackChannelLogoutUri_StrictPolicy_AllowsPublicHttpsUris(string uri)
+    {
+        Assert.True(UriValidationHelper.IsValidBackChannelLogoutUri(
+            uri, ValidationConstants.MaxLogoutUriLength, BackChannelLogoutPolicy.Strict));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("/relative/logout")]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("ftp://client.example.com/logout")]
+    [InlineData("http://client.example.com/logout")]
+    [InlineData("https://user:pass@client.example.com/logout")]
+    [InlineData("https://user@client.example.com/logout")]
+    [InlineData("https://@client.example.com/logout")]
+    public void IsValidBackChannelLogoutUri_StrictPolicy_RejectsUnsafeSchemesAndUserInfo(string? uri)
+    {
+        Assert.False(UriValidationHelper.IsValidBackChannelLogoutUri(
+            uri, ValidationConstants.MaxLogoutUriLength, BackChannelLogoutPolicy.Strict));
+    }
+
+    [Theory]
+    [InlineData("https://localhost/logout")]
+    [InlineData("https://localhost:7203/logout")]
+    [InlineData("https://LOCALHOST./logout")]
+    [InlineData("https://app.localhost/logout")]
+    [InlineData("https://127.0.0.1/logout")]
+    [InlineData("https://127.0.0.2:5001/logout")]
+    [InlineData("https://127.255.255.254/logout")]
+    [InlineData("https://[::1]/logout")]
+    [InlineData("https://[::1]:7203/logout")]
+    [InlineData("https://[::ffff:127.0.0.1]/logout")]
+    [InlineData("https://[::ffff:7f00:1]/logout")]
+    public void IsValidBackChannelLogoutUri_StrictPolicy_RejectsLoopback(string uri)
+    {
+        Assert.False(UriValidationHelper.IsValidBackChannelLogoutUri(
+            uri, ValidationConstants.MaxLogoutUriLength, BackChannelLogoutPolicy.Strict));
+    }
+
+    [Theory]
+    [InlineData("https://169.254.169.254/latest/meta-data/")]
+    [InlineData("https://169.254.0.1/logout")]
+    [InlineData("https://[fe80::1]/logout")]
+    [InlineData("https://[::ffff:169.254.169.254]/logout")]
+    [InlineData("https://0.0.0.0/logout")]
+    [InlineData("https://0.1.2.3/logout")]
+    [InlineData("https://[::]/logout")]
+    [InlineData("https://[::ffff:0.0.0.0]/logout")]
+    [InlineData("https://224.0.0.1/logout")]
+    [InlineData("https://255.255.255.255/logout")]
+    [InlineData("https://[ff02::1]/logout")]
+    public void IsValidBackChannelLogoutUri_StrictPolicy_RejectsLinkLocalUnspecifiedAndMulticast(string uri)
+    {
+        Assert.False(UriValidationHelper.IsValidBackChannelLogoutUri(
+            uri, ValidationConstants.MaxLogoutUriLength, BackChannelLogoutPolicy.Strict));
+    }
+
+    [Theory]
+    [InlineData("https://10.0.0.1/logout")]
+    [InlineData("https://10.255.255.254/logout")]
+    [InlineData("https://172.16.0.1/logout")]
+    [InlineData("https://172.31.255.254/logout")]
+    [InlineData("https://192.168.0.1/logout")]
+    [InlineData("https://192.168.1.100:8443/logout")]
+    [InlineData("https://100.64.0.1/logout")]
+    [InlineData("https://[fc00::1]/logout")]
+    [InlineData("https://[fd12:3456:789a::1]/logout")]
+    [InlineData("https://[::ffff:10.0.0.1]/logout")]
+    [InlineData("https://[::ffff:172.16.0.1]/logout")]
+    [InlineData("https://[::ffff:192.168.1.1]/logout")]
+    public void IsValidBackChannelLogoutUri_StrictPolicy_RejectsPrivateRanges(string uri)
+    {
+        Assert.False(UriValidationHelper.IsValidBackChannelLogoutUri(
+            uri, ValidationConstants.MaxLogoutUriLength, BackChannelLogoutPolicy.Strict));
+    }
+
+    [Theory]
+    [InlineData("https://localhost:7203/backchannel-logout")]
+    [InlineData("http://localhost:5000/backchannel-logout")]
+    [InlineData("https://127.0.0.1:7203/backchannel-logout")]
+    [InlineData("https://[::1]:7203/backchannel-logout")]
+    [InlineData("http://client.example.com/backchannel-logout")]
+    public void IsValidBackChannelLogoutUri_DevelopmentPolicy_AllowsLoopbackAndHttp(string uri)
+    {
+        BackChannelLogoutPolicy devPolicy = BackChannelLogoutPolicy.Create(isDevelopmentOrTesting: true);
+
+        Assert.True(UriValidationHelper.IsValidBackChannelLogoutUri(
+            uri, ValidationConstants.MaxLogoutUriLength, devPolicy));
+    }
+
+    [Theory]
+    [InlineData("https://169.254.169.254/latest/meta-data/")]
+    [InlineData("https://10.0.0.1/logout")]
+    [InlineData("https://192.168.1.1/logout")]
+    [InlineData("https://0.0.0.0/logout")]
+    [InlineData("https://[::]/logout")]
+    [InlineData("https://[fe80::1]/logout")]
+    [InlineData("https://user:pass@localhost:7203/logout")]
+    public void IsValidBackChannelLogoutUri_DevelopmentPolicy_StillRejectsLinkLocalPrivateUnspecifiedAndUserInfo(string uri)
+    {
+        BackChannelLogoutPolicy devPolicy = BackChannelLogoutPolicy.Create(isDevelopmentOrTesting: true);
+
+        Assert.False(UriValidationHelper.IsValidBackChannelLogoutUri(
+            uri, ValidationConstants.MaxLogoutUriLength, devPolicy));
+    }
+
+    [Fact]
+    public void IsValidBackChannelLogoutUri_ExplicitAllowlist_AllowsConfiguredPrivateHostButStillBlocksMetadata()
+    {
+        var options = new BackChannelLogoutOptions
+        {
+            AllowedHosts = ["10.20.30.40", "169.254.169.254", "0.0.0.0"]
+        };
+        BackChannelLogoutPolicy policy = BackChannelLogoutPolicy.Create(isDevelopmentOrTesting: false, options);
+
+        Assert.True(UriValidationHelper.IsValidBackChannelLogoutUri(
+            "https://10.20.30.40/logout", ValidationConstants.MaxLogoutUriLength, policy));
+
+        // Still requires HTTPS outside Development/Testing
+        Assert.False(UriValidationHelper.IsValidBackChannelLogoutUri(
+            "http://10.20.30.40/logout", ValidationConstants.MaxLogoutUriLength, policy));
+
+        // Link-local metadata and unspecified addresses remain blocked even if listed
+        Assert.False(UriValidationHelper.IsValidBackChannelLogoutUri(
+            "https://169.254.169.254/latest/meta-data/", ValidationConstants.MaxLogoutUriLength, policy));
+        Assert.False(UriValidationHelper.IsValidBackChannelLogoutUri(
+            "https://0.0.0.0/logout", ValidationConstants.MaxLogoutUriLength, policy));
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1", false)]
+    [InlineData("169.254.169.254", false)]
+    [InlineData("10.0.0.1", false)]
+    [InlineData("172.16.0.1", false)]
+    [InlineData("172.31.255.255", false)]
+    [InlineData("192.168.1.1", false)]
+    [InlineData("0.0.0.0", false)]
+    [InlineData("224.0.0.1", false)]
+    [InlineData("::1", false)]
+    [InlineData("::", false)]
+    [InlineData("fe80::1", false)]
+    [InlineData("fc00::1", false)]
+    [InlineData("fd00::1", false)]
+    [InlineData("ff02::1", false)]
+    [InlineData("::ffff:127.0.0.1", false)]
+    [InlineData("::ffff:169.254.169.254", false)]
+    [InlineData("::ffff:10.0.0.1", false)]
+    [InlineData("64:ff9b::10.0.0.1", false)]
+    [InlineData("2002:0a00:0001::1", false)]
+    [InlineData("2001:0000:4136:e378:8000:63bf:3fff:fdd2", false)]
+    [InlineData("93.184.216.34", true)]
+    [InlineData("172.15.255.255", true)]
+    [InlineData("172.32.0.1", true)]
+    [InlineData("2606:2800:220:1:248:1893:25c8:1946", true)]
+    public void IsAllowedBackChannelLogoutIpAddress_StrictPolicy_ClassifiesAddressesAccurately(
+        string ipString,
+        bool expectedAllowed)
+    {
+        IPAddress address = IPAddress.Parse(ipString);
+
+        Assert.Equal(
+            expectedAllowed,
+            UriValidationHelper.IsAllowedBackChannelLogoutIpAddress(address, BackChannelLogoutPolicy.Strict));
+    }
+}

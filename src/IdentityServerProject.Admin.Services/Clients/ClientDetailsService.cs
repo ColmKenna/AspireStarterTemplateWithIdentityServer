@@ -2,6 +2,7 @@ using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.Validation;
 using IdentityServerProject.Services.AuditLogs;
 using IdentityServerProject.Services.Caching;
+using IdentityServerProject.Services.Validation;
 using Microsoft.EntityFrameworkCore;
 using Client = Duende.IdentityServer.EntityFramework.Entities.Client;
 
@@ -12,7 +13,8 @@ public partial class ClientDetailsService(
     IAuditWriter auditWriter,
     IClientConfigurationValidator clientConfigurationValidator,
     TimeProvider timeProvider,
-    IConfigurationStoreCacheInvalidator cacheInvalidator)
+    IConfigurationStoreCacheInvalidator cacheInvalidator,
+    BackChannelLogoutPolicy? backChannelLogoutPolicy = null)
     : IClientOverviewService,
         IClientAuthenticationService,
         IClientPermissionsService,
@@ -29,6 +31,8 @@ public partial class ClientDetailsService(
     public const int MinimumDisabledDaysBeforeDelete = 90;
     private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.Client);
     private readonly IAuditWriter _auditWriter = auditWriter;
+    private readonly BackChannelLogoutPolicy _backChannelLogoutPolicy =
+        backChannelLogoutPolicy ?? BackChannelLogoutPolicy.Strict;
     private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator = cacheInvalidator;
     private readonly IClientConfigurationValidator _clientConfigurationValidator = clientConfigurationValidator;
 

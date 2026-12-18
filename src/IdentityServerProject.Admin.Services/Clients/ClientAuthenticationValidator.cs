@@ -71,7 +71,8 @@ public static class ClientAuthenticationValidator
         bool requireGrantType = false,
         bool validateLogoutUris = false,
         string? frontChannelLogoutUri = null,
-        string? backChannelLogoutUri = null)
+        string? backChannelLogoutUri = null,
+        BackChannelLogoutPolicy? backChannelLogoutPolicy = null)
     {
         ArgumentNullException.ThrowIfNull(errors);
 
@@ -113,11 +114,15 @@ public static class ClientAuthenticationValidator
                 errors.AddError($"{prefix}FrontChannelLogoutUri",
                     "Front-channel logout URI must be an absolute HTTP or HTTPS URL within the configured length limit.");
 
+            BackChannelLogoutPolicy effectiveLogoutPolicy = backChannelLogoutPolicy ?? BackChannelLogoutPolicy.Strict;
             if (normalizedBackChannelLogoutUri is not null &&
-                !UriValidationHelper.IsValidHttpOrHttpsUri(normalizedBackChannelLogoutUri,
-                    ValidationConstants.MaxLogoutUriLength))
+                !UriValidationHelper.IsValidBackChannelLogoutUri(normalizedBackChannelLogoutUri,
+                    ValidationConstants.MaxLogoutUriLength,
+                    effectiveLogoutPolicy))
                 errors.AddError($"{prefix}BackChannelLogoutUri",
-                    "Back-channel logout URI must be an absolute HTTP or HTTPS URL within the configured length limit.");
+                    effectiveLogoutPolicy.RequireHttps
+                        ? "Back-channel logout URI must be an absolute HTTPS URL targeting an allowed public host within the configured length limit."
+                        : "Back-channel logout URI must be an absolute HTTP or HTTPS URL targeting an allowed host within the configured length limit.");
         }
 
         return new NormalizedClientAuthentication(

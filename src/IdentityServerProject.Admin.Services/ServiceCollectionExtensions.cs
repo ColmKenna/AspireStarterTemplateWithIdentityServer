@@ -10,6 +10,7 @@ using IdentityServerProject.Services.Roles;
 using IdentityServerProject.Services.Scopes;
 using IdentityServerProject.Services.SecretReveals;
 using IdentityServerProject.Services.Users;
+using IdentityServerProject.Services.Validation;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Microsoft.Extensions.DependencyInjection;
@@ -27,6 +28,7 @@ public static class IdentityServerAdminServicesCollectionExtensions
     public static IServiceCollection AddIdentityServerAdminServices(this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton(BackChannelLogoutPolicy.Strict);
         services.AddSingleton<ReservedClaimTypePolicy>();
 
         services.AddScoped<IApiResourceListService, ApiResourceListService>();

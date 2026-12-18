@@ -34,9 +34,13 @@ public class AuthenticationInputModel
     public bool BackChannelLogoutSessionRequired { get; set; }
 }
 
-public class AuthenticationModel(IClientAuthenticationService clientAuthenticationService) : PageModel
+public class AuthenticationModel(
+    IClientAuthenticationService clientAuthenticationService,
+    BackChannelLogoutPolicy? backChannelLogoutPolicy = null) : PageModel
 {
     private readonly IClientAuthenticationService _clientAuthenticationService = clientAuthenticationService;
+    private readonly BackChannelLogoutPolicy _backChannelLogoutPolicy =
+        backChannelLogoutPolicy ?? BackChannelLogoutPolicy.Strict;
 
     [BindProperty(SupportsGet = true)] public string Id { get; set; } = string.Empty;
 
@@ -151,7 +155,8 @@ public class AuthenticationModel(IClientAuthenticationService clientAuthenticati
             requireGrantType: true,
             validateLogoutUris: true,
             frontChannelLogoutUri: Input.FrontChannelLogoutUri,
-            backChannelLogoutUri: Input.BackChannelLogoutUri);
+            backChannelLogoutUri: Input.BackChannelLogoutUri,
+            backChannelLogoutPolicy: _backChannelLogoutPolicy);
 
         if (errors.HasErrors)
             ModelState.AddErrors(errors);
