@@ -2,8 +2,14 @@
     <Folder Name="/src/">
         <Project Path="src/AppHost/AppHost.csproj"/>
         <Project Path="src/IdentityServerProject.Admin.Services/IdentityServerProject.Admin.Services.csproj"/>
-        <Project Path="src/IdentityServerProject.Mobile.Core/IdentityServerProject.Mobile.Core.csproj"/>
         <Project Path="src/IdentityServerProject/IdentityServerProject.csproj"/>
+        <Project Path="src/Sales.Api/Sales.Api.csproj"/>
+        <Project Path="src/Sales.Modules.Catalog.Contracts/Sales.Modules.Catalog.Contracts.csproj"/>
+        <Project Path="src/Sales.Modules.Catalog/Sales.Modules.Catalog.csproj"/>
+        <Project Path="src/Sales.Modules.Orders/Sales.Modules.Orders.csproj"/>
+        <Project Path="src/Sales.Modules.Shared/Sales.Modules.Shared.csproj"/>
+        <Project Path="src/Sales.Spa.Bff/Sales.Spa.Bff.csproj"/>
+        <Project Path="src/Sales.Web/Sales.Web.csproj"/>
         <Project Path="src/ServiceDefaults/ServiceDefaults.csproj"/>
     </Folder>
     <Folder Name="/tests/"/>
@@ -12,9 +18,10 @@
     </Folder>
     <Folder Name="/tests/integration/">
         <Project Path="tests/integration/IdentityServerProject.Admin.IntegrationTests/IdentityServerProject.Admin.IntegrationTests.csproj"/>
+        <Project Path="tests/integration/Sales.Platform.IntegrationTests/Sales.Platform.IntegrationTests.csproj"/>
     </Folder>
     <Folder Name="/tests/unit/">
         <Project Path="tests/unit/IdentityServerProject.Admin.UnitTests/IdentityServerProject.Admin.UnitTests.csproj"/>
-        <Project Path="tests/unit/IdentityServerProject.Mobile.Core.UnitTests/IdentityServerProject.Mobile.Core.UnitTests.csproj"/>
+        <Project Path="tests/unit/Sales.Api.UnitTests/Sales.Api.UnitTests.csproj"/>
     </Folder>
 </Solution>

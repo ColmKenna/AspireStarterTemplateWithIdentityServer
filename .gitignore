@@ -453,3 +453,8 @@ FodyWeavers.xsd
 .env*
 !.env.example
 
+# React/Vite SPA dependencies and compiled BFF static bundle output.
+src/Sales.Spa.Client/node_modules/
+src/Sales.Spa.Bff/wwwroot/
+
+

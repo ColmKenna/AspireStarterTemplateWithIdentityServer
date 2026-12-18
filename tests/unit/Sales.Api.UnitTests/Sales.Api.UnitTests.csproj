@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <IsPackable>false</IsPackable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="coverlet.collector" />
+        <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+        <PackageReference Include="Microsoft.NET.Test.Sdk" />
+        <PackageReference Include="xunit" />
+        <PackageReference Include="xunit.runner.visualstudio" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Using Include="Xunit" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\..\..\src\Sales.Modules.Shared\Sales.Modules.Shared.csproj" />
+        <ProjectReference Include="..\..\..\src\Sales.Modules.Catalog.Contracts\Sales.Modules.Catalog.Contracts.csproj" />
+        <ProjectReference Include="..\..\..\src\Sales.Modules.Catalog\Sales.Modules.Catalog.csproj" />
+        <ProjectReference Include="..\..\..\src\Sales.Modules.Orders\Sales.Modules.Orders.csproj" />
+    </ItemGroup>
+
+</Project>

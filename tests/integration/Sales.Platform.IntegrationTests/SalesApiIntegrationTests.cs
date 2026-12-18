@@ -1,0 +1,148 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Sales.Api;
+using Sales.Modules.Catalog.Contracts;
+using Sales.Modules.Orders;
+
+namespace Sales.Platform.IntegrationTests;
+
+public sealed class SalesApiIntegrationTests
+{
+    private static WebApplicationFactory<SalesApiEntryPoint> CreateAuthenticatedFactory() =>
+        new WebApplicationFactory<SalesApiEntryPoint>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.ConfigureTestServices(services =>
+            {
+                services
+                    .AddAuthentication(options =>
+                    {
+                        options.DefaultAuthenticateScheme = TestAuthHandler.SchemeName;
+                        options.DefaultChallengeScheme = TestAuthHandler.SchemeName;
+                    })
+                    .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
+            });
+        });
+
+    [Fact]
+    public async Task InfoAndCatalogItems_ArePubliclyAccessible()
+    {
+        await using var factory = new WebApplicationFactory<SalesApiEntryPoint>()
+            .WithWebHostBuilder(b => b.UseEnvironment("Development"));
+        using HttpClient client = factory.CreateClient();
+
+        using HttpResponseMessage infoResponse = await client.GetAsync("/api/v1/info");
+        Assert.Equal(HttpStatusCode.OK, infoResponse.StatusCode);
+        string infoJson = await infoResponse.Content.ReadAsStringAsync();
+        Assert.Contains("Catalog", infoJson);
+        Assert.Contains("Orders", infoJson);
+
+        using HttpResponseMessage catalogResponse = await client.GetAsync("/api/v1/catalog/items");
+        Assert.Equal(HttpStatusCode.OK, catalogResponse.StatusCode);
+        List<CatalogItemSummary>? items = await catalogResponse.Content.ReadFromJsonAsync<List<CatalogItemSummary>>();
+        Assert.NotNull(items);
+        Assert.True(items!.Count >= 3);
+    }
+
+    [Fact]
+    public async Task OrdersAndCatalogMutations_RequireAuthentication()
+    {
+        await using var factory = new WebApplicationFactory<SalesApiEntryPoint>()
+            .WithWebHostBuilder(b => b.UseEnvironment("Development"));
+        using HttpClient client = factory.CreateClient();
+
+        using HttpResponseMessage ordersResponse = await client.GetAsync("/api/v1/orders");
+        Assert.Equal(HttpStatusCode.Unauthorized, ordersResponse.StatusCode);
+
+        using HttpResponseMessage createItemResponse = await client.PostAsJsonAsync(
+            "/api/v1/catalog/items",
+            new { Sku = "SKU-999", Name = "Unauthorized Item", UnitPrice = 10m });
+        Assert.Equal(HttpStatusCode.Unauthorized, createItemResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task AuthenticatedUserWithApiScope_CanCreateOrder_AndOtherUserGetsForbidden()
+    {
+        await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
+        using HttpClient aliceClient = factory.CreateClient();
+        aliceClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName, "alice|api");
+
+        List<CatalogItemSummary>? items = await aliceClient.GetFromJsonAsync<List<CatalogItemSummary>>("/api/v1/catalog/items");
+        Assert.NotNull(items);
+        Guid catalogItemId = items![0].Id;
+
+        using HttpResponseMessage createOrderResponse = await aliceClient.PostAsJsonAsync(
+            "/api/v1/orders",
+            new CreateOrderRequest(catalogItemId, 2));
+        Assert.Equal(HttpStatusCode.Created, createOrderResponse.StatusCode);
+
+        OrderSummary? createdOrder = await createOrderResponse.Content.ReadFromJsonAsync<OrderSummary>();
+        Assert.NotNull(createdOrder);
+        Assert.Equal("alice", createdOrder!.CustomerSubjectId);
+        Assert.Equal(items[0].UnitPrice * 2, createdOrder.TotalPrice);
+
+        List<OrderSummary>? aliceOrders = await aliceClient.GetFromJsonAsync<List<OrderSummary>>("/api/v1/orders");
+        Assert.Contains(aliceOrders!, o => o.Id == createdOrder.Id);
+
+        using HttpClient bobClient = factory.CreateClient();
+        bobClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName, "bob|api");
+
+        using HttpResponseMessage bobGet = await bobClient.GetAsync($"/api/v1/orders/{createdOrder.Id}");
+        Assert.Equal(HttpStatusCode.Forbidden, bobGet.StatusCode);
+    }
+
+    [Fact]
+    public async Task AuthenticatedUserWithoutApiScope_GetsForbiddenOnOrders()
+    {
+        await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
+        using HttpClient client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName, "alice|profile");
+
+        using HttpResponseMessage response = await client.GetAsync("/api/v1/orders");
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    private sealed class TestAuthHandler(
+        IOptionsMonitor<AuthenticationSchemeOptions> options,
+        ILoggerFactory logger,
+        UrlEncoder encoder)
+        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    {
+        public const string SchemeName = "TestBearer";
+
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            if (!AuthenticationHeaderValue.TryParse(Request.Headers.Authorization.FirstOrDefault(), out AuthenticationHeaderValue? header) ||
+                !string.Equals(header.Scheme, SchemeName, StringComparison.Ordinal) ||
+                string.IsNullOrWhiteSpace(header.Parameter))
+            {
+                return Task.FromResult(AuthenticateResult.NoResult());
+            }
+
+            string[] parts = header.Parameter.Split('|', 2);
+            string sub = parts[0];
+            string scope = parts.Length > 1 ? parts[1] : string.Empty;
+
+            var identity = new ClaimsIdentity(
+                [
+                    new Claim("sub", sub),
+                    new Claim("name", sub),
+                    new Claim("scope", scope)
+                ],
+                SchemeName);
+
+            var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName);
+            return Task.FromResult(AuthenticateResult.Success(ticket));
+        }
+    }
+}

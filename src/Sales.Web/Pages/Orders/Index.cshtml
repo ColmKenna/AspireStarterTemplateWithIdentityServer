@@ -1,0 +1,67 @@
+@page
+@model Sales.Web.Pages.Orders.IndexModel
+@{
+    ViewData["Title"] = "Orders";
+}
+
+@if (!string.IsNullOrWhiteSpace(Model.StatusMessage))
+{
+    <div class="alert alert-success" role="status">@Model.StatusMessage</div>
+}
+
+@if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
+{
+    <div class="alert alert-error" role="alert">@Model.ErrorMessage</div>
+}
+
+<section class="card">
+    <h1>Place Order</h1>
+    <form method="post" class="form-row">
+        <div class="field">
+            <label asp-for="SelectedCatalogItemId">Catalog Item</label>
+            <select asp-for="SelectedCatalogItemId">
+                @foreach (CatalogItemDto item in Model.CatalogItems)
+                {
+                    <option value="@item.Id">@item.Sku - @item.Name (@item.UnitPrice.ToString("C"))</option>
+                }
+            </select>
+        </div>
+        <div class="field">
+            <label asp-for="Quantity">Quantity</label>
+            <input asp-for="Quantity" type="number" min="1" max="1000" />
+        </div>
+        <button type="submit" class="btn btn-primary">Create Order</button>
+    </form>
+</section>
+
+<section class="card">
+    <h2>Your Orders</h2>
+    @if (Model.Orders.Count == 0)
+    {
+        <p>No orders placed yet.</p>
+    }
+    else
+    {
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Item</th>
+                    <th>Quantity</th>
+                    <th>Total</th>
+                    <th>Created (UTC)</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (OrderDto order in Model.Orders)
+                {
+                    <tr>
+                        <td>@order.ItemName</td>
+                        <td>@order.Quantity</td>
+                        <td>@order.TotalPrice.ToString("C")</td>
+                        <td>@order.CreatedAtUtc.ToString("u")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</section>

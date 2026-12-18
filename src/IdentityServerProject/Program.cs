@@ -122,11 +122,6 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.SlidingExpiration = true;
 });
 
-var razorClientUri = AbsoluteHttpUri.Create(builder.Configuration["Clients:RazorClientUri"]
-                                            ?? "https://localhost"); // Fallback for design-time tools
-var blazorClientUri = AbsoluteHttpUri.Create(builder.Configuration["Clients:BlazorClientUri"]
-                                             ?? "https://localhost"); // Fallback for design-time tools
-
 string? configuredIssuerUri = builder.Configuration[HostSecurityConfiguration.IssuerUriKey];
 string? issuerUri = HostSecurityConfiguration.ValidateIssuerUri(configuredIssuerUri, requireHttps: false);
 
@@ -279,15 +274,26 @@ await DevelopmentSeeder.SeedIfDevelopmentAsync(app.Environment, async () =>
     // is decoupled into --bootstrap-admin. They are demanded when this seed runs, not on every start.
     string sysAdminEmail = app.Configuration.Required("Seed:SysAdminEmail");
     string sysAdminPassword = app.Configuration.Required("Seed:SysAdminPassword");
-    string razorClientSecret = app.Configuration.Required("Clients:RazorSecret");
-    string blazorClientSecret = app.Configuration.Required("Clients:BlazorSecret");
     string testUserPassword = app.Configuration.Required("Seed:TestUserPassword");
 
-    var seedClients = new List<SeedClientSpec>
+    var seedClients = new List<SeedClientSpec>();
+
+    void TryAddSeedClient(string clientId, string displayName, string uriKey, string secretKey)
     {
-        new("razorclient", "Example Razor Client", razorClientUri, razorClientSecret),
-        new("blazorclient", "Example Blazor Client", blazorClientUri, blazorClientSecret)
-    };
+        string? uri = app.Configuration[uriKey];
+        string? secret = app.Configuration[secretKey];
+        if (!string.IsNullOrWhiteSpace(uri) && !string.IsNullOrWhiteSpace(secret))
+            seedClients.Add(new SeedClientSpec(clientId, displayName, AbsoluteHttpUri.Create(uri), secret));
+    }
+
+    TryAddSeedClient("sales-web", "Sales Razor Web App", "Clients:SalesWebClientUri", "Clients:SalesWebSecret");
+    TryAddSeedClient("sales-spa-bff", "Sales SPA (BFF)", "Clients:SpaBffClientUri", "Clients:SpaBffSecret");
+    TryAddSeedClient("razorclient", "Example Razor Client", "Clients:RazorClientUri", "Clients:RazorSecret");
+    TryAddSeedClient("blazorclient", "Example Blazor Client", "Clients:BlazorClientUri", "Clients:BlazorSecret");
+
+    if (seedClients.Count == 0)
+        throw new InvalidOperationException(
+            "At least one development client URI and secret must be configured under 'Clients:*'.");
 
     // Duende's own Client defaults are these same three values, so leaving the section unset
     // in configuration changes nothing observable — it exists as a documented, effective knob

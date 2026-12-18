@@ -5,7 +5,7 @@
 
 A modern, production-ready **Duende IdentityServer** and **ASP.NET Core Identity** starter template for .NET 11, featuring a comprehensive, built-in **Admin Console UI** (`/Admin`), decoupled service architecture, and enterprise security defaults.
 
-The template ships the identity host, its admin console, and an offline-first [mobile app](#mobile-app) starter that signs in against it. Other downstream sample applications are deliberately not included, so what you clone is the part you keep.
+The template ships the identity host, its admin console, and three public application hosts: a modular monolith Web API (`Sales.Api`), a Razor Pages web app (`Sales.Web`), and a React + TypeScript SPA behind a YARP Backend-for-Frontend (`Sales.Spa.Bff`).
 
 ---
 
@@ -26,7 +26,6 @@ The template ships the identity host, its admin console, and an offline-first [m
   - [4. Development Seed Data](#4-development-seed-data)
 - [Creating the First Administrator](#creating-the-first-administrator)
 - [Database Migrations](#database-migrations)
-- [Mobile App](#mobile-app)
 - [Testing](#testing)
 - [Configuration Reference](#configuration-reference)
 - [Production Checklist](#production-checklist)
@@ -42,31 +41,29 @@ This solution provides a foundation for central authentication and authorization
                       +----------------------------------------+
                       |              .NET Aspire               |
                       |                (AppHost)               |
-                      +-------------------+--------------------+
-                                          |
-                                          v
-                          +---------------------------------+
-                          |       IdentityServerProject     |
-                          |   Duende IdentityServer 8       |
-                          |   + ASP.NET Core Identity       |
-                          |   + /Admin Console UI           |
-                          +----------------+----------------+
-                                           |
-                     +---------------------+---------------------+
-                     |                     |                     |
-                     v                     v                     v
-              [IdentityDb]        [IdentityConfigDb]  [IdentityOperationalDb]
-               users, roles          clients, scopes    grants, tokens, keys
-               audit, DP keys        API resources      consents, sessions
+                      +---+---------------+---------------+----+
+                          |               |               |
+        +-----------------+               v               +------------------+
+        v                       +--------------------+                       v
++---------------+               | IdentityServerHost |               +---------------+
+|   Sales.Web   | -- OIDC --->  |  Duende IS8 +      | <--- OIDC --  | Sales.Spa.Bff |
+| (Razor Pages) |               |  ASP.NET Identity  |               | (YARP + React)|
++-------+-------+               +---------+----------+               +-------+-------+
+        |                                 |                                  |
+        | Bearer                          |                                  | Bearer
+        +------------------>  +-----------+------------+  <------------------+
+                              |       Sales.Api        |
+                              | (Modular Monolith API) |
+                              |  Catalog  |   Orders   |
+                              +------------------------+
 ```
-
-Your own applications sit outside this template. They authenticate against the host over
-standard OIDC and OAuth 2.0, and are registered as clients through the Admin Console.
 
 - **IdentityServerProject**: The primary authentication host running Duende IdentityServer with ASP.NET Core Identity. Houses the Razor Pages UI for account workflows (Login, Logout, Access Denied) and the `/Admin` management console.
 - **IdentityServerProject.Admin.Services**: A decoupled domain services library containing the business logic, validation, audit generation, and management operations for the admin console. It has no reference to the host's `DbContext` or user type; the host supplies adapters for the persistence ports it defines.
+- **Sales.Api & `Sales.Modules.*`**: Public modular monolith Web API composing isolated bounded-context libraries (`Sales.Modules.Catalog`, `Sales.Modules.Orders`) communicating strictly through `*.Contracts` assemblies so any module can be extracted into a separate service later.
+- **Sales.Web**: Public ASP.NET Core Razor Pages web app authenticating with OIDC (`sales-web`) and calling `Sales.Api` with automatic user access token relay.
+- **Sales.Spa.Bff & Sales.Spa.Client**: Public React + TypeScript + Vite SPA hosted behind an ASP.NET Core YARP Backend-for-Frontend (`sales-spa-bff`), keeping OAuth tokens out of the browser.
 - **AppHost / ServiceDefaults**: .NET Aspire orchestration and shared service defaults (OpenTelemetry, health checks, resilience).
-- **IdentityServerProject.Mobile / .Mobile.Core**: An offline-first .NET MAUI Blazor Hybrid app for Android and iOS, registered with the host as a public client. See [Mobile App](#mobile-app).
 
 > [!NOTE]
 > **SQL Server is a deliberate, load-bearing choice, not a default you can flip.** All three
@@ -122,24 +119,29 @@ The `/Admin` section is restricted to users in the `SysAdmin` role and provides 
 ├── src/
 │   ├── IdentityServerProject/               # Duende IdentityServer host & /Admin Razor Pages UI
 │   ├── IdentityServerProject.Admin.Services/ # Domain services, validation & audit logic for Admin UI
-│   ├── IdentityServerProject.Mobile.Core/   # Mobile app: Blazor UI, SQLite store, sign-in, sync (plain net11.0)
-│   ├── IdentityServerProject.Mobile/        # MAUI shell for Android and iOS
+│   ├── Sales.Api/                           # Public modular monolith Web API
+│   ├── Sales.Modules.Shared/                # Shared module contracts & auth policies
+│   ├── Sales.Modules.Catalog.Contracts/     # Cross-module Catalog contracts
+│   ├── Sales.Modules.Catalog/               # Catalog bounded-context module
+│   ├── Sales.Modules.Orders/                # Orders bounded-context module
+│   ├── Sales.Web/                           # Public Razor Pages web application
+│   ├── Sales.Spa.Bff/                       # Public YARP Backend-for-Frontend for the SPA
+│   ├── Sales.Spa.Client/                    # React + TypeScript + Vite SPA
 │   ├── AppHost/                             # .NET Aspire AppHost orchestrator
 │   └── ServiceDefaults/                     # Aspire service defaults (OTel, health checks, resilience)
 ├── tests/
 │   ├── unit/
-│   │   ├── IdentityServerProject.Admin.UnitTests/       # Page models, services and policies, with no host or database server
-│   │   └── IdentityServerProject.Mobile.Core.UnitTests/ # Mobile app tests (xUnit + bUnit)
+│   │   ├── IdentityServerProject.Admin.UnitTests/ # Page models, services and policies, with no host or database server
+│   │   └── Sales.Api.UnitTests/                   # Module boundary and store unit tests
 │   ├── integration/
-│   │   └── IdentityServerProject.Admin.IntegrationTests/ # Hosted app (WebApplicationFactory) and SQL Server (Testcontainers)
+│   │   ├── IdentityServerProject.Admin.IntegrationTests/ # Hosted app (WebApplicationFactory) and SQL Server (Testcontainers)
+│   │   └── Sales.Platform.IntegrationTests/              # Public API, Razor Web, and SPA BFF integration tests
 │   └── e2e/                                 # Browser tests against the running app (none yet)
-├── docs/mobile/                         # Mobile app guide
 ├── scripts/                             # Utility scripts (e.g. migration bundle generation)
 ├── aspire.config.json                   # Aspire tooling entry point (names the AppHost project)
 ├── Directory.Packages.props             # Central Package Management (CPM)
 ├── global.json                          # .NET SDK configuration
-├── Sales.slnx                           # Solution definition (everything except the MAUI shell)
-└── IdentityServerProject.Mobile.slnx    # Mobile solution (needs the MAUI workloads)
+└── Sales.slnx                           # Solution definition
 ```
 
 ---
@@ -165,7 +167,7 @@ The solution separates operational, configuration, and identity data across thre
 - [.NET 11 SDK](https://dotnet.microsoft.com/download) (feature band `11.0.100` or later, per `global.json`)
 - [Docker Desktop](https://www.docker.com/) or a compatible container runtime — required both for the .NET Aspire SQL Server container and for the SQL Server integration tests
 - [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell) (`pwsh`) — required to run `scripts/rename-template.ps1` and `scripts/Create-MigrationBundles.ps1`. Pre-installed on GitHub Actions' `ubuntu-latest` runners; install locally with `dotnet tool install --global PowerShell` if `pwsh` is not already on your `PATH`.
-- Node.js (v18+) *optional, only needed for the front-end component tests in `IdentityServerProject`*
+- Node.js (v22+) *needed for the React/Vite SPA (`src/Sales.Spa.Client`) and the front-end component tests in `IdentityServerProject`*
 
 ---
 
@@ -191,8 +193,7 @@ The script renames every project, namespace, folder, and the solution file from
 side by side with another instance generated from the same template without sharing secrets or
 data. EF Core migration history is preserved rather than regenerated. See the script's own
 `Get-Help ./scripts/rename-template.ps1 -Full` for the complete parameter reference, including
-`-HttpsPort` for running two instances concurrently and `-AppId` for the mobile app's
-reverse-domain application id (which is also its sign-in redirect scheme).
+`-HttpsPort` for running two instances concurrently.
 
 After renaming: review the diff, then follow [Getting Started](#getting-started) below, substituting
 your new prefix everywhere this README says `IdentityServerProject` — including the project paths
@@ -211,8 +212,8 @@ Before launching via Aspire, configure the required development secrets for `App
 cd src/AppHost
 
 dotnet user-secrets set "Parameters:sql-password"            "YourStrong@SA!Password"
-dotnet user-secrets set "Parameters:razor-client-secret"     "dev-secret-for-razor-client"
-dotnet user-secrets set "Parameters:blazor-client-secret"    "dev-secret-for-blazor-client"
+dotnet user-secrets set "Parameters:razor-client-secret"     "dev-secret-for-sales-web"
+dotnet user-secrets set "Parameters:spa-bff-client-secret"   "dev-secret-for-spa-bff"
 dotnet user-secrets set "Parameters:seed-sysadmin-password"  "SysAdminPass123!"
 dotnet user-secrets set "Parameters:seed-test-user-password" "TestUserPass123!"
 ```
@@ -238,19 +239,19 @@ serving, so a fresh clone needs no migration-bundle step and no manual port disc
 
 | Service | Port / URL | Description |
 |---|---|---|
-| **IdentityServer Host** | `https://localhost:5001` | OIDC discovery endpoint (`/.well-known/openid-configuration`) & Admin Console (`/Admin`) |
-| **Aspire Dashboard** | Dynamic (see console output) | Telemetry, logs, and distributed application management |
+| **IdentityServer Host** | `https://localhost:7201` | OIDC discovery endpoint (`/.well-known/openid-configuration`) & Admin Console (`/Admin`) |
+| **Sales.Api** | `https://localhost:7202` | Public modular monolith API (`/api/v1/catalog/items`, `/api/v1/orders`) |
+| **Sales.Web** | `https://localhost:7203` | Public Razor Pages web app (`sales-web` client) |
+| **Sales.Spa.Bff** | `https://localhost:7204` | Public React + TypeScript SPA behind YARP BFF (`sales-spa-bff` client) |
+| **Aspire Dashboard** | `https://localhost:17256` | Telemetry, logs, and distributed application management |
 
 ### 4. Development Seed Data
 
 In **Development only**, the host seeds a small amount of example data so the console is usable
 immediately. No seeding of any kind occurs in other environments.
 
-Two example client registrations are created, `razorclient` and `blazorclient`, pointing at
-`https://localhost:5001` and `https://localhost:5002`. These are placeholders illustrating the
-shape of a client record — no application listens on those URLs in this template. Edit or delete
-them from **Admin → Clients**. The [mobile app](#mobile-app)'s public client, `mobile-app`, is seeded
-alongside them; it needs no secret.
+Two public client registrations are seeded for the local apps: `sales-web` (`https://localhost:7203`)
+and `sales-spa-bff` (`https://localhost:7204`). Edit or delete them from **Admin → Clients**.
 
 A development administrator and a standard test user are also seeded:
 
@@ -368,36 +369,19 @@ Use the provided PowerShell script to build self-contained EF Core migration exe
 
 ---
 
-## Mobile App
-
-`IdentityServerProject.Mobile` is an offline-first .NET MAUI Blazor Hybrid app for Android and iOS. It signs in
-against this host with authorization code + PKCE through the system browser, keeps its data in SQLite on the
-phone, and queues every edit for sync. It ships with one sample record type, `Note`, to replace with your own.
-
-- **No secret, no BFF.** It is a public client (`mobile-app`), with rotating refresh tokens that last 30 days of
-  use and at most 90, so a phone can stay offline for days and still sync afterwards.
-- **Sync is off by default.** The template has no API for the records; the app speaks a documented push/pull
-  contract that your API implements, then you switch sync on.
-- **Builds without the workloads.** Everything but the thin MAUI shell is a plain `net11.0` library that is in
-  `Sales.slnx` and runs in CI. The shell is in `IdentityServerProject.Mobile.slnx` and needs the Android workload and JDK 21.
-
-Running it on an emulator, registering the client in production, the sync contract, and the checklist for adding
-your own entities are in [docs/mobile/README.md](docs/mobile/README.md).
-
----
-
 ## Testing
 
 ```pwsh
 # Whole solution
 dotnet test Sales.slnx
 
-# Unit tests only: fast, and no Docker or MAUI workload needed
+# Unit tests only: fast, and no Docker needed
 dotnet test tests/unit/IdentityServerProject.Admin.UnitTests
-dotnet test tests/unit/IdentityServerProject.Mobile.Core.UnitTests
+dotnet test tests/unit/Sales.Api.UnitTests
 
-# Integration tests: the hosted admin console and real SQL Server
+# Integration tests: the hosted admin console, public platform apps, and real SQL Server
 dotnet test tests/integration/IdentityServerProject.Admin.IntegrationTests
+dotnet test tests/integration/Sales.Platform.IntegrationTests
 ```
 
 Tests are grouped by what they need to run. `tests/unit` holds tests that run in process with no web host or
@@ -434,10 +418,10 @@ Key configuration sections in `IdentityServerProject`:
     "DefaultPageSize": 10
   },
   "Clients": {
-    "RazorClientUri": "https://localhost:5001",
-    "BlazorClientUri": "https://localhost:5002",
-    "RazorSecret": "<secret>",
-    "BlazorSecret": "<secret>"
+    "SalesWebClientUri": "https://localhost:7203",
+    "SpaBffClientUri": "https://localhost:7204",
+    "SalesWebSecret": "<secret>",
+    "SpaBffSecret": "<secret>"
   },
   "Seed": {
     "SysAdminEmail": "admin@sales.local",
@@ -480,8 +464,7 @@ required in every environment except Development and Testing.
 - [ ] `DataProtection:CertificatePath` and password configured, so the key ring is encrypted at rest.
 - [ ] All three migration bundles applied to their databases.
 - [ ] First administrator created with `--bootstrap-admin`, and the bootstrap credentials removed from configuration afterwards.
-- [ ] Real client registrations created through **Admin → Clients**, and the `razorclient` / `blazorclient` development placeholders deleted.
-- [ ] If you ship the mobile app: its `mobile-app` public client created (see [docs/mobile/README.md](docs/mobile/README.md#registering-the-client)), under an application id from a domain you own rather than `com.example`.
+- [ ] Real client registrations created through **Admin → Clients**, and any development placeholders deleted.
 - [ ] A Duende IdentityServer license configured if you exceed the free tier — see below.
 
 ---

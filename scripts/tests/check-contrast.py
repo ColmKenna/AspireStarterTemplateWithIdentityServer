@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Verify WCAG 2.2 Level AA color contrast across web and mobile stylesheets.
+"""Verify WCAG 2.2 Level AA color contrast across web stylesheets.
 
 Parses root custom properties and component selector declarations directly from:
   - src/IdentityServerProject/wwwroot/css/shared.css
   - src/IdentityServerProject/wwwroot/css/admin.css
   - src/IdentityServerProject/wwwroot/css/public.css
-  - src/IdentityServerProject.Mobile.Core/wwwroot/css/app.css
 
 Exits 0 when every audited pair meets WCAG 2.2 Level AA thresholds:
   - SC 1.4.3 (Normal text): >= 4.5:1
@@ -161,7 +160,7 @@ def contrast_ratio(fg_hex: str, bg_hex: str) -> float:
 class ColorSource:
     """Identifies where to read a CSS color value."""
 
-    sheet: str  # "shared", "admin", "public", "mobile", or "literal"
+    sheet: str  # "shared", "admin", "public", or "literal"
     selector: str | None = None
     prop: str | None = None
     token: str | None = None
@@ -181,17 +180,15 @@ def read_color(
     src: ColorSource,
     sheets: dict[str, dict[str, dict[str, str]]],
     web_tokens: dict[str, str],
-    mobile_tokens: dict[str, str],
 ) -> str:
     if src.sheet == "literal":
         assert src.literal is not None
         return extract_hex(src.literal, {})
 
-    tokens = mobile_tokens if src.sheet == "mobile" else web_tokens
     if src.token is not None:
-        if src.token not in tokens:
+        if src.token not in web_tokens:
             raise KeyError(f"Token {src.token} not found in {src.sheet} :root")
-        return extract_hex(tokens[src.token], tokens)
+        return extract_hex(web_tokens[src.token], web_tokens)
 
     assert src.selector is not None and src.prop is not None
     rules = sheets[src.sheet]
@@ -201,7 +198,7 @@ def read_color(
     decls = rules[sel]
     if src.prop not in decls:
         raise KeyError(f"Property {src.prop!r} not found on {sel!r} in {src.sheet}.css")
-    return extract_hex(decls[src.prop], tokens)
+    return extract_hex(decls[src.prop], web_tokens)
 
 
 def build_checks() -> list[ContrastCheck]:
@@ -253,26 +250,11 @@ def build_checks() -> list[ContrastCheck]:
         ContrastCheck("admin: .pagination-btn border", "SC 1.4.11", 3.0, prop("admin", ".pagination-btn", "border"), tok("shared", "--bg")),
         ContrastCheck("admin: .btn-danger-outline border", "SC 1.4.11", 3.0, prop("admin", ".btn-danger-outline", "border"), prop("admin", ".btn-danger-outline", "background")),
         ContrastCheck("admin: .scope-checkbox border", "SC 1.4.11", 3.0, prop("admin", ".scope-checkbox", "border"), tok("shared", "--bg")),
-        # --- mobile app.css (11 audited pairs + focus/active guards) ---
-        ContrastCheck("mobile: link a on --canvas", "SC 1.4.3", 4.5, prop("mobile", "a", "color"), tok("mobile", "--canvas")),
-        ContrastCheck("mobile: .bottom-nav-link.active on --paper", "SC 1.4.3", 4.5, prop("mobile", ".bottom-nav-link.active", "color"), tok("mobile", "--paper")),
-        ContrastCheck("mobile: .notice-warn a link", "SC 1.4.3", 4.5, prop("mobile", "a", "color"), prop("mobile", ".notice-warn", "background")),
-        ContrastCheck("mobile: .notice-info a link", "SC 1.4.3", 4.5, prop("mobile", "a", "color"), prop("mobile", ".notice-info", "background")),
-        ContrastCheck("mobile: .btn-primary text", "SC 1.4.3", 4.5, prop("mobile", ".btn-primary", "color"), prop("mobile", ".btn-primary", "background")),
-        ContrastCheck("mobile: .btn-primary:active text", "SC 1.4.3", 4.5, prop("mobile", ".btn-primary", "color"), prop("mobile", ".btn-primary:active", "background")),
-        ContrastCheck("mobile: .btn-secondary text", "SC 1.4.3", 4.5, prop("mobile", ".btn-secondary", "color"), prop("mobile", ".btn-secondary", "background")),
-        ContrastCheck("mobile: .sync-badge i idle indicator", "SC 1.4.11", 3.0, prop("mobile", ".sync-badge i", "background"), tok("mobile", "--paper")),
-        ContrastCheck("mobile: .search border on --canvas", "SC 1.4.11", 3.0, prop("mobile", ".search", "border"), tok("mobile", "--canvas")),
-        ContrastCheck("mobile: .form input border on --canvas", "SC 1.4.11", 3.0, prop("mobile", ".form input", "border"), tok("mobile", "--canvas")),
-        ContrastCheck("mobile: .btn-ghost border on --canvas", "SC 1.4.11", 3.0, prop("mobile", ".btn-ghost", "border-color"), tok("mobile", "--canvas")),
-        ContrastCheck("mobile: .btn-danger-outline border on --paper", "SC 1.4.11", 3.0, prop("mobile", ".btn-danger-outline", "border-color"), tok("mobile", "--paper")),
-        ContrastCheck("mobile: focus outline on --canvas", "SC 1.4.11", 3.0, prop("mobile", ".form input:focus", "outline"), tok("mobile", "--canvas")),
     ]
 
 
 def locate_stylesheets(repo_root: Path) -> dict[str, Path]:
     default_web_dir = repo_root / "src" / "IdentityServerProject" / "wwwroot" / "css"
-    default_mobile_css = repo_root / "src" / "IdentityServerProject.Mobile.Core" / "wwwroot" / "css" / "app.css"
 
     if (default_web_dir / "shared.css").is_file():
         web_dir = default_web_dir
@@ -282,19 +264,10 @@ def locate_stylesheets(repo_root: Path) -> dict[str, Path]:
             raise FileNotFoundError(f"Could not locate shared.css under {repo_root / 'src'}")
         web_dir = matches[0].parent
 
-    if default_mobile_css.is_file():
-        mobile_css = default_mobile_css
-    else:
-        matches = sorted(repo_root.glob("src/*.Mobile.Core/wwwroot/css/app.css"))
-        if not matches:
-            raise FileNotFoundError(f"Could not locate mobile app.css under {repo_root / 'src'}")
-        mobile_css = matches[0]
-
     return {
         "shared": web_dir / "shared.css",
         "admin": web_dir / "admin.css",
         "public": web_dir / "public.css",
-        "mobile": mobile_css,
     }
 
 
@@ -311,7 +284,6 @@ def main() -> int:
     paths = locate_stylesheets(args.repo_root)
     sheets = {name: parse_css_rules(path.read_text(encoding="utf-8")) for name, path in paths.items()}
     web_tokens = parse_root_tokens(sheets["shared"])
-    mobile_tokens = parse_root_tokens(sheets["mobile"])
 
     failures: list[str] = []
 
@@ -329,8 +301,8 @@ def main() -> int:
     checks = build_checks()
     for check in checks:
         try:
-            fg_hex = read_color(check.fg, sheets, web_tokens, mobile_tokens)
-            bg_hex = read_color(check.bg, sheets, web_tokens, mobile_tokens)
+            fg_hex = read_color(check.fg, sheets, web_tokens)
+            bg_hex = read_color(check.bg, sheets, web_tokens)
         except (KeyError, ValueError) as exc:
             msg = f"ERROR {check.name}: {exc}"
             print(msg)

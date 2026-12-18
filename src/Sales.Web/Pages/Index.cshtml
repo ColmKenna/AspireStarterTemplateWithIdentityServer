@@ -1,0 +1,47 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Catalog";
+}
+
+<section class="card">
+    <h1>Public Catalog</h1>
+    <p>
+        Served by <strong>Sales.Web</strong> (ASP.NET Core Razor Pages) from <strong>Sales.Api</strong>.
+        @if (Model.ApiInfo is not null)
+        {
+            <span>Active API modules: @string.Join(", ", Model.ApiInfo.Modules).</span>
+        }
+    </p>
+
+    @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
+    {
+        <div class="alert alert-error" role="alert">@Model.ErrorMessage</div>
+    }
+    else if (Model.Items.Count == 0)
+    {
+        <p>No catalog items found.</p>
+    }
+    else
+    {
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>SKU</th>
+                    <th>Name</th>
+                    <th>Unit Price</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (CatalogItemDto item in Model.Items)
+                {
+                    <tr>
+                        <td>@item.Sku</td>
+                        <td>@item.Name</td>
+                        <td>@item.UnitPrice.ToString("C")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</section>

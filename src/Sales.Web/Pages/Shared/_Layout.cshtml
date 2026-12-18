@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - Sales Web</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+    <header class="site-header">
+        <div class="container header-row">
+            <a class="brand" asp-page="/Index">Sales Web (Razor)</a>
+            <nav class="nav-links">
+                <a asp-page="/Index">Catalog</a>
+                <a asp-page="/Orders/Index">Orders</a>
+            </nav>
+            <div class="auth-controls">
+                @if (User.Identity?.IsAuthenticated == true)
+                {
+                    <span class="user-badge">@(User.Identity?.Name ?? "Signed in")</span>
+                    <form method="post" asp-page="/Account/Logout">
+                        <button type="submit" class="btn btn-secondary">Sign out</button>
+                    </form>
+                }
+                else
+                {
+                    <a class="btn btn-primary" asp-page="/Account/Login" asp-route-returnUrl="@Context.Request.Path">Sign in</a>
+                }
+            </div>
+        </div>
+    </header>
+    <main class="container main-content">
+        @RenderBody()
+    </main>
+</body>
+</html>
