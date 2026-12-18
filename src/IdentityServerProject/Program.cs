@@ -103,9 +103,14 @@ builder.Services
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddDefaultTokenProviders();
 
-// Admin mutations rotate the Identity security stamp. Validate it on every
-// authenticated request with a single scalar lookup so revoked cookies fail
-// immediately without rebuilding claims or re-encrypting the cookie.
+// Admin mutations rotate the Identity security stamp and evict the cached stamp
+// immediately after commit. Validate on every authenticated request via the
+// short-TTL in-memory cache backed by a single scalar lookup so steady-state
+// requests avoid IdentityDb reads while revoked cookies still fail immediately.
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<MemorySecurityStampCache>();
+builder.Services.AddSingleton<ISecurityStampCache>(sp => sp.GetRequiredService<MemorySecurityStampCache>());
+builder.Services.AddSingleton<ISecurityStampCacheInvalidator>(sp => sp.GetRequiredService<MemorySecurityStampCache>());
 builder.Services.Configure<SecurityStampValidatorOptions>(options =>
     options.ValidationInterval = TimeSpan.Zero);
 builder.Services.Replace(ServiceDescriptor.Scoped<ISecurityStampValidator, ScalarSecurityStampValidator>());

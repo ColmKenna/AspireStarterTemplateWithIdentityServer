@@ -33,6 +33,9 @@ public class ConfigurationStoreCachingConfigurationTests
         Assert.Equal(
             IdentityServerCachingOptions.DefaultCorsExpirationSeconds,
             caching.GetProperty("CorsExpirationSeconds").GetInt32());
+        Assert.Equal(
+            IdentityServerCachingOptions.DefaultSecurityStampExpirationSeconds,
+            caching.GetProperty("SecurityStampExpirationSeconds").GetInt32());
 
         Assert.Equal(
             duendeDefaults.ClientStoreExpiration,
@@ -53,7 +56,8 @@ public class ConfigurationStoreCachingConfigurationTests
             {
                 ["IdentityServer:Caching:ClientStoreExpirationSeconds"] = "120",
                 ["IdentityServer:Caching:ResourceStoreExpirationSeconds"] = "240",
-                ["IdentityServer:Caching:CorsExpirationSeconds"] = "360"
+                ["IdentityServer:Caching:CorsExpirationSeconds"] = "360",
+                ["IdentityServer:Caching:SecurityStampExpirationSeconds"] = "30"
             })
             .Build();
 
@@ -64,6 +68,7 @@ public class ConfigurationStoreCachingConfigurationTests
         Assert.Equal(120, options.ClientStoreExpirationSeconds);
         Assert.Equal(240, options.ResourceStoreExpirationSeconds);
         Assert.Equal(360, options.CorsExpirationSeconds);
+        Assert.Equal(30, options.SecurityStampExpirationSeconds);
         Assert.True(options.IsValid);
     }
 
@@ -79,21 +84,29 @@ public class ConfigurationStoreCachingConfigurationTests
         Assert.Equal(IdentityServerCachingOptions.DefaultClientStoreExpirationSeconds, options.ClientStoreExpirationSeconds);
         Assert.Equal(IdentityServerCachingOptions.DefaultResourceStoreExpirationSeconds, options.ResourceStoreExpirationSeconds);
         Assert.Equal(IdentityServerCachingOptions.DefaultCorsExpirationSeconds, options.CorsExpirationSeconds);
+        Assert.Equal(IdentityServerCachingOptions.DefaultSecurityStampExpirationSeconds, options.SecurityStampExpirationSeconds);
         Assert.True(options.IsValid);
     }
 
     [Theory]
-    [InlineData(0, 900, 900)]
-    [InlineData(-1, 900, 900)]
-    [InlineData(900, 0, 900)]
-    [InlineData(900, 900, 0)]
-    public void NonPositiveExpirations_FailValidation(int clientSeconds, int resourceSeconds, int corsSeconds)
+    [InlineData(0, 900, 900, 60)]
+    [InlineData(-1, 900, 900, 60)]
+    [InlineData(900, 0, 900, 60)]
+    [InlineData(900, 900, 0, 60)]
+    [InlineData(900, 900, 900, 0)]
+    [InlineData(900, 900, 900, -5)]
+    public void NonPositiveExpirations_FailValidation(
+        int clientSeconds,
+        int resourceSeconds,
+        int corsSeconds,
+        int securityStampSeconds)
     {
         var options = new IdentityServerCachingOptions
         {
             ClientStoreExpirationSeconds = clientSeconds,
             ResourceStoreExpirationSeconds = resourceSeconds,
-            CorsExpirationSeconds = corsSeconds
+            CorsExpirationSeconds = corsSeconds,
+            SecurityStampExpirationSeconds = securityStampSeconds
         };
 
         Assert.False(options.IsValid);

@@ -2,6 +2,7 @@ using System.Security.Claims;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Data;
 using IdentityServerProject.Data.Adapters;
+using IdentityServerProject.Security;
 using IdentityServerProject.Services;
 using IdentityServerProject.Services.Users;
 using Microsoft.AspNetCore.Identity;
@@ -617,6 +618,85 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
             Assert.Null(dbContext.Database.CurrentTransaction);
             userManager.Verify(
                 m => m.RemoveFromRoleAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()),
+                Times.Never);
+        });
+    }
+
+    [Fact]
+    public async Task StampMutatingOperations_EvictSecurityStampCacheOnlyAfterTransactionCommits()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        ApplicationUser user = MakeUser(tag, "evict-after-commit");
+        string roleName = $"EvictRole-{tag}";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            RoleManager<IdentityRole> roleManager = sp.GetRequiredService<RoleManager<IdentityRole>>();
+            await roleManager.CreateAsync(new IdentityRole(roleName));
+
+            bool transactionActiveDuringInvalidation = false;
+            var invalidator = new Mock<ISecurityStampCacheInvalidator>();
+            invalidator
+                .Setup(i => i.InvalidateUserAsync(user.Id, It.IsAny<CancellationToken>()))
+                .Callback(() => transactionActiveDuringInvalidation = dbContext.Database.CurrentTransaction is not null)
+                .Returns(Task.CompletedTask);
+
+            Mock<UserManager<ApplicationUser>> userManager = CreateUserManager();
+            userManager.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+            userManager.Setup(m => m.IsInRoleAsync(user, roleName)).ReturnsAsync(false);
+            userManager.Setup(m => m.AddToRoleAsync(user, roleName)).ReturnsAsync(IdentityResult.Success);
+            userManager.Setup(m => m.UpdateSecurityStampAsync(user)).ReturnsAsync(IdentityResult.Success);
+
+            var store = new EfIdentityUserAdministrationStore(
+                dbContext,
+                userManager.Object,
+                roleManager,
+                sp.GetRequiredService<TimeProvider>(),
+                invalidator.Object);
+
+            RoleAdditionOutcome outcome = await store.AddRoleAsync(UserId.Create(user.Id), roleName);
+
+            Assert.Equal(RoleAdditionStatus.Added, outcome.Status);
+            Assert.False(transactionActiveDuringInvalidation);
+            invalidator.Verify(i => i.InvalidateUserAsync(user.Id, It.IsAny<CancellationToken>()), Times.Once);
+        });
+    }
+
+    [Fact]
+    public async Task RolledBackMutation_DoesNotEvictSecurityStampCache()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        ApplicationUser user = MakeUser(tag, "rollback-no-evict");
+        string roleName = $"RollbackRole-{tag}";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            RoleManager<IdentityRole> roleManager = sp.GetRequiredService<RoleManager<IdentityRole>>();
+            await roleManager.CreateAsync(new IdentityRole(roleName));
+
+            var invalidator = new Mock<ISecurityStampCacheInvalidator>();
+            Mock<UserManager<ApplicationUser>> userManager = CreateUserManager();
+            userManager.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+            userManager.Setup(m => m.IsInRoleAsync(user, roleName)).ReturnsAsync(false);
+            userManager.Setup(m => m.AddToRoleAsync(user, roleName)).ReturnsAsync(IdentityResult.Success);
+            userManager
+                .Setup(m => m.UpdateSecurityStampAsync(user))
+                .ReturnsAsync(IdentityResult.Failed(new IdentityError { Description = "Stamp update failed." }));
+
+            var store = new EfIdentityUserAdministrationStore(
+                dbContext,
+                userManager.Object,
+                roleManager,
+                sp.GetRequiredService<TimeProvider>(),
+                invalidator.Object);
+
+            RoleAdditionOutcome outcome = await store.AddRoleAsync(UserId.Create(user.Id), roleName);
+
+            Assert.Equal(RoleAdditionStatus.ValidationFailed, outcome.Status);
+            invalidator.Verify(
+                i => i.InvalidateUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
                 Times.Never);
         });
     }

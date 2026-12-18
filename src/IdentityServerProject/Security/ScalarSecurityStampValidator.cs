@@ -8,9 +8,9 @@ using Microsoft.Extensions.Options;
 namespace IdentityServerProject.Security;
 
 /// <summary>
-///     Validates the Identity security stamp on authenticated cookie requests with a single
-///     no-tracking scalar query instead of rebuilding the full <see cref="ClaimsPrincipal" />
-///     and re-encrypting the cookie on every request.
+///     Validates the Identity security stamp on authenticated cookie requests using a short-lived
+///     in-memory cache backed by a single no-tracking scalar query, instead of rebuilding the full
+///     <see cref="ClaimsPrincipal" /> and re-encrypting the cookie on every request.
 /// </summary>
 public sealed class ScalarSecurityStampValidator : ISecurityStampValidator
 {
@@ -18,6 +18,7 @@ public sealed class ScalarSecurityStampValidator : ISecurityStampValidator
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly IdentityOptions _identityOptions;
     private readonly SecurityStampValidatorOptions _validatorOptions;
+    private readonly ISecurityStampCache _securityStampCache;
     private readonly TimeProvider _timeProvider;
 
     public ScalarSecurityStampValidator(
@@ -25,17 +26,20 @@ public sealed class ScalarSecurityStampValidator : ISecurityStampValidator
         SignInManager<ApplicationUser> signInManager,
         IOptions<IdentityOptions> identityOptions,
         IOptions<SecurityStampValidatorOptions> validatorOptions,
+        ISecurityStampCache securityStampCache,
         TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(signInManager);
         ArgumentNullException.ThrowIfNull(identityOptions);
         ArgumentNullException.ThrowIfNull(validatorOptions);
+        ArgumentNullException.ThrowIfNull(securityStampCache);
 
         _dbContext = dbContext;
         _signInManager = signInManager;
         _identityOptions = identityOptions.Value;
         _validatorOptions = validatorOptions.Value;
+        _securityStampCache = securityStampCache;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
@@ -69,11 +73,14 @@ public sealed class ScalarSecurityStampValidator : ISecurityStampValidator
             return;
         }
 
-        string? storedStamp = await _dbContext.Users
-            .AsNoTracking()
-            .Where(u => u.Id == userId)
-            .Select(u => u.SecurityStamp)
-            .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
+        string? storedStamp = await _securityStampCache.GetOrFetchAsync(
+            userId,
+            ct => _dbContext.Users
+                .AsNoTracking()
+                .Where(u => u.Id == userId)
+                .Select(u => u.SecurityStamp)
+                .FirstOrDefaultAsync(ct),
+            context.HttpContext.RequestAborted);
 
         if (string.IsNullOrEmpty(storedStamp) || !string.Equals(storedStamp, cookieStamp, StringComparison.Ordinal))
         {

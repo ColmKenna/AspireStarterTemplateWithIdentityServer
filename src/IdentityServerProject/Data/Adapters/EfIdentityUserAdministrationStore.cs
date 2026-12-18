@@ -1,5 +1,6 @@
 using System.Data;
 using System.Security.Claims;
+using IdentityServerProject.Security;
 using IdentityServerProject.Services;
 using IdentityServerProject.Services.AuditLogs;
 using IdentityServerProject.Services.Users;
@@ -19,10 +20,13 @@ public sealed class EfIdentityUserAdministrationStore(
     ApplicationDbContext dbContext,
     UserManager<ApplicationUser> userManager,
     RoleManager<IdentityRole> roleManager,
-    TimeProvider timeProvider) : IIdentityUserAdministrationStore
+    TimeProvider timeProvider,
+    ISecurityStampCacheInvalidator? securityStampCacheInvalidator = null) : IIdentityUserAdministrationStore
 {
     private readonly ApplicationDbContext _dbContext = dbContext;
     private readonly RoleManager<IdentityRole> _roleManager = roleManager;
+    private readonly ISecurityStampCacheInvalidator _securityStampCacheInvalidator =
+        securityStampCacheInvalidator ?? NoOpSecurityStampCacheInvalidator.Instance;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly UserManager<ApplicationUser> _userManager = userManager;
 
@@ -157,7 +161,8 @@ public sealed class EfIdentityUserAdministrationStore(
                     },
                     () => new RoleAdditionOutcome(RoleAdditionStatus.Added, targetName, null),
                     error => new RoleAdditionOutcome(RoleAdditionStatus.ValidationFailed, targetName, error),
-                    cancellationToken);
+                    cancellationToken,
+                    onCommitted: () => _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken));
             });
     }
 
@@ -229,6 +234,7 @@ public sealed class EfIdentityUserAdministrationStore(
 
             await _dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            await _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken);
             return new RoleRemovalOutcome(RoleRemovalStatus.Succeeded, targetName, true, null);
         });
     }
@@ -263,7 +269,8 @@ public sealed class EfIdentityUserAdministrationStore(
                     return alreadyExists
                         ? new ClaimMutationOutcome(ClaimMutationStatus.AlreadyExists, targetName, null)
                         : null;
-                }));
+                },
+                onCommitted: () => _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken)));
     }
 
     public Task<ClaimMutationOutcome> RemoveClaimAsync(
@@ -285,7 +292,8 @@ public sealed class EfIdentityUserAdministrationStore(
                 },
                 () => new ClaimMutationOutcome(ClaimMutationStatus.Applied, targetName, null),
                 error => new ClaimMutationOutcome(ClaimMutationStatus.ValidationFailed, targetName, error),
-                cancellationToken));
+                cancellationToken,
+                onCommitted: () => _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken)));
     }
 
     public Task<SecurityStampRotationOutcome> RotateSecurityStampAsync(
@@ -318,6 +326,7 @@ public sealed class EfIdentityUserAdministrationStore(
                 throw new InvalidOperationException("The user's security stamp could not be updated.");
 
             await transaction.CommitAsync(cancellationToken);
+            await _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken);
             return new SecurityStampRotationOutcome(SecurityStampRotationStatus.Succeeded, targetName);
         });
     }
@@ -338,7 +347,8 @@ public sealed class EfIdentityUserAdministrationStore(
                 },
                 () => new PasswordResetOutcome(PasswordResetStatus.Succeeded, targetName, null),
                 error => new PasswordResetOutcome(PasswordResetStatus.ValidationFailed, targetName, error),
-                cancellationToken));
+                cancellationToken,
+                onCommitted: () => _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken)));
     }
 
     public Task<UserSuspendOutcome> SuspendUserAsync(
@@ -378,7 +388,8 @@ public sealed class EfIdentityUserAdministrationStore(
                         () => _userManager.DeleteAsync(user),
                         () => new UserDeleteOutcome(UserDeleteStatus.Succeeded, targetName),
                         _ => new UserDeleteOutcome(UserDeleteStatus.ValidationFailed, targetName),
-                        cancellationToken));
+                        cancellationToken,
+                        onCommitted: () => _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken)));
     }
 
     private Task<TOutcome> ExecuteWithRetryAsync<TOutcome>(Func<Task<TOutcome>> action)
@@ -411,7 +422,8 @@ public sealed class EfIdentityUserAdministrationStore(
         Func<string, TOutcome> onFailure,
         CancellationToken cancellationToken,
         IsolationLevel? isolationLevel = null,
-        Func<Task<TOutcome?>>? preCheck = null) where TOutcome : class
+        Func<Task<TOutcome?>>? preCheck = null,
+        Func<Task>? onCommitted = null) where TOutcome : class
     {
         await using IDbContextTransaction transaction = isolationLevel.HasValue
             ? await _dbContext.Database.BeginTransactionAsync(isolationLevel.Value, cancellationToken)
@@ -436,6 +448,8 @@ public sealed class EfIdentityUserAdministrationStore(
 
         await _dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        if (onCommitted is not null)
+            await onCommitted();
         return onSuccess();
     }
 

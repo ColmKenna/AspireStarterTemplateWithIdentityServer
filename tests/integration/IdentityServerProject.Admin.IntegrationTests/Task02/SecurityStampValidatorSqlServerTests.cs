@@ -68,9 +68,12 @@ public sealed class SecurityStampValidatorSqlServerTests
         using HttpClient client = _factory.CreateHttpsClient();
         await SignInAsync(client, email, password);
 
-        // Warm-up request so JIT/EF query plan compilation does not skew latency measurement.
+        // Warm-up request warms JIT/EF query plan and populates the security stamp cache
+        // with a single IdentityDb scalar read.
+        _factory.IdentityCommands.Reset();
         HttpResponseMessage warmup = await client.GetAsync("/Admin/Clients");
         Assert.Equal(HttpStatusCode.OK, warmup.StatusCode);
+        Assert.Equal(1, _factory.IdentityCommands.ReadCount);
 
         const int iterations = 20;
         var latenciesMs = new List<double>(iterations);
@@ -101,7 +104,7 @@ public sealed class SecurityStampValidatorSqlServerTests
             $"MultiRole (5 roles) GET /Admin/Clients x{iterations}: IdentityDb reads/req={readCounts.Min()}..{readCounts.Max()}, Set-Cookie responses={setCookieResponses}/{iterations}, avg={avgMs:F2}ms, median={medianMs:F2}ms");
 
         Assert.Equal(0, setCookieResponses);
-        Assert.All(readCounts, count => Assert.Equal(1, count));
+        Assert.All(readCounts, count => Assert.Equal(0, count));
     }
 
     [Fact]
@@ -232,6 +235,25 @@ public sealed class SecurityStampValidatorSqlServerTests
                 UserDeleteResult result = await service.DeleteUserAsync(
                     new UserActionContext(UserId.Create(userId), UserId.Create("another-administrator")));
                 Assert.True(result.Success);
+            });
+
+            await AssertRedirectsToLoginAsync(client);
+        }
+    }
+
+    [Fact]
+    public async Task RotateSecurityStampAsync_ImmediatelyRejectsPreviousCookie()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"rotate-stamp-{tag}@sales.local");
+        using (client)
+        {
+            await _factory.RunInScopeAsync(async services =>
+            {
+                IIdentityUserAdministrationStore store = services.GetRequiredService<IIdentityUserAdministrationStore>();
+                SecurityStampRotationOutcome outcome = await store.RotateSecurityStampAsync(
+                    new UserActionContext(UserId.Create(userId), UserId.Create("another-administrator")));
+                Assert.Equal(SecurityStampRotationStatus.Succeeded, outcome.Status);
             });
 
             await AssertRedirectsToLoginAsync(client);
