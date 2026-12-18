@@ -48,6 +48,26 @@ public sealed class MigrationAdoptionSqlServerTests
 
                 await context.Database.MigrateAsync();
                 Assert.Empty(await context.Database.GetPendingMigrationsAsync());
+
+                if (string.Equals(contextName, "ConfigurationDbContext", StringComparison.Ordinal))
+                {
+                    int scopeIndexCount = await context.Database.SqlQueryRaw<int>(
+                            """
+                            SELECT COUNT(*) AS Value
+                            FROM sys.indexes i
+                            INNER JOIN sys.index_columns ic
+                                ON i.object_id = ic.object_id AND i.index_id = ic.index_id
+                            INNER JOIN sys.columns c
+                                ON ic.object_id = c.object_id AND ic.column_id = c.column_id
+                            WHERE i.object_id = OBJECT_ID(N'dbo.ClientScopes')
+                              AND i.name = N'IX_ClientScopes_Scope'
+                              AND i.type_desc = N'NONCLUSTERED'
+                              AND ic.key_ordinal = 1
+                              AND c.name = N'Scope'
+                            """)
+                        .SingleAsync();
+                    Assert.Equal(1, scopeIndexCount);
+                }
             }
             finally
             {

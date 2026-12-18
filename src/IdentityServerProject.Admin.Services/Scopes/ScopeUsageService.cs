@@ -1,4 +1,5 @@
 using Duende.IdentityServer.EntityFramework.DbContexts;
+using Duende.IdentityServer.EntityFramework.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace IdentityServerProject.Services.Scopes;
@@ -10,10 +11,14 @@ public class ScopeUsageService(ConfigurationDbContext configurationDbContext) : 
     public async Task<ScopeUsageCounts> GetClientReferenceCountsAsync(ScopeSet scopeNames,
         CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<string> names = scopeNames.ToValues();
+        ArgumentNullException.ThrowIfNull(scopeNames);
 
-        Dictionary<string, int> counts = await _configurationDbContext.Clients
-            .SelectMany(c => c.AllowedScopes)
+        IReadOnlyList<string> names = scopeNames.ToValues();
+        if (names.Count == 0)
+            return new ScopeUsageCounts(Array.Empty<KeyValuePair<ScopeName, int>>());
+
+        Dictionary<string, int> counts = await _configurationDbContext.Set<ClientScope>()
+            .AsNoTracking()
             .Where(cs => names.Contains(cs.Scope))
             .GroupBy(cs => cs.Scope)
             .Select(g => new { Scope = g.Key, Count = g.Count() })
