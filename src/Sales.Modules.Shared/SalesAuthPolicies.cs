@@ -8,7 +8,9 @@ namespace Sales.Modules.Shared;
 public static class SalesAuthPolicies
 {
     public const string ApiScopePolicy = "SalesApiScope";
+    public const string AdminApiScopePolicy = "SalesAdminApiScope";
     public const string RequiredScope = "api";
+    public const string SysAdminRole = "SysAdmin";
 
     public static bool HasRequiredScope(ClaimsPrincipal user) =>
         user.FindAll("scope").Any(claim =>

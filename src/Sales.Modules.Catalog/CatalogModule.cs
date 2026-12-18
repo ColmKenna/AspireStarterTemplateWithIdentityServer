@@ -53,7 +53,7 @@ public sealed class CatalogModule : ISalesModule
 
                 return Results.Created($"/api/v1/catalog/items/{result.Item!.Id}", result.Item);
             })
-            .RequireAuthorization(SalesAuthPolicies.ApiScopePolicy);
+            .RequireAuthorization(SalesAuthPolicies.AdminApiScopePolicy);
     }
 
     private static Dictionary<string, string[]> ValidateCreateRequest(CreateCatalogItemRequest request)

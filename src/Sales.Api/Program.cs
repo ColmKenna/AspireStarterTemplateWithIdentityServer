@@ -36,6 +36,12 @@ builder.Services.AddAuthorization(options =>
         policy
             .RequireAuthenticatedUser()
             .RequireAssertion(context => SalesAuthPolicies.HasRequiredScope(context.User)));
+
+    options.AddPolicy(SalesAuthPolicies.AdminApiScopePolicy, policy =>
+        policy
+            .RequireAuthenticatedUser()
+            .RequireRole(SalesAuthPolicies.SysAdminRole)
+            .RequireAssertion(context => SalesAuthPolicies.HasRequiredScope(context.User)));
 });
 
 builder.Services.AddSalesModules(builder.Configuration, new CatalogModule(), new OrdersModule());

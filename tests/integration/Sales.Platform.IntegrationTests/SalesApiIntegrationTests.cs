@@ -112,6 +112,58 @@ public sealed class SalesApiIntegrationTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
+    [Fact]
+    public async Task AuthenticatedUserWithoutSysAdminRole_GetsForbiddenOnCatalogCreation()
+    {
+        await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
+        using HttpClient client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName, "alice|api");
+
+        using HttpResponseMessage response = await client.PostAsJsonAsync(
+            "/api/v1/catalog/items",
+            new { Sku = "SKU-FORBID-1", Name = "Customer Injected Item", UnitPrice = 0.01m });
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+
+        List<CatalogItemSummary>? items = await client.GetFromJsonAsync<List<CatalogItemSummary>>("/api/v1/catalog/items");
+        Assert.NotNull(items);
+        Assert.DoesNotContain(items!, item => item.Sku == "SKU-FORBID-1");
+    }
+
+    [Fact]
+    public async Task SysAdminWithoutApiScope_GetsForbiddenOnCatalogCreation()
+    {
+        await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
+        using HttpClient client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName, "admin|profile|SysAdmin");
+
+        using HttpResponseMessage response = await client.PostAsJsonAsync(
+            "/api/v1/catalog/items",
+            new { Sku = "SKU-FORBID-2", Name = "No Scope Item", UnitPrice = 15m });
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task SysAdminWithApiScope_CanCreateCatalogItem()
+    {
+        await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
+        using HttpClient client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName, "admin|api|SysAdmin");
+
+        using HttpResponseMessage createResponse = await client.PostAsJsonAsync(
+            "/api/v1/catalog/items",
+            new { Sku = "SKU-ADMIN-1", Name = "Admin Created Item", UnitPrice = 49.99m });
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+
+        CatalogItemSummary? created = await createResponse.Content.ReadFromJsonAsync<CatalogItemSummary>();
+        Assert.NotNull(created);
+        Assert.Equal("SKU-ADMIN-1", created!.Sku);
+        Assert.Equal("Admin Created Item", created.Name);
+        Assert.Equal(49.99m, created.UnitPrice);
+
+        using HttpResponseMessage getResponse = await client.GetAsync($"/api/v1/catalog/items/{created.Id}");
+        Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
+    }
+
     private sealed class TestAuthHandler(
         IOptionsMonitor<AuthenticationSchemeOptions> options,
         ILoggerFactory logger,
@@ -129,17 +181,22 @@ public sealed class SalesApiIntegrationTests
                 return Task.FromResult(AuthenticateResult.NoResult());
             }
 
-            string[] parts = header.Parameter.Split('|', 2);
+            string[] parts = header.Parameter.Split('|', 3);
             string sub = parts[0];
             string scope = parts.Length > 1 ? parts[1] : string.Empty;
+            string rolesPart = parts.Length > 2 ? parts[2] : string.Empty;
 
-            var identity = new ClaimsIdentity(
-                [
-                    new Claim("sub", sub),
-                    new Claim("name", sub),
-                    new Claim("scope", scope)
-                ],
-                SchemeName);
+            List<Claim> claims =
+            [
+                new Claim("sub", sub),
+                new Claim("name", sub),
+                new Claim("scope", scope)
+            ];
+
+            foreach (string role in rolesPart.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                claims.Add(new Claim("role", role));
+
+            var identity = new ClaimsIdentity(claims, SchemeName, nameType: "name", roleType: "role");
 
             var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName);
             return Task.FromResult(AuthenticateResult.Success(ticket));
