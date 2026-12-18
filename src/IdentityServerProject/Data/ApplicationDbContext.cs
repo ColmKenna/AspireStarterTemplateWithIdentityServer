@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace IdentityServerProject.Data;
 
@@ -15,9 +16,29 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IDataPro
     public DbSet<SecretRevealRecord> SecretRevealRecords => Set<SecretRevealRecord>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        SynchronizeNormalizedFullNames();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        SynchronizeNormalizedFullNames();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+
+        builder.Entity<ApplicationUser>(entity =>
+        {
+            entity.Property(x => x.NormalizedFullName).HasMaxLength(ApplicationUser.MaxNormalizedFullNameLength);
+            entity.HasIndex(x => x.NormalizedFullName).HasDatabaseName("FullNameIndex");
+        });
 
         builder.Entity<IdentityUserClaim<string>>(entity =>
         {
@@ -38,6 +59,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IDataPro
             entity.HasIndex(x => new { x.ActorSubjectId, x.Timestamp });
             entity.HasIndex(x => new { x.TargetId, x.Timestamp });
             entity.HasIndex(x => new { x.Category, x.Action, x.Timestamp });
+            entity.HasIndex(x => new { x.Outcome, x.Timestamp });
+            entity.HasIndex(x => new { x.Action, x.Timestamp });
             entity.HasIndex(x => x.CorrelationId);
         });
 
@@ -53,5 +76,20 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IDataPro
             entity.HasIndex(x => x.ActorSubjectId);
             entity.HasIndex(x => x.ExpiresUtc);
         });
+    }
+
+    private void SynchronizeNormalizedFullNames()
+    {
+        foreach (EntityEntry<ApplicationUser> entry in ChangeTracker.Entries<ApplicationUser>())
+        {
+            if (entry.State is EntityState.Added or EntityState.Modified)
+            {
+                string? normalized = ApplicationUser.NormalizeFullName(entry.Entity.FullName);
+                if (!string.Equals(entry.Entity.NormalizedFullName, normalized, StringComparison.Ordinal))
+                {
+                    entry.Entity.NormalizedFullName = normalized;
+                }
+            }
+        }
     }
 }

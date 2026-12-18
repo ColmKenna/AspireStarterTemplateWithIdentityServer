@@ -73,13 +73,13 @@ public sealed class EfAdminAuditStore(ApplicationDbContext dbContext) : IAdminAu
         if (!string.IsNullOrWhiteSpace(filter.ActorSubjectId))
         {
             string? actorSubjectId = LikeExtensions.EscapeLikePattern(filter.ActorSubjectId.Trim());
-            query = query.Where(e => EF.Functions.Like(e.ActorSubjectId, $"%{actorSubjectId}%"));
+            query = query.Where(e => EF.Functions.Like(e.ActorSubjectId, $"{actorSubjectId}%"));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.TargetId))
         {
             string? targetId = LikeExtensions.EscapeLikePattern(filter.TargetId.Trim());
-            query = query.Where(e => e.TargetId != null && EF.Functions.Like(e.TargetId, $"%{targetId}%"));
+            query = query.Where(e => e.TargetId != null && EF.Functions.Like(e.TargetId, $"{targetId}%"));
         }
 
         if (filter.Category.HasValue && !filter.Category.Value.IsEmpty)

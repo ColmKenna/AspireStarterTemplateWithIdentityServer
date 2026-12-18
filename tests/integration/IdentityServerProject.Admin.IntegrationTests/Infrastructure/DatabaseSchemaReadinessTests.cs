@@ -33,6 +33,8 @@ public sealed class DatabaseSchemaReadinessTests
             "IX_AuditLogEntries_ActorSubjectId_Timestamp",
             "IX_AuditLogEntries_TargetId_Timestamp",
             "IX_AuditLogEntries_Category_Action_Timestamp",
+            "IX_AuditLogEntries_Outcome_Timestamp",
+            "IX_AuditLogEntries_Action_Timestamp",
             "IX_AuditLogEntries_CorrelationId"
         };
 
@@ -40,6 +42,42 @@ public sealed class DatabaseSchemaReadinessTests
         await connection.OpenAsync();
         await using var command = new SqlCommand(
             "SELECT [name] FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.AuditLogEntries');",
+            connection);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync();
+
+        var actualIndexes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (await reader.ReadAsync()) actualIndexes.Add(reader.GetString(0));
+
+        foreach (string expectedIndex in expectedIndexes) Assert.Contains(expectedIndex, actualIndexes);
+    }
+
+    [Fact]
+    public async Task FullyMigratedIdentityDatabase_ContainsAspNetUsersFullNameIndex()
+    {
+        await using var connection = new SqlConnection(_factory.IdentityConnectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(
+            "SELECT [name] FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.AspNetUsers') AND [name] = N'FullNameIndex';",
+            connection);
+        object? result = await command.ExecuteScalarAsync();
+
+        Assert.Equal("FullNameIndex", result as string);
+    }
+
+    [Fact]
+    public async Task FullyMigratedOperationalDatabase_ContainsPersistedGrantsFilterIndexes()
+    {
+        string[] expectedIndexes = new[]
+        {
+            "IX_PersistedGrants_SubjectId_CreationTime_Id",
+            "IX_PersistedGrants_ClientId_CreationTime_Id",
+            "IX_PersistedGrants_Type_CreationTime_Id"
+        };
+
+        await using var connection = new SqlConnection(_factory.OperationalConnectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(
+            "SELECT [name] FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.PersistedGrants');",
             connection);
         await using SqlDataReader reader = await command.ExecuteReaderAsync();
 

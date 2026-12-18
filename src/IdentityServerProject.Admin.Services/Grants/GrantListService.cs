@@ -32,20 +32,20 @@ public class GrantListService(
         if (!string.IsNullOrWhiteSpace(subjectIdStr))
         {
             string? escapedSubjectId = LikeExtensions.EscapeLikePattern(subjectIdStr.Trim());
-            query = query.Where(g => g.SubjectId != null && EF.Functions.Like(g.SubjectId, $"%{escapedSubjectId}%"));
+            query = query.Where(g => g.SubjectId != null && EF.Functions.Like(g.SubjectId, $"{escapedSubjectId}%"));
         }
 
         string? clientIdStr = filter?.ClientId?.Value;
         if (!string.IsNullOrWhiteSpace(clientIdStr))
         {
             string? escapedClientId = LikeExtensions.EscapeLikePattern(clientIdStr.Trim());
-            query = query.Where(g => EF.Functions.Like(g.ClientId, $"%{escapedClientId}%"));
+            query = query.Where(g => EF.Functions.Like(g.ClientId, $"{escapedClientId}%"));
         }
 
         if (!string.IsNullOrWhiteSpace(filter?.TypeFilter))
         {
             string? escapedGrantType = LikeExtensions.EscapeLikePattern(filter.TypeFilter.Trim());
-            query = query.Where(g => EF.Functions.Like(g.Type, $"%{escapedGrantType}%"));
+            query = query.Where(g => EF.Functions.Like(g.Type, $"{escapedGrantType}%"));
         }
 
         int totalCount = await query.CountAsync(cancellationToken);

@@ -89,11 +89,13 @@ public sealed class EfIdentityUserAdministrationStore(
         UserCreateInputModel input, CancellationToken cancellationToken = default)
     {
         string userName = input.UserName?.Trim() ?? string.Empty;
+        string? fullName = string.IsNullOrWhiteSpace(input.FullName) ? null : input.FullName.Trim();
         var user = new ApplicationUser
         {
             UserName = userName,
             Email = input.Email.Trim(),
-            FullName = string.IsNullOrWhiteSpace(input.FullName) ? null : input.FullName.Trim(),
+            FullName = fullName,
+            NormalizedFullName = ApplicationUser.NormalizeFullName(fullName),
             EmailConfirmed = true
         };
 
@@ -466,11 +468,11 @@ public sealed class EfIdentityUserAdministrationStore(
             return query.Where(u => u.NormalizedUserName != null);
 
         string? escaped = LikeExtensions.EscapeLikePattern(filter.Trim().ToUpperInvariant());
-        string pattern = $"%{escaped}%";
+        string pattern = $"{escaped}%";
 
         return query.Where(u =>
             (u.NormalizedUserName != null && EF.Functions.Like(u.NormalizedUserName, pattern)) ||
             (u.NormalizedEmail != null && EF.Functions.Like(u.NormalizedEmail, pattern)) ||
-            (u.FullName != null && EF.Functions.Like(u.FullName.ToUpper(), pattern)));
+            (u.NormalizedFullName != null && EF.Functions.Like(u.NormalizedFullName, pattern)));
     }
 }

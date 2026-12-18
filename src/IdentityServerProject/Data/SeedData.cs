@@ -80,7 +80,8 @@ public static class SeedData
                 UserName = email,
                 Email = email,
                 EmailConfirmed = true,
-                FullName = fullName
+                FullName = fullName,
+                NormalizedFullName = ApplicationUser.NormalizeFullName(fullName)
             };
 
             IdentityResult result = await userManager.CreateAsync(user, password);

@@ -41,12 +41,14 @@ public static class AdminBootstrapper
             return;
         }
 
+        const string fullName = "System Administrator";
         var user = new ApplicationUser
         {
             UserName = email,
             Email = email,
             EmailConfirmed = true,
-            FullName = "System Administrator"
+            FullName = fullName,
+            NormalizedFullName = ApplicationUser.NormalizeFullName(fullName)
         };
 
         IdentityResult result = await userManager.CreateAsync(user, password);

@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217212807_AddUserClaimTypeIndex";
+    public override string LastMigrationId => "20261218220246_AddAdminListPrefixFilterIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -59,6 +59,10 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(256)
                     .HasColumnType("nvarchar(256)");
 
+                b.Property<string>("NormalizedFullName")
+                    .HasMaxLength(256)
+                    .HasColumnType("nvarchar(256)");
+
                 b.Property<string>("NormalizedUserName")
                     .HasMaxLength(256)
                     .HasColumnType("nvarchar(256)");
@@ -86,6 +90,9 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("NormalizedEmail")
                     .HasDatabaseName("EmailIndex");
+
+                b.HasIndex("NormalizedFullName")
+                    .HasDatabaseName("FullNameIndex");
 
                 b.HasIndex("NormalizedUserName")
                     .IsUnique()
@@ -168,7 +175,11 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("Timestamp");
 
+                b.HasIndex("Action", "Timestamp");
+
                 b.HasIndex("ActorSubjectId", "Timestamp");
+
+                b.HasIndex("Outcome", "Timestamp");
 
                 b.HasIndex("TargetId", "Timestamp");
 

@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Text.RegularExpressions;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Data;
 using IdentityServerProject.Data.Adapters;
@@ -298,6 +299,145 @@ public class UserListServiceTests : IClassFixture<AdminWebFactory>
             Assert.DoesNotContain(planLines,
                 line => line.Contains("USE TEMP B-TREE FOR ORDER BY", StringComparison.Ordinal));
         });
+    }
+
+    /// <summary>
+    ///     Verifies case-insensitive prefix matching on <see cref="ApplicationUser.FullName" /> via
+    ///     <see cref="ApplicationUser.NormalizedFullName" /> and documents that mid-string substrings
+    ///     are excluded so B-tree index seeks remain eligible.
+    /// </summary>
+    [Fact]
+    public async Task GetUsersAsync_FilterMatchesFullNamePrefix_CaseInsensitivelyAndExcludesMidStringSubstring()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        ApplicationUser target = MakeUser(tag, "fullname-target");
+        target.FullName = $"  {tag} Alice Wonderland  ";
+        ApplicationUser other = MakeUser(tag, "fullname-other");
+        other.FullName = $"{tag} Bob Builder";
+
+        await SeedAsync(target, other);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext db = sp.GetRequiredService<ApplicationDbContext>();
+            ApplicationUser persisted = await db.Users.SingleAsync(u => u.Id == target.Id);
+            Assert.Equal($"{tag} Alice Wonderland".ToUpperInvariant(), persisted.NormalizedFullName);
+
+            IUserListService service = sp.GetRequiredService<IUserListService>();
+
+            ListResult<UserListItem> prefixResult = await service.GetUsersAsync(
+                new ListQuery($"{tag.ToLowerInvariant()} alice", Pagination.From(1, 10)));
+            UserListItem item = Assert.Single(prefixResult.Items);
+            Assert.Equal(target.Id, item.Id.Value);
+
+            ListResult<UserListItem> midStringResult = await service.GetUsersAsync(
+                new ListQuery("wonderland", Pagination.From(1, 10)));
+            Assert.DoesNotContain(midStringResult.Items, u => u.Id.Value == target.Id);
+        });
+    }
+
+    [Fact]
+    public async Task GetUsersAsync_FilteredQuery_UsesIndexedPrefixSeeksWithoutUpperOrLeadingWildcard()
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext db = sp.GetRequiredService<ApplicationDbContext>();
+            DbConnection connection = db.Database.GetDbConnection();
+
+            var capture = new SqlCaptureInterceptor();
+            DbContextOptions<ApplicationDbContext> options = new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseSqlite(connection)
+                .AddInterceptors(capture)
+                .Options;
+
+            await using var interceptedDb = new ApplicationDbContext(options);
+            var store = new EfIdentityUserAdministrationStore(
+                interceptedDb,
+                sp.GetRequiredService<UserManager<ApplicationUser>>(),
+                sp.GetRequiredService<RoleManager<IdentityRole>>(),
+                sp.GetRequiredService<TimeProvider>());
+
+            await store.GetUsersAsync(new ListQuery("alice", Pagination.From(1, 20)));
+
+            Assert.Equal(2, capture.Commands.Count);
+
+            foreach ((string sql, IReadOnlyList<(string Name, object? Value)> parameters) in capture.Commands)
+            {
+                Assert.DoesNotContain("UPPER(", sql, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("NormalizedFullName", sql, StringComparison.Ordinal);
+
+                foreach ((string _, object? value) in parameters)
+                {
+                    if (value is string s && s.Contains('%'))
+                    {
+                        Assert.False(s.StartsWith('%'),
+                            $"Leading-wildcard LIKE pattern '{s}' defeats B-tree index seeks. SQL: {sql}");
+                        Assert.EndsWith("%", s, StringComparison.Ordinal);
+                    }
+                }
+
+                List<string> planLines = await ExplainQueryPlanWithLiteralLikeAsync(connection, sql, parameters);
+                Assert.Contains(planLines, line => line.Contains("UserNameIndex", StringComparison.Ordinal));
+                Assert.Contains(planLines, line => line.Contains("EmailIndex", StringComparison.Ordinal));
+                Assert.Contains(planLines, line => line.Contains("FullNameIndex", StringComparison.Ordinal));
+                Assert.DoesNotContain(planLines, line =>
+                    line.StartsWith("SCAN ", StringComparison.OrdinalIgnoreCase));
+            }
+        });
+    }
+
+    private static async Task<List<string>> ExplainQueryPlanWithLiteralLikeAsync(
+        DbConnection connection,
+        string sql,
+        IReadOnlyList<(string Name, object? Value)> parameters)
+    {
+        string explainSql = sql;
+        var remainingParameters = new List<(string Name, object? Value)>();
+
+        foreach ((string name, object? value) in parameters)
+        {
+            if (value is string s && Regex.IsMatch(explainSql, $@"\bLIKE\s+{Regex.Escape(name)}\b",
+                    RegexOptions.IgnoreCase))
+            {
+                string escapedLiteral = $"'{s.Replace("'", "''", StringComparison.Ordinal)}'";
+                explainSql = Regex.Replace(explainSql, $@"\bLIKE\s+{Regex.Escape(name)}\b",
+                    $"LIKE {escapedLiteral}", RegexOptions.IgnoreCase);
+            }
+            else
+            {
+                remainingParameters.Add((name, value));
+            }
+        }
+
+        await using (DbCommand pragmaOn = connection.CreateCommand())
+        {
+            pragmaOn.CommandText = "PRAGMA case_sensitive_like = ON;";
+            await pragmaOn.ExecuteNonQueryAsync();
+        }
+
+        try
+        {
+            await using DbCommand explainCommand = connection.CreateCommand();
+            explainCommand.CommandText = $"EXPLAIN QUERY PLAN {explainSql}";
+            foreach ((string name, object? value) in remainingParameters)
+            {
+                DbParameter parameter = explainCommand.CreateParameter();
+                parameter.ParameterName = name;
+                parameter.Value = value ?? DBNull.Value;
+                explainCommand.Parameters.Add(parameter);
+            }
+
+            List<string> planLines = [];
+            await using DbDataReader reader = await explainCommand.ExecuteReaderAsync();
+            while (await reader.ReadAsync()) planLines.Add(reader.GetString(3));
+            return planLines;
+        }
+        finally
+        {
+            await using DbCommand pragmaOff = connection.CreateCommand();
+            pragmaOff.CommandText = "PRAGMA case_sensitive_like = OFF;";
+            await pragmaOff.ExecuteNonQueryAsync();
+        }
     }
 
     private sealed class SqlCaptureInterceptor : DbCommandInterceptor
