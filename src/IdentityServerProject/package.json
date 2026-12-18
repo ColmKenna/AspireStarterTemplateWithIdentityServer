@@ -1,0 +1,13 @@
+{
+  "name": "identityserverproject-admin",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Front-end package dependencies for the IdentityServer Admin console pages.",
+  "scripts": {
+    "test:client-presets": "node --test tests/client-presets.characterization.test.mjs",
+    "test:admin-ui": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^29.1.1"
+  }
+}

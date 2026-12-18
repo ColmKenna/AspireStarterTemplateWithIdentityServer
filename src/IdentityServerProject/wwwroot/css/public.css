@@ -1,0 +1,173 @@
+/* =============================================================================
+   Public and auth pages — sign-in, sign-out, access denied, consent and error.
+   Loaded by _Layout after shared.css, which supplies the tokens, reset, buttons
+   and form controls these rules build on.
+   ============================================================================= */
+
+/* ============ Public & Auth Card Styling ============ */
+body.public-page {
+    background: #f8fafc;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 32px 16px;
+}
+
+body.public-page .public-container {
+    margin: 0 auto;
+    width: 100%;
+    max-width: 440px;
+    padding: 36px 32px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+}
+
+.auth-card-header {
+    text-align: center;
+    margin-bottom: 28px;
+}
+
+.auth-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 20px;
+    text-decoration: none;
+}
+
+.auth-brand .brand-icon {
+    width: 42px;
+    height: 42px;
+    flex: 0 0 42px;
+    border-radius: 11px;
+    font-size: 1.1rem;
+    box-shadow: 0 4px 12px rgba(47, 107, 255, 0.25);
+}
+
+.auth-brand-text {
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+}
+
+.auth-brand-name {
+    font-weight: 700;
+    font-size: 1.15rem;
+    color: var(--ink);
+    line-height: 1.2;
+}
+
+.auth-brand-sub {
+    font-size: .65rem;
+    letter-spacing: .2em;
+    color: var(--text-muted-light);
+    font-weight: 600;
+}
+
+.auth-title {
+    font-size: 1.6rem;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: -.5px;
+    margin-bottom: 6px;
+}
+
+.auth-subtitle {
+    font-size: .92rem;
+    color: var(--muted);
+}
+
+.auth-error {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 0;
+    margin-bottom: 20px;
+}
+
+.auth-error-icon {
+    flex-shrink: 0;
+}
+
+.auth-form {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.input-with-icon {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.input-with-icon .field-icon {
+    position: absolute;
+    left: 14px;
+    width: 18px;
+    height: 18px;
+    color: var(--text-muted-light);
+    pointer-events: none;
+    transition: color .15s ease;
+}
+
+.input-with-icon .input-has-icon {
+    padding-left: 42px;
+    width: 100%;
+}
+
+.input-with-icon:focus-within .field-icon {
+    color: var(--accent);
+}
+
+.auth-submit-btn {
+    width: 100%;
+    justify-content: center;
+    padding: 13px 20px;
+    font-size: .98rem;
+    margin-top: 6px;
+}
+
+.auth-card-actions {
+    margin-top: 24px;
+    text-align: center;
+}
+
+.access-denied-actions {
+    margin-top: 24px;
+}
+
+.access-denied-actions-inline {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.auth-card-footer {
+    margin-top: 28px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    text-align: center;
+}
+
+.auth-footer-text {
+    font-size: .8rem;
+    color: var(--text-muted-light);
+}
+
+@media (max-width: 480px) {
+    body.public-page {
+        padding: 16px 12px;
+    }
+    body.public-page .public-container {
+        padding: 28px 20px;
+    }
+    .auth-title {
+        font-size: 1.35rem;
+    }
+}

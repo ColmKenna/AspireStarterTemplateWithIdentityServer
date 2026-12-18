@@ -1,0 +1,147 @@
+using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Html;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
+using Microsoft.AspNetCore.Razor.TagHelpers;
+
+namespace IdentityServerProject.TagHelpers;
+
+/// <summary>
+///     Applies <c>aria-invalid="true"</c> and non-destructively merges a validation error ID into
+///     <c>aria-describedby</c> whenever <see cref="ViewContext" /> contains model state errors for the
+///     bound field.
+/// </summary>
+[HtmlTargetElement("input", Attributes = "asp-for")]
+[HtmlTargetElement("select", Attributes = "asp-for")]
+[HtmlTargetElement("textarea", Attributes = "asp-for")]
+public class ValidationAriaTagHelper : TagHelper
+{
+    /// <summary>
+    ///     Run after built-in ASP.NET Core form TagHelpers so generated <c>id</c> and <c>name</c>
+    ///     attributes are already present on <see cref="TagHelperOutput.Attributes" />.
+    /// </summary>
+    public override int Order => 1000;
+
+    [HtmlAttributeName("asp-for")]
+    public ModelExpression? For { get; set; }
+
+    /// <summary>
+    ///     Optional explicit ID of the validation message element to merge into <c>aria-describedby</c>
+    ///     when the field is invalid.
+    /// </summary>
+    [HtmlAttributeName("asp-validation-error-id")]
+    public string? ValidationErrorId { get; set; }
+
+    [HtmlAttributeNotBound]
+    [ViewContext]
+    public ViewContext? ViewContext { get; set; }
+
+    public override void Process(TagHelperContext context, TagHelperOutput output)
+    {
+        if (For is null || ViewContext is null)
+            return;
+
+        if (output.Attributes.TryGetAttribute("type", out TagHelperAttribute? typeAttribute) &&
+            string.Equals(GetAttributeString(typeAttribute), "hidden", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        string fullName = ViewContext.ViewData.TemplateInfo.GetFullHtmlFieldName(For.Name);
+        if (string.IsNullOrEmpty(fullName))
+            return;
+
+        if (!ViewContext.ModelState.TryGetValue(fullName, out ModelStateEntry? entry) || entry.Errors.Count == 0)
+            return;
+
+        output.Attributes.SetAttribute("aria-invalid", "true");
+
+        string existingDescribedBy = output.Attributes.TryGetAttribute("aria-describedby", out TagHelperAttribute? describedByAttr)
+            ? GetAttributeString(describedByAttr)
+            : string.Empty;
+
+        List<string> tokens = existingDescribedBy
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .ToList();
+
+        string? errorId = ResolveErrorId(output, fullName, tokens);
+        if (!string.IsNullOrWhiteSpace(errorId) && !tokens.Contains(errorId, StringComparer.Ordinal))
+            tokens.Add(errorId);
+
+        if (tokens.Count > 0)
+            output.Attributes.SetAttribute("aria-describedby", string.Join(" ", tokens));
+    }
+
+    private string? ResolveErrorId(TagHelperOutput output, string fullName, List<string> existingTokens)
+    {
+        if (!string.IsNullOrWhiteSpace(ValidationErrorId))
+            return ValidationErrorId.Trim();
+
+        // Pages that already wire an explicit validation error span (e.g. aria-describedby="username-error")
+        // should keep that reference without introducing a second unreferenced ID.
+        if (existingTokens.Any(token => token.EndsWith("-error", StringComparison.OrdinalIgnoreCase)))
+            return null;
+
+        if (output.Attributes.TryGetAttribute("id", out TagHelperAttribute? idAttribute))
+        {
+            string elementId = GetAttributeString(idAttribute).Trim();
+            if (!string.IsNullOrEmpty(elementId))
+                return $"{elementId}-error";
+        }
+
+        string sanitized = TagBuilder.CreateSanitizedId(fullName, "_");
+        return string.IsNullOrEmpty(sanitized) ? null : $"{sanitized}-error";
+    }
+
+    private static string GetAttributeString(TagHelperAttribute attribute)
+    {
+        if (attribute.Value is null)
+            return string.Empty;
+
+        if (attribute.Value is string str)
+            return str;
+
+        if (attribute.Value is IHtmlContent htmlContent)
+        {
+            using var writer = new StringWriter();
+            htmlContent.WriteTo(writer, HtmlEncoder.Default);
+            return writer.ToString();
+        }
+
+        return attribute.Value.ToString() ?? string.Empty;
+    }
+}
+
+/// <summary>
+///     Assigns a deterministic fallback <c>id</c> to <c>&lt;span asp-validation-for="..."&gt;</c>
+///     elements that do not already declare an explicit <c>id</c>, matching the error ID merged by
+///     <see cref="ValidationAriaTagHelper" />.
+/// </summary>
+[HtmlTargetElement("span", Attributes = "asp-validation-for")]
+public class ValidationMessageIdTagHelper : TagHelper
+{
+    public override int Order => 1000;
+
+    [HtmlAttributeName("asp-validation-for")]
+    public ModelExpression? For { get; set; }
+
+    [HtmlAttributeNotBound]
+    [ViewContext]
+    public ViewContext? ViewContext { get; set; }
+
+    public override void Process(TagHelperContext context, TagHelperOutput output)
+    {
+        if (For is null || ViewContext is null)
+            return;
+
+        if (output.Attributes.ContainsName("id"))
+            return;
+
+        string fullName = ViewContext.ViewData.TemplateInfo.GetFullHtmlFieldName(For.Name);
+        if (string.IsNullOrEmpty(fullName))
+            return;
+
+        string sanitized = TagBuilder.CreateSanitizedId(fullName, "_");
+        if (!string.IsNullOrEmpty(sanitized))
+            output.Attributes.SetAttribute("id", $"{sanitized}-error");
+    }
+}

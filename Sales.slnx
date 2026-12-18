@@ -1,0 +1,20 @@
+<Solution>
+    <Folder Name="/src/">
+        <Project Path="src/AppHost/AppHost.csproj"/>
+        <Project Path="src/IdentityServerProject.Admin.Services/IdentityServerProject.Admin.Services.csproj"/>
+        <Project Path="src/IdentityServerProject.Mobile.Core/IdentityServerProject.Mobile.Core.csproj"/>
+        <Project Path="src/IdentityServerProject/IdentityServerProject.csproj"/>
+        <Project Path="src/ServiceDefaults/ServiceDefaults.csproj"/>
+    </Folder>
+    <Folder Name="/tests/"/>
+    <Folder Name="/tests/e2e/">
+        <File Path="tests/e2e/README.md"/>
+    </Folder>
+    <Folder Name="/tests/integration/">
+        <Project Path="tests/integration/IdentityServerProject.Admin.IntegrationTests/IdentityServerProject.Admin.IntegrationTests.csproj"/>
+    </Folder>
+    <Folder Name="/tests/unit/">
+        <Project Path="tests/unit/IdentityServerProject.Admin.UnitTests/IdentityServerProject.Admin.UnitTests.csproj"/>
+        <Project Path="tests/unit/IdentityServerProject.Mobile.Core.UnitTests/IdentityServerProject.Mobile.Core.UnitTests.csproj"/>
+    </Folder>
+</Solution>

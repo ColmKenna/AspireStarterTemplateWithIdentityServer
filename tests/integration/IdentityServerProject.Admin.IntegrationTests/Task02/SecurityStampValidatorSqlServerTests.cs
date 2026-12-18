@@ -1,0 +1,304 @@
+using System.Diagnostics;
+using System.Net;
+using AngleSharp.Html.Dom;
+using AngleSharp.Html.Parser;
+using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
+using IdentityServerProject.Data;
+using IdentityServerProject.Security;
+using IdentityServerProject.Services.Users;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace IdentityServerProject.Admin.IntegrationTests.Task02;
+
+[Collection(Task02SqlServerCollection.Name)]
+public sealed class SecurityStampValidatorSqlServerTests
+{
+    private readonly Task02SqlServerFactory _factory;
+
+    public SecurityStampValidatorSqlServerTests(Task02SqlServerFactory factory)
+    {
+        _factory = factory;
+        _factory.BackChannelLogout.Reset();
+    }
+
+    [Fact]
+    public async Task DiContainer_ResolvesScalarSecurityStampValidator()
+    {
+        await _factory.RunInScopeAsync(services =>
+        {
+            ISecurityStampValidator validator = services.GetRequiredService<ISecurityStampValidator>();
+            Assert.IsType<ScalarSecurityStampValidator>(validator);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task MultiRoleSession_SteadyStateRequests_ExecuteSingleScalarReadWithoutSetCookie()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string email = $"multirole-{tag}@sales.local";
+        const string password = "Password123!";
+        string[] extraRoles = [$"RoleA-{tag}", $"RoleB-{tag}", $"RoleC-{tag}", $"RoleD-{tag}"];
+
+        await _factory.RunInScopeAsync(async services =>
+        {
+            RoleManager<IdentityRole> roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
+            UserManager<ApplicationUser> userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
+
+            foreach (string role in extraRoles)
+            {
+                Assert.True((await roleManager.CreateAsync(new IdentityRole(role))).Succeeded);
+            }
+
+            var user = new ApplicationUser
+            {
+                UserName = email,
+                Email = email,
+                EmailConfirmed = true
+            };
+            Assert.True((await userManager.CreateAsync(user, password)).Succeeded);
+            Assert.True((await userManager.AddToRoleAsync(user, Config.SysAdminRole)).Succeeded);
+            foreach (string role in extraRoles)
+            {
+                Assert.True((await userManager.AddToRoleAsync(user, role)).Succeeded);
+            }
+        });
+
+        using HttpClient client = _factory.CreateHttpsClient();
+        await SignInAsync(client, email, password);
+
+        // Warm-up request so JIT/EF query plan compilation does not skew latency measurement.
+        HttpResponseMessage warmup = await client.GetAsync("/Admin/Clients");
+        Assert.Equal(HttpStatusCode.OK, warmup.StatusCode);
+
+        const int iterations = 20;
+        var latenciesMs = new List<double>(iterations);
+        var readCounts = new List<int>(iterations);
+        int setCookieResponses = 0;
+
+        for (int i = 0; i < iterations; i++)
+        {
+            _factory.IdentityCommands.Reset();
+            var sw = Stopwatch.StartNew();
+            HttpResponseMessage response = await client.GetAsync("/Admin/Clients");
+            sw.Stop();
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            if (response.Headers.Contains("Set-Cookie"))
+            {
+                setCookieResponses++;
+            }
+
+            readCounts.Add(_factory.IdentityCommands.ReadCount);
+            latenciesMs.Add(sw.Elapsed.TotalMilliseconds);
+        }
+
+        latenciesMs.Sort();
+        double avgMs = latenciesMs.Average();
+        double medianMs = latenciesMs[latenciesMs.Count / 2];
+        Console.WriteLine(
+            $"MultiRole (5 roles) GET /Admin/Clients x{iterations}: IdentityDb reads/req={readCounts.Min()}..{readCounts.Max()}, Set-Cookie responses={setCookieResponses}/{iterations}, avg={avgMs:F2}ms, median={medianMs:F2}ms");
+
+        Assert.Equal(0, setCookieResponses);
+        Assert.All(readCounts, count => Assert.Equal(1, count));
+    }
+
+    [Fact]
+    public async Task AddRoleAsync_ImmediatelyRejectsPreviousCookie()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string newRole = $"AddedRole-{tag}";
+        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"add-role-{tag}@sales.local");
+        using (client)
+        {
+            await _factory.RunInScopeAsync(async services =>
+            {
+                RoleManager<IdentityRole> roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
+                Assert.True((await roleManager.CreateAsync(new IdentityRole(newRole))).Succeeded);
+
+                IUserDetailsService service = services.GetRequiredService<IUserDetailsService>();
+                RoleChangeResult result = await service.AddRoleAsync(UserId.Create(userId), newRole);
+                Assert.True(result.Success);
+            });
+
+            await AssertRedirectsToLoginAsync(client);
+        }
+    }
+
+    [Fact]
+    public async Task RemoveRoleAsync_ImmediatelyRejectsPreviousCookie()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string extraRole = $"RemovableRole-{tag}";
+        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"remove-role-{tag}@sales.local", extraRole);
+        using (client)
+        {
+            await _factory.RunInScopeAsync(async services =>
+            {
+                IUserDetailsService service = services.GetRequiredService<IUserDetailsService>();
+                RoleChangeResult result = await service.RemoveRoleAsync(UserId.Create(userId), extraRole);
+                Assert.True(result.Success);
+            });
+
+            await AssertRedirectsToLoginAsync(client);
+        }
+    }
+
+    [Fact]
+    public async Task AddClaimAsync_ImmediatelyRejectsPreviousCookie()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"add-claim-{tag}@sales.local");
+        using (client)
+        {
+            await _factory.RunInScopeAsync(async services =>
+            {
+                IUserDetailsService service = services.GetRequiredService<IUserDetailsService>();
+                ClaimChangeResult result = await service.AddClaimAsync(
+                    UserId.Create(userId),
+                    new UserClaim("department", "security"));
+                Assert.True(result.Success);
+            });
+
+            await AssertRedirectsToLoginAsync(client);
+        }
+    }
+
+    [Fact]
+    public async Task RemoveClaimAsync_ImmediatelyRejectsPreviousCookie()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"remove-claim-{tag}@sales.local");
+        using (client)
+        {
+            await _factory.RunInScopeAsync(async services =>
+            {
+                IUserDetailsService service = services.GetRequiredService<IUserDetailsService>();
+                ClaimChangeResult added = await service.AddClaimAsync(
+                    UserId.Create(userId),
+                    new UserClaim("department", "security"));
+                Assert.True(added.Success);
+            });
+
+            // Re-sign in with the new security stamp after AddClaimAsync, then test RemoveClaimAsync.
+            using HttpClient freshClient = _factory.CreateHttpsClient();
+            await SignInAsync(freshClient, $"remove-claim-{tag}@sales.local", "Password123!");
+            Assert.Equal(HttpStatusCode.OK, (await freshClient.GetAsync("/Admin/Clients")).StatusCode);
+
+            await _factory.RunInScopeAsync(async services =>
+            {
+                IUserDetailsService service = services.GetRequiredService<IUserDetailsService>();
+                ClaimChangeResult removed = await service.RemoveClaimAsync(
+                    UserId.Create(userId),
+                    new UserClaim("department", "security"));
+                Assert.True(removed.Success);
+            });
+
+            await AssertRedirectsToLoginAsync(freshClient);
+        }
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_ImmediatelyRejectsPreviousCookie()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"reset-pwd-{tag}@sales.local");
+        using (client)
+        {
+            await _factory.RunInScopeAsync(async services =>
+            {
+                IUserDetailsService service = services.GetRequiredService<IUserDetailsService>();
+                PasswordResetResult result = await service.ResetPasswordAsync(
+                    UserId.Create(userId),
+                    "NewPassword456!");
+                Assert.True(result.Success);
+            });
+
+            await AssertRedirectsToLoginAsync(client);
+        }
+    }
+
+    [Fact]
+    public async Task DeleteUserAsync_ImmediatelyRejectsPreviousCookie()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"delete-user-{tag}@sales.local");
+        using (client)
+        {
+            await _factory.RunInScopeAsync(async services =>
+            {
+                IUserDetailsService service = services.GetRequiredService<IUserDetailsService>();
+                UserDeleteResult result = await service.DeleteUserAsync(
+                    new UserActionContext(UserId.Create(userId), UserId.Create("another-administrator")));
+                Assert.True(result.Success);
+            });
+
+            await AssertRedirectsToLoginAsync(client);
+        }
+    }
+
+    private async Task<(string UserId, HttpClient Client)> CreateSignedInAdminAsync(
+        string email,
+        string? extraRole = null)
+    {
+        const string password = "Password123!";
+        string userId = string.Empty;
+
+        await _factory.RunInScopeAsync(async services =>
+        {
+            UserManager<ApplicationUser> userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
+            RoleManager<IdentityRole> roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
+
+            var user = new ApplicationUser
+            {
+                UserName = email,
+                Email = email,
+                EmailConfirmed = true
+            };
+            Assert.True((await userManager.CreateAsync(user, password)).Succeeded);
+            Assert.True((await userManager.AddToRoleAsync(user, Config.SysAdminRole)).Succeeded);
+
+            if (!string.IsNullOrWhiteSpace(extraRole))
+            {
+                Assert.True((await roleManager.CreateAsync(new IdentityRole(extraRole))).Succeeded);
+                Assert.True((await userManager.AddToRoleAsync(user, extraRole)).Succeeded);
+            }
+
+            userId = user.Id;
+        });
+
+        HttpClient client = _factory.CreateHttpsClient();
+        await SignInAsync(client, email, password);
+
+        HttpResponseMessage before = await client.GetAsync("/Admin/Clients");
+        Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+
+        return (userId, client);
+    }
+
+    private static async Task AssertRedirectsToLoginAsync(HttpClient client)
+    {
+        HttpResponseMessage after = await client.GetAsync("/Admin/Clients");
+        Assert.Equal(HttpStatusCode.Redirect, after.StatusCode);
+        Assert.StartsWith("/Account/Login", after.Headers.Location?.PathAndQuery, StringComparison.Ordinal);
+    }
+
+    private static async Task SignInAsync(HttpClient client, string username, string password)
+    {
+        HttpResponseMessage loginPage = await client.GetAsync("/Account/Login");
+        loginPage.EnsureSuccessStatusCode();
+        IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await loginPage.Content.ReadAsStringAsync());
+        string? token = document.QuerySelector("input[name='__RequestVerificationToken']")?.GetAttribute("value");
+        Assert.False(string.IsNullOrWhiteSpace(token));
+
+        HttpResponseMessage response = await client.PostAsync("/Account/Login", new FormUrlEncodedContent(
+            new Dictionary<string, string>
+            {
+                ["__RequestVerificationToken"] = token!,
+                ["Input.Username"] = username,
+                ["Input.Password"] = password
+            }));
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+    }
+}

@@ -1,0 +1,136 @@
+@page
+@using System.Text.Json
+@model CreateModel
+@{
+    ViewData["Title"] = "Register New Client";
+    ViewData["Breadcrumbs"] = new List<Breadcrumb>
+    {
+        new("Admin", "/Admin/Index"),
+        new("Clients", "/Admin/Clients/Index"),
+        new("Register New Client")
+    };
+}
+
+<page-header title="Register New Client" sub="Create a new OAuth 2.0 / OIDC client application using a guided preset">
+    <partial name="_BackLink" model='new BackLinkModel("./Index", "Back to Clients")' />
+</page-header>
+
+@if (!string.IsNullOrEmpty(Model.CreatedSecret))
+{
+    <partial name="_SecretRevealBanner" model='new SecretRevealBannerModel(Model.CreatedSecret, Model.CreatedClientId)' />
+}
+
+<form method="post" id="create-client-form">
+    <div asp-validation-summary="All" role="alert" class="validation-summary alert-panel alert-danger"></div>
+
+    <input type="hidden" asp-for="Input.SelectedPreset" id="selected-preset-input"/>
+
+    <div class="panel panel-padded">
+        <h2 class="panel-title">1. Select Client Preset</h2>
+
+        <div class="preset-grid preset-grid-wide">
+            @foreach (var preset in Model.AvailablePresets)
+            {
+                var isSelected = Model.Input.SelectedPreset == preset.Id;
+                <button type="button" class="preset-card @(isSelected ? "active" : "")"
+                        data-preset="@preset.Id" aria-pressed="@(isSelected ? "true" : "false")" onclick="selectPreset('@preset.Id')">
+                    <div class="preset-icon" aria-hidden="true">@preset.Icon</div>
+                    <div class="preset-title">@preset.Name</div>
+                    <div class="preset-desc">@preset.Description</div>
+                </button>
+            }
+        </div>
+    </div>
+
+    <div class="panel panel-padded">
+        <h2 class="panel-title">2. Client Information</h2>
+
+        <div class="form-group">
+            <label asp-for="Input.ClientId" class="form-label">Client ID <span class="required">*</span></label>
+            <input asp-for="Input.ClientId" class="form-control" placeholder="e.g. my-web-app" aria-describedby="client-id-help client-id-error" required/>
+            <span asp-validation-for="Input.ClientId" id="client-id-error" class="text-danger field-validation-error"></span>
+            <small id="client-id-help" class="form-text">Unique alphanumeric identifier used in OAuth requests.</small>
+        </div>
+
+        <div class="form-group">
+            <label asp-for="Input.ClientName" class="form-label">Client Display Name <span
+                    class="required">*</span></label>
+            <input asp-for="Input.ClientName" class="form-control" placeholder="e.g. Customer Portal Web" aria-describedby="client-name-error" required/>
+            <span asp-validation-for="Input.ClientName" id="client-name-error" class="text-danger field-validation-error"></span>
+        </div>
+
+        <div class="form-group">
+            <label asp-for="Input.Description" class="form-label">Description</label>
+            <textarea asp-for="Input.Description" class="form-control" rows="2"
+                      placeholder="Optional notes about this client application" aria-describedby="client-description-error"></textarea>
+            <span asp-validation-for="Input.Description" id="client-description-error" class="text-danger field-validation-error"></span>
+        </div>
+    </div>
+
+    <div class="panel panel-padded">
+        <h2 class="panel-title">3. Authentication & Grant Types</h2>
+
+        <fieldset class="fieldset-plain fieldset-spaced">
+            <legend class="form-label">Authentication Options</legend>
+            <div class="form-option-row">
+                <label class="checkbox-label">
+                    <input type="checkbox" asp-for="Input.RequirePkce" id="input-require-pkce"/>
+                    <span>Require PKCE (Proof Key for Code Exchange)</span>
+                </label>
+
+                <label class="checkbox-label">
+                    <input type="checkbox" asp-for="Input.RequireClientSecret" id="input-require-secret"/>
+                    <span>Require Client Secret</span>
+                </label>
+            </div>
+        </fieldset>
+
+        <fieldset class="fieldset-plain fieldset-spaced">
+            <legend class="form-label">Allowed Grant Types</legend>
+            <div class="checkbox-options">
+                <label class="checkbox-label checkbox-label-compact">
+                    <input type="checkbox" name="Input.GrantTypes" value="authorization_code" id="grant-auth-code"
+                           @(Model.Input.GrantTypes.Contains("authorization_code") ? "checked" : "")/>
+                    <code>authorization_code</code>
+                </label>
+
+                <label class="checkbox-label checkbox-label-compact">
+                    <input type="checkbox" name="Input.GrantTypes" value="client_credentials" id="grant-client-creds"
+                           @(Model.Input.GrantTypes.Contains("client_credentials") ? "checked" : "")/>
+                    <code>client_credentials</code>
+                </label>
+            </div>
+        </fieldset>
+    </div>
+
+    <div id="uri-configuration-section" class="panel panel-padded">
+        <h2 class="panel-title">4. Redirect & CORS URIs</h2>
+
+        <!-- Redirect URIs -->
+        <partial name="_UriInputSection" model='new UriInputSectionModel("Redirect URIs", "Input.RedirectUris", "redirect-uris-container", "https://localhost:5001/signin-oidc", "Redirect URI", "+ Add Redirect URI", Model.Input.RedirectUris)' />
+
+        <!-- Post Logout Redirect URIs -->
+        <partial name="_UriInputSection" model='new UriInputSectionModel("Post-Logout Redirect URIs", "Input.PostLogoutRedirectUris", "postlogout-uris-container", "https://localhost:5001/signout-callback-oidc", "Post-logout redirect URI", "+ Add Post-Logout URI", Model.Input.PostLogoutRedirectUris)' />
+
+        <!-- CORS Origins -->
+        <partial name="_UriInputSection" model='new UriInputSectionModel("Allowed CORS Origins", "Input.CorsOrigins", "cors-origins-container", "https://localhost:5001", "Allowed CORS origin", "+ Add CORS Origin", Model.Input.CorsOrigins)' />
+    </div>
+
+    <div class="panel panel-padded">
+        <h2 class="panel-title">5. Allowed Scopes</h2>
+
+        <partial name="_ScopeCheckboxGrid" model='new ScopeCheckboxGridModel(Model.AvailableScopes, Model.Input.AllowedScopes, "Allowed scopes")' />
+    </div>
+
+    <div class="form-actions form-actions-spaced form-actions-wide">
+        <button type="submit" class="btn-primary">Register Client</button>
+        <a asp-page="./Index" class="btn-secondary">Cancel</a>
+    </div>
+</form>
+
+
+@section Scripts {
+    <script id="available-presets-data" type="application/json">@Json.Serialize(Model.AvailablePresets)</script>
+    <script src="~/js/client-uri-rows.js" asp-append-version="true"></script>
+    <script src="~/js/client-presets.js" asp-append-version="true"></script>
+}

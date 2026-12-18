@@ -1,0 +1,30 @@
+@model IdentityServerProject.Pages.Shared.PaginationModel
+@{
+    // The links are built by the pagination model; the partial only picks the markup.
+    var currentQuery = ViewContext?.HttpContext?.Request?.Query;
+    var previousPageRoute = Model.PreviousPageRoute(currentQuery);
+    var nextPageRoute = Model.NextPageRoute(currentQuery);
+}
+
+<div class="pagination-footer">
+    <span class="pagination-summary">Showing @Model.CurrentCount of @Model.TotalCount @Model.Noun</span>
+    <nav class="pagination-controls" aria-label="Pagination">
+        @if (!Model.HasPreviousPage)
+        {
+            <button type="button" data-pagination="previous" class="pagination-btn disabled" aria-label="Previous page" disabled><span aria-hidden="true">&lsaquo;</span></button>
+        }
+        else
+        {
+            <a data-pagination="previous" class="pagination-btn" aria-label="Previous page" asp-page="@Model.Page" asp-all-route-data="previousPageRoute"><span aria-hidden="true">&lsaquo;</span></a>
+        }
+        <span class="pagination-page">Page @Model.PageNumber of @Model.TotalPages</span>
+        @if (!Model.HasNextPage)
+        {
+            <button type="button" data-pagination="next" class="pagination-btn disabled" aria-label="Next page" disabled><span aria-hidden="true">&rsaquo;</span></button>
+        }
+        else
+        {
+            <a data-pagination="next" class="pagination-btn" aria-label="Next page" asp-page="@Model.Page" asp-all-route-data="nextPageRoute"><span aria-hidden="true">&rsaquo;</span></a>
+        }
+    </nav>
+</div>

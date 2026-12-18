@@ -1,0 +1,122 @@
+@page
+@using IdentityServerProject.Services.AuditLogs
+@model IndexModel
+@{
+    ViewData["Title"] = "Audit Log";
+    ViewData[AdminComponents.ViewDataKey] = AdminComponent.ResponsiveTable;
+}
+
+<page-header title="Audit Log" sub="Searchable, read-only history of administrative actions">
+</page-header>
+
+<div class="panel">
+    <form method="get" class="list-filter" role="search">
+        <div class="filter-grid">
+            <div>
+                <label asp-for="Filter.ActorSubjectId">Actor subject ID</label>
+                <input asp-for="Filter.ActorSubjectId" class="form-control" type="search" placeholder="Contains…"/>
+            </div>
+            <div>
+                <label asp-for="Filter.TargetId">Target ID</label>
+                <input asp-for="Filter.TargetId" class="form-control" type="search" placeholder="Contains…"/>
+            </div>
+            <div>
+                <label asp-for="Filter.Category">Category</label>
+                <input asp-for="Filter.Category" class="form-control" type="search" placeholder="Exact match"/>
+            </div>
+            <div>
+                <label asp-for="Filter.Action">Action</label>
+                <input asp-for="Filter.Action" class="form-control" type="search" placeholder="Exact match"/>
+            </div>
+            <div>
+                <label asp-for="Filter.Outcome">Outcome</label>
+                <select asp-for="Filter.Outcome" class="form-control">
+                    <option value="">All outcomes</option>
+                    <option value="Succeeded">Succeeded</option>
+                    <option value="Denied">Denied</option>
+                    <option value="Failed">Failed</option>
+                </select>
+            </div>
+            <div>
+                <label asp-for="Filter.CorrelationId">Correlation ID</label>
+                <input asp-for="Filter.CorrelationId" class="form-control" type="search" placeholder="Exact match"/>
+            </div>
+        </div>
+        <div class="filter-actions">
+            <button type="submit" class="btn-secondary">Filter</button>
+            <a asp-page="./Index" class="btn-tertiary">Clear</a>
+        </div>
+    </form>
+
+    <ck-responsive-table mobile-breakpoint="768px" aria-label="Audit log entries">
+        <ck-responsive-thead>
+            <ck-responsive-col-head>Actor</ck-responsive-col-head>
+            <ck-responsive-col-head>Action</ck-responsive-col-head>
+            <ck-responsive-col-head>Target</ck-responsive-col-head>
+            <ck-responsive-col-head>Details</ck-responsive-col-head>
+            <ck-responsive-col-head>When</ck-responsive-col-head>
+        </ck-responsive-thead>
+        <ck-responsive-tbody>
+            @foreach (var entry in Model.AuditLogEntries.Items)
+            {
+                <ck-responsive-row>
+                    <ck-responsive-col>@entry.ActorName</ck-responsive-col>
+                    <ck-responsive-col>
+                        @switch (entry.Outcome)
+                        {
+                            case AuditOutcome.Succeeded:
+                                <span class="status-badge success"><span aria-hidden="true">✓</span><span class="visually-hidden">Succeeded</span></span>
+                                break;
+                            case AuditOutcome.Denied:
+                                <span class="status-badge warning"><span aria-hidden="true">⚠</span><span class="visually-hidden">Denied</span></span>
+                                break;
+                            default:
+                                <span class="status-badge failure"><span aria-hidden="true">✗</span><span class="visually-hidden">Failed</span></span>
+                                break;
+                        }
+                        @entry.Category / @entry.Action
+                    </ck-responsive-col>
+                    <ck-responsive-col>@(string.IsNullOrWhiteSpace(entry.TargetName) ? "—" : entry.TargetName)</ck-responsive-col>
+                    <ck-responsive-col>
+                        <div>@(string.IsNullOrWhiteSpace(entry.Details) ? "—" : entry.Details)</div>
+                        <details class="audit-metadata">
+                            <summary>Metadata</summary>
+                            <dl>
+                                <dt>Outcome</dt>
+                                <dd>@entry.Outcome</dd>
+                                <dt>Reason</dt>
+                                <dd>@(entry.ReasonCode?.Value ?? "—")</dd>
+                                <dt>Actor subject</dt>
+                                <dd>@(entry.ActorSubjectId ?? "—")</dd>
+                                <dt>Target ID</dt>
+                                <dd>@(entry.TargetId ?? "—")</dd>
+                                <dt>Correlation ID</dt>
+                                <dd>@(entry.CorrelationId ?? "—")</dd>
+                                <dt>IP address</dt>
+                                <dd>@(entry.IpAddress ?? "—")</dd>
+                            </dl>
+                            @if (!string.IsNullOrWhiteSpace(entry.OldValuesJson))
+                            {
+                                <strong>Before</strong>
+                                <pre>@entry.OldValuesJson</pre>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(entry.NewValuesJson))
+                            {
+                                <strong>After</strong>
+                                <pre>@entry.NewValuesJson</pre>
+                            }
+                        </details>
+                    </ck-responsive-col>
+                    <ck-responsive-col>@entry.Timestamp.ToString("yyyy-MM-dd HH:mm") UTC</ck-responsive-col>
+                </ck-responsive-row>
+            }
+        </ck-responsive-tbody>
+    </ck-responsive-table>
+
+    @if (Model.AuditLogEntries.Items.Count == 0)
+    {
+        <div class="empty-state">No audit log entries found.</div>
+    }
+
+    <partial name="_PaginationFooter" model='Model.AuditLogEntries.ToPagination("entries", Model.GetRouteValues())' />
+</div>

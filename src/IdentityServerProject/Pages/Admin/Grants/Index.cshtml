@@ -1,0 +1,122 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Persisted Grants";
+    ViewData[AdminComponents.ViewDataKey] = AdminComponent.ResponsiveTable;
+}
+
+<page-header title="Persisted Grants" sub="Active user sessions, refresh tokens, and consent grants stored by IdentityServer">
+</page-header>
+
+@if (!string.IsNullOrWhiteSpace(Model.SuccessMessage))
+{
+    <div class="alert alert-success" role="alert">@Model.SuccessMessage</div>
+}
+
+@if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
+{
+    <div class="alert alert-error" role="alert">@Model.ErrorMessage</div>
+}
+
+<div class="panel">
+    <form method="get" class="list-filter" role="search">
+        <div class="filter-grid">
+            <div>
+                <label asp-for="SubjectId">Subject ID</label>
+                <input asp-for="SubjectId" class="form-control" type="search" placeholder="Filter by user"/>
+            </div>
+            <div>
+                <label asp-for="ClientId">Client ID</label>
+                <input asp-for="ClientId" class="form-control" type="search" placeholder="Filter by client"/>
+            </div>
+            <div>
+                <label asp-for="TypeFilter">Grant type</label>
+                <input asp-for="TypeFilter" class="form-control" type="search" placeholder="Filter by type"/>
+            </div>
+        </div>
+        <div class="filter-actions">
+            <button type="submit" class="btn-secondary">Filter</button>
+            <a asp-page="./Index" class="btn-tertiary">Clear</a>
+        </div>
+    </form>
+
+    <ck-responsive-table mobile-breakpoint="768px" aria-label="Persisted grants">
+        <ck-responsive-thead>
+            <ck-responsive-col-head>Grant / Type</ck-responsive-col-head>
+            <ck-responsive-col-head>Client</ck-responsive-col-head>
+            <ck-responsive-col-head>Subject</ck-responsive-col-head>
+            <ck-responsive-col-head>Created</ck-responsive-col-head>
+            <ck-responsive-col-head>Expires</ck-responsive-col-head>
+            <ck-responsive-col-head class="actions-cell">Actions</ck-responsive-col-head>
+        </ck-responsive-thead>
+        <ck-responsive-tbody>
+            @foreach (var grant in Model.Grants.Items)
+            {
+                <ck-responsive-row>
+                    <ck-responsive-col>
+                        <code>@grant.Key</code>
+                        <div><span class="badge">@grant.Type</span></div>
+                    </ck-responsive-col>
+                    <ck-responsive-col>
+                        <strong>@grant.ClientName</strong>
+                        @if (grant.ClientName != grant.ClientId.Value)
+                        {
+                            <div><small class="mono">(@grant.ClientId)</small></div>
+                        }
+                    </ck-responsive-col>
+                    <ck-responsive-col>
+                        <code>@(grant.SubjectId.HasValue && !grant.SubjectId.Value.IsEmpty ? grant.SubjectId.Value.Value : "—")</code>
+                    </ck-responsive-col>
+                    <ck-responsive-col>
+                        @grant.CreationTime.ToString("yyyy-MM-dd HH:mm") UTC
+                    </ck-responsive-col>
+                    <ck-responsive-col>
+                        <span
+                            class="status-badge @(grant.IsExpired ? "disabled" : "enabled")">@grant.ExpirationFormatted</span>
+                    </ck-responsive-col>
+                    <ck-responsive-col class="actions-cell">
+                        <button
+                            type="button"
+                            class="action-link action-link-danger"
+                            data-action="revoke-grant"
+                            data-grant-key="@grant.Key"
+                            data-client-name="@grant.ClientName"
+                            data-subject-id="@(grant.SubjectId?.Value ?? "N/A")">
+                            Revoke <span class="visually-hidden">@grant.Type grant @grant.Key for @grant.ClientName</span>
+                        </button>
+                    </ck-responsive-col>
+                </ck-responsive-row>
+            }
+        </ck-responsive-tbody>
+    </ck-responsive-table>
+
+    @if (Model.Grants.Items.Count == 0)
+    {
+        <div class="empty-state">No persisted grants found.</div>
+    }
+
+    <partial name="_PaginationFooter" model='Model.Grants.ToPagination("persisted grants", Model.GetRouteValues())' />
+</div>
+
+<partial name="_ConfirmationModal" model='new ConfirmationModalModel(
+    "revoke-grant-modal",
+    "Revoke persisted grant",
+    "Revoke",
+    "Are you sure you want to revoke grant <strong id=\"revoke-grant-modal-key-text\"></strong> for client <strong id=\"revoke-grant-modal-client-text\"></strong> (User: <code id=\"revoke-grant-modal-subject-text\"></code>)? This session or token will be invalidated immediately.",
+    submitText: "Revoke",
+    submitId: "revoke-grant-modal-confirm",
+    hiddenInputName: "key",
+    hiddenInputId: "revoke-grant-modal-key-input",
+    hiddenInputValue: "",
+    bodyId: "revoke-grant-modal-message",
+    hiddenFields: new[]
+    {
+        new ModalHiddenField("PageNumber", Value: Model.Grants.PageNumber.ToString()),
+        new ModalHiddenField("SubjectId", Value: Model.SubjectId),
+        new ModalHiddenField("ClientId", Value: Model.ClientId),
+        new ModalHiddenField("TypeFilter", Value: Model.TypeFilter)
+    })' />
+
+@section Scripts {
+    <script src="~/js/grant-list.js" asp-append-version="true"></script>
+}

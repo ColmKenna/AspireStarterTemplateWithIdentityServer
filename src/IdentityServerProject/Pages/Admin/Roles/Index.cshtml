@@ -1,0 +1,86 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Roles";
+    ViewData[AdminComponents.ViewDataKey] = AdminComponent.ResponsiveTable;
+    ViewData["Breadcrumbs"] = new List<Breadcrumb>
+    {
+        new("Admin", "/Admin/Index"),
+        new("Roles")
+    };
+}
+
+<page-header title="Roles" sub="Manage identity roles and user assignments">
+    <a id="new-role-link" class="btn-primary" asp-page="./Create">
+        <partial name="_AdminIcon" model='("plus", "btn-icon")' />
+        New Role
+    </a>
+</page-header>
+
+@if (!string.IsNullOrWhiteSpace(Model.StatusMessage))
+{
+    <div class="alert alert-success" role="alert">@Model.StatusMessage</div>
+}
+@if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
+{
+    <div class="alert alert-error" role="alert">@Model.ErrorMessage</div>
+}
+
+<div class="panel">
+    <div class="panel-toolbar">
+        <partial name="_ListFilter" model='new ListFilterModel("role-filter", "Filter roles", "Search roles...", Model.Filter)' />
+    </div>
+
+    @if (Model.Roles.Items.Count == 0)
+    {
+        <div class="empty-state">
+            @if (!string.IsNullOrWhiteSpace(Model.Filter))
+            {
+                <p>No roles found matching "@Model.Filter".</p>
+            }
+            else
+            {
+                <p>No roles have been created yet.</p>
+            }
+        </div>
+    }
+    else
+    {
+        <ck-responsive-table mobile-breakpoint="768px" aria-label="Roles">
+            <ck-responsive-thead>
+                <ck-responsive-col-head>Role Name</ck-responsive-col-head>
+                <ck-responsive-col-head class="actions-cell">Actions</ck-responsive-col-head>
+            </ck-responsive-thead>
+            <ck-responsive-tbody>
+                @foreach (var item in Model.Roles.Items)
+                {
+                    <ck-responsive-row>
+                        <ck-responsive-col>
+                            <strong>@item.Name</strong>
+                            @if (item.IsProtected)
+                            {
+                                <span class="badge badge-reserved badge-inline"
+                                      title="This role is protected and cannot be deleted.">Protected</span>
+                            }
+                        </ck-responsive-col>
+                        <ck-responsive-col class="actions-cell">
+                            <form method="post" asp-page-handler="Delete" asp-route-id="@item.Id"
+                                  class="inline-form">
+                                <button type="submit" class="btn-sm btn-secondary text-danger"
+                                        disabled="@item.IsProtected"
+                                        onclick="return confirm('Are you sure you want to delete this role?');">Delete <span class="visually-hidden">@item.Name</span>
+                                </button>
+                                @if (item.IsProtected)
+                                {
+                                    <span class="danger-row-desc">Protected — cannot be deleted</span>
+                                }
+                            </form>
+                        </ck-responsive-col>
+                    </ck-responsive-row>
+                }
+            </ck-responsive-tbody>
+        </ck-responsive-table>
+    }
+
+    <partial name="_PaginationFooter" model='Model.Roles.ToPagination("roles", Model.Filter)' />
+</div>

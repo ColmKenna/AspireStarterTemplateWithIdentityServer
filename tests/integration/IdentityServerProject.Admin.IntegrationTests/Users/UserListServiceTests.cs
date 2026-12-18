@@ -1,0 +1,321 @@
+using System.Data.Common;
+using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
+using IdentityServerProject.Data;
+using IdentityServerProject.Data.Adapters;
+using IdentityServerProject.Services.Users;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace IdentityServerProject.Admin.IntegrationTests.Users;
+
+/// <summary>
+///     Integration tests for <see cref="UserListService" /> exercised against the
+///     shared SQLite in-memory database provided by <see cref="AdminWebFactory" />.
+/// </summary>
+public class UserListServiceTests : IClassFixture<AdminWebFactory>
+{
+    private readonly AdminWebFactory _factory;
+
+    public UserListServiceTests(AdminWebFactory factory)
+    {
+        _factory = factory;
+    }
+
+    private static ApplicationUser MakeUser(string tag, string suffix, bool lockedOut = false) => new()
+    {
+        Id = $"{tag}-user-{suffix}",
+        UserName = $"{tag}-username-{suffix}",
+        NormalizedUserName = $"{tag}-username-{suffix}".ToUpperInvariant(),
+        Email = $"{tag}-email-{suffix}@sales.local",
+        NormalizedEmail = $"{tag}-email-{suffix}@sales.local".ToUpperInvariant(),
+        FullName = $"Full Name {suffix}",
+        EmailConfirmed = true,
+        LockoutEnabled = true,
+        LockoutEnd = lockedOut ? DateTimeOffset.UtcNow.AddDays(1) : null,
+        SecurityStamp = Guid.NewGuid().ToString("D")
+    };
+
+    private async Task SeedAsync(params ApplicationUser[] users)
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext db = sp.GetRequiredService<ApplicationDbContext>();
+            db.Users.AddRange(users);
+            await db.SaveChangesAsync();
+        });
+    }
+
+    [Fact]
+    public async Task GetUsersAsync_FilterMatchesUserName_ReturnsOnlyMatchingUser()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        await SeedAsync(MakeUser(tag, "alpha"), MakeUser(tag, "beta"));
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IUserListService service = sp.GetRequiredService<IUserListService>();
+
+            ListResult<UserListItem> result =
+                await service.GetUsersAsync(new ListQuery($"{tag}-username-alpha", Pagination.From(1, 10)));
+
+            UserListItem item = Assert.Single(result.Items);
+            Assert.Equal($"{tag}-user-alpha", item.Id);
+        });
+    }
+
+    [Fact]
+    public async Task GetUsersAsync_FilterMatchesEmail_ReturnsOnlyMatchingUser()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        await SeedAsync(MakeUser(tag, "gamma"), MakeUser(tag, "delta"));
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IUserListService service = sp.GetRequiredService<IUserListService>();
+
+            ListResult<UserListItem> result =
+                await service.GetUsersAsync(new ListQuery($"{tag}-email-delta", Pagination.From(1, 10)));
+
+            UserListItem item = Assert.Single(result.Items);
+            Assert.Equal($"{tag}-user-delta", item.Id);
+        });
+    }
+
+    [Fact]
+    public async Task GetUsersAsync_Pagination_ReturnsCorrectPageAndTotalCount()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        await SeedAsync(
+            MakeUser(tag, "1"), MakeUser(tag, "2"), MakeUser(tag, "3"),
+            MakeUser(tag, "4"), MakeUser(tag, "5"));
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IUserListService service = sp.GetRequiredService<IUserListService>();
+
+            ListResult<UserListItem> result = await service.GetUsersAsync(new ListQuery(tag, Pagination.From(2, 2)));
+
+            Assert.Equal(2, result.Items.Count);
+            Assert.Equal(5, result.TotalCount);
+            Assert.Equal(2, result.PageNumber);
+        });
+    }
+
+    [Fact]
+    public async Task GetUsersAsync_PageNumberBeyondLastPage_ReturnsEmptyItemsWithCorrectTotalCount()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        await SeedAsync(MakeUser(tag, "1"), MakeUser(tag, "2"));
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IUserListService service = sp.GetRequiredService<IUserListService>();
+
+            ListResult<UserListItem> result = await service.GetUsersAsync(new ListQuery(tag, Pagination.From(99, 10)));
+
+            Assert.Empty(result.Items);
+            Assert.Equal(2, result.TotalCount);
+            Assert.Equal(99, result.PageNumber);
+        });
+    }
+
+    [Fact]
+    public async Task GetUsersAsync_UserLockedOut_MapsIsLockedOutTrue()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        await SeedAsync(MakeUser(tag, "locked", true));
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IUserListService service = sp.GetRequiredService<IUserListService>();
+
+            ListResult<UserListItem> result = await service.GetUsersAsync(new ListQuery(tag, Pagination.From(1, 10)));
+
+            Assert.True(Assert.Single(result.Items).IsLockedOut);
+        });
+    }
+
+    [Fact]
+    public async Task UnlockUserAsync_LockedUser_ClearsLockoutEnd()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        ApplicationUser user = MakeUser(tag, "unlocktarget", true);
+        await SeedAsync(user);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IUserListService service = sp.GetRequiredService<IUserListService>();
+
+            UserUnlockResult result = await service.UnlockUserAsync(UserId.Create(user.Id));
+
+            Assert.Equal(UserUnlockStatus.Succeeded, result.Status);
+
+            ListResult<UserListItem> listResult =
+                await service.GetUsersAsync(new ListQuery(tag, Pagination.From(1, 10)));
+            Assert.False(Assert.Single(listResult.Items).IsLockedOut);
+        });
+    }
+
+    [Fact]
+    public async Task GetUsersAsync_MixedCaseUserNames_SortsCaseInsensitivelyAcrossPages()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        ApplicationUser MakeMixedCaseUser(string name) => new()
+        {
+            Id = $"{tag}-{name.ToLowerInvariant()}",
+            UserName = $"{tag}-{name}",
+            NormalizedUserName = $"{tag}-{name}".ToUpperInvariant(),
+            Email = $"{tag}-{name.ToLowerInvariant()}@sales.local",
+            NormalizedEmail = $"{tag}-{name.ToLowerInvariant()}@sales.local".ToUpperInvariant(),
+            FullName = $"User {name}",
+            EmailConfirmed = true,
+            LockoutEnabled = true,
+            SecurityStamp = Guid.NewGuid().ToString("D")
+        };
+
+        // Seed out of alphabetical order with mixed casing ("Beta" would sort before "alpha" under ordinal UserName sort).
+        await SeedAsync(
+            MakeMixedCaseUser("charlie"),
+            MakeMixedCaseUser("Beta"),
+            MakeMixedCaseUser("alpha"));
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IUserListService service = sp.GetRequiredService<IUserListService>();
+
+            ListResult<UserListItem> page1 =
+                await service.GetUsersAsync(new ListQuery(tag, Pagination.From(1, 2)));
+            ListResult<UserListItem> page2 =
+                await service.GetUsersAsync(new ListQuery(tag, Pagination.From(2, 2)));
+
+            Assert.Equal(3, page1.TotalCount);
+            Assert.Equal(3, page2.TotalCount);
+            Assert.Equal([$"{tag}-alpha", $"{tag}-Beta"], page1.Items.Select(u => u.UserName).ToArray());
+            Assert.Equal([$"{tag}-charlie"], page2.Items.Select(u => u.UserName).ToArray());
+
+            // Also verify the same case-insensitive ordering on the unfiltered directory query.
+            ListResult<UserListItem> unfiltered =
+                await service.GetUsersAsync(new ListQuery(null, Pagination.From(1, 100)));
+            string[] matchingUnfiltered = unfiltered.Items
+                .Where(u => u.UserName.StartsWith($"{tag}-", StringComparison.Ordinal))
+                .Select(u => u.UserName)
+                .ToArray();
+            Assert.Equal([$"{tag}-alpha", $"{tag}-Beta", $"{tag}-charlie"], matchingUnfiltered);
+        });
+    }
+
+    [Fact]
+    public async Task GetUsersAsync_EqualNormalizedUserName_BreaksTiesDeterministicallyByIdAcrossPages()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        ApplicationUser MakeNullNormalizedUser(string idSuffix) => new()
+        {
+            Id = $"{tag}-id-{idSuffix}",
+            UserName = null,
+            NormalizedUserName = null,
+            Email = $"{tag}-{idSuffix}@sales.local",
+            NormalizedEmail = $"{tag}-{idSuffix}@sales.local".ToUpperInvariant(),
+            FullName = $"TieBreaker {tag}",
+            EmailConfirmed = true,
+            LockoutEnabled = true,
+            SecurityStamp = Guid.NewGuid().ToString("D")
+        };
+
+        // Insert out of Id order; all three have null NormalizedUserName so ordering must fall back to Id ascending.
+        await SeedAsync(
+            MakeNullNormalizedUser("c"),
+            MakeNullNormalizedUser("a"),
+            MakeNullNormalizedUser("b"));
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IUserListService service = sp.GetRequiredService<IUserListService>();
+
+            ListResult<UserListItem> page1 =
+                await service.GetUsersAsync(new ListQuery(tag, Pagination.From(1, 2)));
+            ListResult<UserListItem> page2 =
+                await service.GetUsersAsync(new ListQuery(tag, Pagination.From(2, 2)));
+
+            Assert.Equal(3, page1.TotalCount);
+            Assert.Equal(3, page2.TotalCount);
+            Assert.Equal([$"{tag}-id-a", $"{tag}-id-b"], page1.Items.Select(u => u.Id.Value).ToArray());
+            Assert.Equal([$"{tag}-id-c"], page2.Items.Select(u => u.Id.Value).ToArray());
+
+            // Unfiltered queries apply NormalizedUserName != null for filtered index eligibility on SQL Server,
+            // so rows with null NormalizedUserName are excluded when no filter is active.
+            ListResult<UserListItem> unfiltered =
+                await service.GetUsersAsync(new ListQuery(null, Pagination.From(1, 100)));
+            Assert.DoesNotContain(unfiltered.Items, u => u.Id.Value.StartsWith($"{tag}-id-", StringComparison.Ordinal));
+        });
+    }
+
+    [Fact]
+    public async Task GetUsersAsync_UnfilteredQuery_UsesUserNameIndexWithoutFullTableSort()
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext db = sp.GetRequiredService<ApplicationDbContext>();
+            DbConnection connection = db.Database.GetDbConnection();
+
+            var capture = new SqlCaptureInterceptor();
+            DbContextOptions<ApplicationDbContext> options = new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseSqlite(connection)
+                .AddInterceptors(capture)
+                .Options;
+
+            await using var interceptedDb = new ApplicationDbContext(options);
+            var store = new EfIdentityUserAdministrationStore(
+                interceptedDb,
+                sp.GetRequiredService<UserManager<ApplicationUser>>(),
+                sp.GetRequiredService<RoleManager<IdentityRole>>(),
+                sp.GetRequiredService<TimeProvider>());
+
+            await store.GetUsersAsync(new ListQuery(null, Pagination.From(1, 20)));
+
+            (string sql, IReadOnlyList<(string Name, object? Value)> parameters) =
+                Assert.Single(capture.Commands, c => c.Sql.Contains("ORDER BY", StringComparison.OrdinalIgnoreCase));
+
+            await using DbCommand explainCommand = connection.CreateCommand();
+            explainCommand.CommandText = $"EXPLAIN QUERY PLAN {sql}";
+            foreach ((string name, object? value) in parameters)
+            {
+                DbParameter parameter = explainCommand.CreateParameter();
+                parameter.ParameterName = name;
+                parameter.Value = value ?? DBNull.Value;
+                explainCommand.Parameters.Add(parameter);
+            }
+
+            List<string> planLines = [];
+            await using DbDataReader reader = await explainCommand.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                planLines.Add(reader.GetString(3));
+            }
+
+            Assert.Contains(planLines, line => line.Contains("UserNameIndex", StringComparison.Ordinal));
+            Assert.DoesNotContain(planLines,
+                line => line.Contains("USE TEMP B-TREE FOR ORDER BY", StringComparison.Ordinal));
+        });
+    }
+
+    private sealed class SqlCaptureInterceptor : DbCommandInterceptor
+    {
+        public List<(string Sql, IReadOnlyList<(string Name, object? Value)> Parameters)> Commands { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            var parameters = command.Parameters
+                .Cast<DbParameter>()
+                .Select(p => (p.ParameterName, p.Value))
+                .ToArray();
+            Commands.Add((command.CommandText, parameters));
+            return ValueTask.FromResult(result);
+        }
+    }
+}

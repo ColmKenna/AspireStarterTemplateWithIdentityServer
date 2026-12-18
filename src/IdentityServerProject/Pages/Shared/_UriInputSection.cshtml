@@ -1,0 +1,39 @@
+@model IdentityServerProject.Pages.Shared.UriInputSectionModel
+
+@{
+    // One message covers the whole repeatable group, so every row points at it,
+    // including rows addUriRow appends later.
+    var errorId = $"{Model.ContainerId}-error";
+}
+
+<fieldset class="fieldset-plain form-group">
+    <legend class="form-label">@Model.Label</legend>
+    <span class="text-danger field-validation-error" id="@errorId" data-valmsg-for="@Model.InputName" data-valmsg-replace="true"></span>
+    <div id="@Model.ContainerId">
+        @if (Model.Values.Count == 0)
+        {
+            <div class="uri-input-row">
+                <input type="url" name="@Model.InputName" class="form-control"
+                       placeholder="@Model.Placeholder"
+                       aria-label="@Model.AriaLabel" aria-describedby="@errorId"/>
+                <button type="button" class="btn-danger btn-sm" onclick="removeUriRow(this)" aria-label="Remove @Model.AriaLabel.ToLowerInvariant()">&times;</button>
+            </div>
+        }
+        else
+        {
+            @foreach (var val in Model.Values)
+            {
+                <div class="uri-input-row">
+                    <input type="url" name="@Model.InputName" class="form-control" value="@val"
+                           placeholder="@Model.Placeholder"
+                           aria-label="@Model.AriaLabel" aria-describedby="@errorId"/>
+                    <button type="button" class="btn-danger btn-sm" onclick="removeUriRow(this)" aria-label="Remove @Model.AriaLabel.ToLowerInvariant()">&times;</button>
+                </div>
+            }
+        }
+    </div>
+    <button type="button" class="btn-secondary btn-sm uri-add-btn"
+            onclick="addUriRow('@Model.ContainerId', '@Model.InputName', '@Model.Placeholder')">
+        @Model.ButtonText
+    </button>
+</fieldset>

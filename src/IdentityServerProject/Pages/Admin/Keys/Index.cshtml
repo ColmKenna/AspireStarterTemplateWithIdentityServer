@@ -1,0 +1,59 @@
+@page
+@using Microsoft.IdentityModel.Tokens
+@model IndexModel
+@{
+    ViewData["Title"] = "Keys";
+    ViewData[AdminComponents.ViewDataKey] = AdminComponent.ResponsiveTable;
+    ViewData["Breadcrumbs"] = new List<Breadcrumb>
+    {
+        new("Admin", "/Admin/Index"),
+        new("Keys")
+    };
+}
+
+<page-header title="Signing Keys"></page-header>
+
+<div class="panel">
+    <h2 class="panel-title panel-intro">Key Material</h2>
+    <p class="text-muted panel-intro">
+        IdentityServer manages its own key rotation. Here are the current signing keys in the system.
+    </p>
+
+    @if (Model.Keys.Count == 0)
+    {
+        <div class="empty-state">No keys found in the system.</div>
+    }
+    else
+    {
+        <ck-responsive-table mobile-breakpoint="768px" aria-label="Signing keys">
+            <ck-responsive-thead>
+                <ck-responsive-col-head>ID / Thumbprint</ck-responsive-col-head>
+                <ck-responsive-col-head>Algorithm</ck-responsive-col-head>
+                <ck-responsive-col-head>Created</ck-responsive-col-head>
+                <ck-responsive-col-head>Status</ck-responsive-col-head>
+            </ck-responsive-thead>
+            <ck-responsive-tbody>
+                @foreach (var key in Model.Keys)
+                {
+                    <ck-responsive-row>
+                        <ck-responsive-col>
+                            <code>@key.Key.KeyId</code>
+                        </ck-responsive-col>
+                        <ck-responsive-col>@key.SigningAlgorithm</ck-responsive-col>
+                        <ck-responsive-col>—</ck-responsive-col>
+                        <ck-responsive-col>
+                            @if (key.Key is X509SecurityKey)
+                            {
+                                <span class="badge badge-success">X509 Certificate</span>
+                            }
+                            else
+                            {
+                                <span class="badge badge-primary">Asymmetric Key</span>
+                            }
+                        </ck-responsive-col>
+                    </ck-responsive-row>
+                }
+            </ck-responsive-tbody>
+        </ck-responsive-table>
+    }
+</div>

@@ -1,0 +1,49 @@
+@model IdentityServerProject.Pages.Shared.ConfirmationModalModel
+@{
+    var bodyId = Model.BodyId ?? $"{Model.DialogId}-desc";
+    var body = SafeMarkupBody.Render(Model.BodyHtml, Model.BodyArgs, HtmlEncoder);
+}
+
+<dialog id="@Model.DialogId" class="modal" aria-labelledby="@(Model.DialogId)-title" aria-describedby="@bodyId">
+    <form method="post" asp-page-handler="@Model.Handler" asp-route-name="@Model.RouteName">
+        @foreach (var field in Model.HiddenFields)
+        {
+            <input type="hidden" name="@field.Name" id="@field.Id" value="@field.Value"/>
+        }
+        <h2 class="modal-title" id="@(Model.DialogId)-title">@Model.Title</h2>
+
+        @* Written as two branches because Razor renders data-state="" here rather than
+           dropping the attribute when the value is null, and only the delete dialogs carry it. *@
+        @if (Model.BodyState is null)
+        {
+            <p class="modal-body" id="@bodyId">@body</p>
+        }
+        else
+        {
+            <p class="modal-body" id="@bodyId" data-state="@Model.BodyState">@body</p>
+        }
+
+        @if (Model.BlockedBodyHtml is not null)
+        {
+            <p class="modal-body modal-body-blocked" id="@Model.BlockedBodyId" hidden>@SafeMarkupBody.Render(Model.BlockedBodyHtml, Array.Empty<string>(), HtmlEncoder)</p>
+        }
+
+        @if (!string.IsNullOrEmpty(Model.ConfirmWord))
+        {
+            <label for="@($"{Model.DialogId}-confirm-input")" class="visually-hidden">Type @Model.ConfirmWord to confirm</label>
+            <input type="text" id="@($"{Model.DialogId}-confirm-input")" name="confirmation" class="form-control confirm-input" data-confirm-word="@Model.ConfirmWord"
+                   aria-describedby="@bodyId" autocomplete="off"/>
+            <div class="modal-actions">
+                <button type="button" class="btn-secondary" data-action="close-modal">Cancel</button>
+                <button type="submit" class="@Model.SubmitClass" data-confirm-submit disabled>@Model.SubmitText</button>
+            </div>
+        }
+        else
+        {
+            <div class="modal-actions">
+                <button type="button" class="btn-secondary" data-action="close-modal">Cancel</button>
+                <button type="submit" id="@Model.SubmitId" class="@Model.SubmitClass">@Model.SubmitText</button>
+            </div>
+        }
+    </form>
+</dialog>
