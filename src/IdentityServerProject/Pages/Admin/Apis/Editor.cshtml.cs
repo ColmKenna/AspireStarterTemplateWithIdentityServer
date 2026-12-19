@@ -35,7 +35,7 @@ public class EditorModel : PageModel
 
     public ApiResourceEditorModel Editor { get; private set; } = ApiResourceEditorModel.Empty();
 
-    public List<string> AttachableScopeNames { get; private set; } = new();
+    public List<string> AttachableScopeNames { get; private set; } = [];
 
     public string? GeneratedSecret { get; set; }
 
@@ -251,9 +251,23 @@ public class EditorModel : PageModel
     private async Task<IActionResult> RedisplayWithErrorsAsync(
         SaveApiResourceBasicsResult result,
         string tab,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken)
     {
         AddErrorsToModelState(result);
+        return await RedisplayTabAsync(tab, cancellationToken);
+    }
+
+    private async Task<IActionResult> RedisplayWithErrorsAsync(
+        IReadOnlyDictionary<string, string[]> errors,
+        string tab,
+        CancellationToken cancellationToken)
+    {
+        ModelState.AddErrors(errors);
+        return await RedisplayTabAsync(tab, cancellationToken);
+    }
+
+    private async Task<IActionResult> RedisplayTabAsync(string tab, CancellationToken cancellationToken)
+    {
         await PopulateEditorAsync(cancellationToken);
         Tab = tab;
         return Page();
@@ -289,20 +303,10 @@ public class EditorModel : PageModel
         IEnumerable<string> attachedScopeNames,
         CancellationToken cancellationToken)
     {
+        // Mocked services can return null here, so the fallback is load-bearing in tests.
         List<string> allScopeNames = await _apiResourceEditorService.GetAllApiScopeNamesAsync(cancellationToken) ?? [];
-        AttachableScopeNames = allScopeNames.Where(scopeName => !attachedScopeNames.Contains(scopeName)).ToList();
-    }
-
-    private async Task<IActionResult> RedisplayWithErrorsAsync(
-        IReadOnlyDictionary<string, string[]> errors,
-        string tab,
-        CancellationToken cancellationToken)
-    {
-        ModelState.AddErrors(errors);
-
-        await PopulateEditorAsync(cancellationToken);
-        Tab = tab;
-        return Page();
+        HashSet<string> attached = attachedScopeNames.ToHashSet(StringComparer.Ordinal);
+        AttachableScopeNames = allScopeNames.Where(scopeName => !attached.Contains(scopeName)).ToList();
     }
 
     private async Task<IActionResult> ExecuteEditorMutationAsync(
@@ -327,6 +331,18 @@ public class EditorModel : PageModel
     private RedirectToPageResult RedirectToEditorTab(string tab) =>
         RedirectToPage(new { name = ResourceName, tab });
 
+    private static string NormalizeTab(string? tab) =>
+        tab?.ToLowerInvariant() switch
+        {
+            EditorTab.Secrets => EditorTab.Secrets,
+            EditorTab.Scopes => EditorTab.Scopes,
+            EditorTab.Claims => EditorTab.Claims,
+            _ => EditorTab.Basics
+        };
+
+    private static bool HasConfirmation(string? confirmation, string expected) =>
+        string.Equals(confirmation?.Trim(), expected, StringComparison.Ordinal);
+
     private static class EditorTab
     {
         public const string Basics = "basics";
@@ -341,18 +357,6 @@ public class EditorModel : PageModel
         public const string Disable = "DISABLE";
         public const string Delete = "DELETE";
     }
-
-    private static string NormalizeTab(string? tab) =>
-        tab?.ToLowerInvariant() switch
-        {
-            EditorTab.Secrets => EditorTab.Secrets,
-            EditorTab.Scopes => EditorTab.Scopes,
-            EditorTab.Claims => EditorTab.Claims,
-            _ => EditorTab.Basics
-        };
-
-    private static bool HasConfirmation(string? confirmation, string expected) =>
-        string.Equals(confirmation?.Trim(), expected, StringComparison.Ordinal);
 
     public class BasicsInputModel
     {
