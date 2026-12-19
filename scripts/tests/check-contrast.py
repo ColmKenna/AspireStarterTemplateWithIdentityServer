@@ -5,6 +5,8 @@ Parses root custom properties and component selector declarations directly from:
   - src/IdentityServerProject/wwwroot/css/shared.css
   - src/IdentityServerProject/wwwroot/css/admin.css
   - src/IdentityServerProject/wwwroot/css/public.css
+  - src/Sales.Web/wwwroot/css/site.css
+  - src/Sales.Spa.Client/src/styles.css
 
 Exits 0 when every audited pair meets WCAG 2.2 Level AA thresholds:
   - SC 1.4.3 (Normal text): >= 4.5:1
@@ -33,6 +35,23 @@ def strip_comments(css: str) -> str:
 
 def normalize_selector(selector: str) -> str:
     return re.sub(r"\s+", " ", selector.strip())
+
+
+def split_selectors(selector_group: str) -> list[str]:
+    """Split a CSS selector list on top-level commas (ignoring commas inside parentheses)."""
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    for idx, ch in enumerate(selector_group):
+        if ch == "(":
+            depth += 1
+        elif ch == ")" and depth > 0:
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(selector_group[start:idx])
+            start = idx + 1
+    parts.append(selector_group[start:])
+    return parts
 
 
 def parse_declarations(body: str) -> dict[str, str]:
@@ -93,7 +112,7 @@ def parse_css_rules(css_text: str) -> dict[str, dict[str, str]]:
         body = text[brace + 1 : close]
         decls = parse_declarations(body)
 
-        for raw_sel in selector_group.split(","):
+        for raw_sel in split_selectors(selector_group):
             sel = normalize_selector(raw_sel)
             if not sel:
                 continue
@@ -160,7 +179,7 @@ def contrast_ratio(fg_hex: str, bg_hex: str) -> float:
 class ColorSource:
     """Identifies where to read a CSS color value."""
 
-    sheet: str  # "shared", "admin", "public", or "literal"
+    sheet: str  # "shared", "admin", "public", "sales_web", "sales_spa", or "literal"
     selector: str | None = None
     prop: str | None = None
     token: str | None = None
@@ -179,16 +198,18 @@ class ContrastCheck:
 def read_color(
     src: ColorSource,
     sheets: dict[str, dict[str, dict[str, str]]],
-    web_tokens: dict[str, str],
+    tokens_by_sheet: dict[str, dict[str, str]],
 ) -> str:
     if src.sheet == "literal":
         assert src.literal is not None
         return extract_hex(src.literal, {})
 
+    tokens = tokens_by_sheet[src.sheet]
+
     if src.token is not None:
-        if src.token not in web_tokens:
+        if src.token not in tokens:
             raise KeyError(f"Token {src.token} not found in {src.sheet} :root")
-        return extract_hex(web_tokens[src.token], web_tokens)
+        return extract_hex(tokens[src.token], tokens)
 
     assert src.selector is not None and src.prop is not None
     rules = sheets[src.sheet]
@@ -198,7 +219,7 @@ def read_color(
     decls = rules[sel]
     if src.prop not in decls:
         raise KeyError(f"Property {src.prop!r} not found on {sel!r} in {src.sheet}.css")
-    return extract_hex(decls[src.prop], web_tokens)
+    return extract_hex(decls[src.prop], tokens)
 
 
 def build_checks() -> list[ContrastCheck]:
@@ -250,6 +271,35 @@ def build_checks() -> list[ContrastCheck]:
         ContrastCheck("admin: .pagination-btn border", "SC 1.4.11", 3.0, prop("admin", ".pagination-btn", "border"), tok("shared", "--bg")),
         ContrastCheck("admin: .btn-danger-outline border", "SC 1.4.11", 3.0, prop("admin", ".btn-danger-outline", "border"), prop("admin", ".btn-danger-outline", "background")),
         ContrastCheck("admin: .scope-checkbox border", "SC 1.4.11", 3.0, prop("admin", ".scope-checkbox", "border"), tok("shared", "--bg")),
+        ContrastCheck("admin: .skip-link:focus-visible outline on --bg", "SC 1.4.11", 3.0, prop("admin", ".skip-link:focus-visible", "outline"), tok("shared", "--bg")),
+        ContrastCheck("admin: .skip-link:focus-visible box-shadow halo on --panel", "SC 1.4.11", 3.0, prop("admin", ".skip-link:focus-visible", "box-shadow"), tok("shared", "--panel")),
+        ContrastCheck("admin: .preset-card border", "SC 1.4.11", 3.0, prop("admin", ".preset-card", "border"), prop("admin", ".preset-card", "background")),
+        ContrastCheck("admin: .dashboard-card border", "SC 1.4.11", 3.0, prop("admin", ".dashboard-card", "border"), prop("admin", ".dashboard-card", "background")),
+        ContrastCheck("admin: .dashboard-card:hover border", "SC 1.4.11", 3.0, prop("admin", ".dashboard-card:hover", "border-color"), prop("admin", ".dashboard-card", "background")),
+        ContrastCheck("admin: .dashboard-card:focus-visible border", "SC 1.4.11", 3.0, prop("admin", ".dashboard-card:focus-visible", "border-color"), prop("admin", ".dashboard-card", "background")),
+        ContrastCheck("admin: .dashboard-card-arrow stroke", "SC 1.4.11", 3.0, prop("admin", ".dashboard-card-arrow", "stroke"), prop("admin", ".dashboard-card", "background")),
+        ContrastCheck("admin: .dashboard-card--warning border", "SC 1.4.11", 3.0, prop("admin", ".dashboard-card--warning", "border-color"), prop("admin", ".dashboard-card", "background")),
+        ContrastCheck("admin: .dashboard-card--warning:hover border", "SC 1.4.11", 3.0, prop("admin", ".dashboard-card--warning:hover", "border-color"), prop("admin", ".dashboard-card", "background")),
+        # --- Sales.Web site.css (control borders, focus-visible, disabled button) ---
+        ContrastCheck("sales_web: --border-control on --surface", "SC 1.4.11", 3.0, tok("sales_web", "--border-control"), tok("sales_web", "--surface")),
+        ContrastCheck("sales_web: --border-control on --bg", "SC 1.4.11", 3.0, tok("sales_web", "--border-control"), tok("sales_web", "--bg")),
+        ContrastCheck("sales_web: .field input border", "SC 1.4.11", 3.0, prop("sales_web", ".field input", "border"), tok("sales_web", "--surface")),
+        ContrastCheck("sales_web: .field select border", "SC 1.4.11", 3.0, prop("sales_web", ".field select", "border"), tok("sales_web", "--surface")),
+        ContrastCheck("sales_web: .btn-secondary border", "SC 1.4.11", 3.0, prop("sales_web", ".btn-secondary", "border-color"), prop("sales_web", ".btn-secondary", "background")),
+        ContrastCheck("sales_web: global :focus-visible outline on --surface", "SC 1.4.11", 3.0, prop("sales_web", ':where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible', "outline"), tok("sales_web", "--surface")),
+        ContrastCheck("sales_web: global :focus-visible outline on --bg", "SC 1.4.11", 3.0, prop("sales_web", ':where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible', "outline"), tok("sales_web", "--bg")),
+        ContrastCheck("sales_web: .btn:disabled text", "SC 1.4.3", 4.5, prop("sales_web", ".btn:disabled", "color"), prop("sales_web", ".btn:disabled", "background")),
+        ContrastCheck("sales_web: .btn:disabled border", "SC 1.4.11", 3.0, prop("sales_web", ".btn:disabled", "border-color"), prop("sales_web", ".btn:disabled", "background")),
+        # --- Sales.Spa.Client styles.css (control borders, focus-visible, disabled button) ---
+        ContrastCheck("sales_spa: --border-control on --surface", "SC 1.4.11", 3.0, tok("sales_spa", "--border-control"), tok("sales_spa", "--surface")),
+        ContrastCheck("sales_spa: --border-control on --bg", "SC 1.4.11", 3.0, tok("sales_spa", "--border-control"), tok("sales_spa", "--bg")),
+        ContrastCheck("sales_spa: .field input border", "SC 1.4.11", 3.0, prop("sales_spa", ".field input", "border"), tok("sales_spa", "--surface")),
+        ContrastCheck("sales_spa: .field select border", "SC 1.4.11", 3.0, prop("sales_spa", ".field select", "border"), tok("sales_spa", "--surface")),
+        ContrastCheck("sales_spa: .btn-secondary border", "SC 1.4.11", 3.0, prop("sales_spa", ".btn-secondary", "border-color"), prop("sales_spa", ".btn-secondary", "background")),
+        ContrastCheck("sales_spa: global :focus-visible outline on --surface", "SC 1.4.11", 3.0, prop("sales_spa", ':where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible', "outline"), tok("sales_spa", "--surface")),
+        ContrastCheck("sales_spa: global :focus-visible outline on --bg", "SC 1.4.11", 3.0, prop("sales_spa", ':where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible', "outline"), tok("sales_spa", "--bg")),
+        ContrastCheck("sales_spa: .btn:disabled text", "SC 1.4.3", 4.5, prop("sales_spa", ".btn:disabled", "color"), prop("sales_spa", ".btn:disabled", "background")),
+        ContrastCheck("sales_spa: .btn:disabled border", "SC 1.4.11", 3.0, prop("sales_spa", ".btn:disabled", "border-color"), prop("sales_spa", ".btn:disabled", "background")),
     ]
 
 
@@ -264,10 +314,26 @@ def locate_stylesheets(repo_root: Path) -> dict[str, Path]:
             raise FileNotFoundError(f"Could not locate shared.css under {repo_root / 'src'}")
         web_dir = matches[0].parent
 
+    sales_web_css = repo_root / "src" / "Sales.Web" / "wwwroot" / "css" / "site.css"
+    if not sales_web_css.is_file():
+        matches = sorted(repo_root.glob("src/*/wwwroot/css/site.css"))
+        if not matches:
+            raise FileNotFoundError(f"Could not locate site.css under {repo_root / 'src'}")
+        sales_web_css = matches[0]
+
+    sales_spa_css = repo_root / "src" / "Sales.Spa.Client" / "src" / "styles.css"
+    if not sales_spa_css.is_file():
+        matches = sorted(repo_root.glob("src/*/src/styles.css"))
+        if not matches:
+            raise FileNotFoundError(f"Could not locate styles.css under {repo_root / 'src'}")
+        sales_spa_css = matches[0]
+
     return {
         "shared": web_dir / "shared.css",
         "admin": web_dir / "admin.css",
         "public": web_dir / "public.css",
+        "sales_web": sales_web_css,
+        "sales_spa": sales_spa_css,
     }
 
 
@@ -284,6 +350,13 @@ def main() -> int:
     paths = locate_stylesheets(args.repo_root)
     sheets = {name: parse_css_rules(path.read_text(encoding="utf-8")) for name, path in paths.items()}
     web_tokens = parse_root_tokens(sheets["shared"])
+    tokens_by_sheet = {
+        "shared": web_tokens,
+        "admin": web_tokens,
+        "public": web_tokens,
+        "sales_web": parse_root_tokens(sheets["sales_web"]),
+        "sales_spa": parse_root_tokens(sheets["sales_spa"]),
+    }
 
     failures: list[str] = []
 
@@ -301,8 +374,8 @@ def main() -> int:
     checks = build_checks()
     for check in checks:
         try:
-            fg_hex = read_color(check.fg, sheets, web_tokens)
-            bg_hex = read_color(check.bg, sheets, web_tokens)
+            fg_hex = read_color(check.fg, sheets, tokens_by_sheet)
+            bg_hex = read_color(check.bg, sheets, tokens_by_sheet)
         except (KeyError, ValueError) as exc:
             msg = f"ERROR {check.name}: {exc}"
             print(msg)

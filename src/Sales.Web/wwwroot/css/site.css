@@ -2,6 +2,7 @@
     --bg: #f8fafc;
     --surface: #ffffff;
     --border: #cbd5e1;
+    --border-control: #767e89;
     --text: #0f172a;
     --muted: #475569;
     --accent: #1d4ed8;
@@ -22,6 +23,11 @@ body {
     background: var(--bg);
     color: var(--text);
     line-height: 1.5;
+}
+
+:where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
 
 .container {
@@ -112,7 +118,7 @@ body {
 .field input,
 .field select {
     padding: 0.5rem 0.65rem;
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-control);
     border-radius: 6px;
     font: inherit;
 }
@@ -140,7 +146,14 @@ body {
 .btn-secondary {
     background: var(--surface);
     color: var(--text);
-    border-color: var(--border);
+    border-color: var(--border-control);
+}
+
+.btn:disabled {
+    background: #e2e8f0;
+    color: #334155;
+    border-color: var(--border-control);
+    cursor: not-allowed;
 }
 
 .alert {

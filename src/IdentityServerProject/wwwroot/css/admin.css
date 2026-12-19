@@ -55,8 +55,9 @@ html {
     transform: translateY(0);
     opacity: 1;
     pointer-events: auto;
-    outline: 2px solid #fff;
+    outline: 2px solid var(--ink);
     outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--bg);
 }
 
 /* ============ Sidebar ============ */
@@ -1723,7 +1724,7 @@ ck-responsive-col.actions-cell {
 
 /* Preset Cards */
 .preset-card {
-    border: 2px solid var(--line-soft);
+    border: 2px solid var(--border-control);
     border-radius: 6px;
     padding: 14px;
     cursor: pointer;
@@ -1844,7 +1845,7 @@ ck-responsive-col.actions-cell {
     align-items: center;
     gap: 16px;
     padding: 22px 20px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-control);
     border-radius: 14px;
     background: var(--bg);
     text-decoration: none;
@@ -1855,7 +1856,7 @@ ck-responsive-col.actions-cell {
 
 .dashboard-card:hover,
 .dashboard-card:focus-visible {
-    border-color: #c8cdd3;
+    border-color: var(--accent);
     box-shadow: 0 4px 16px rgba(10, 15, 25, .08);
 }
 
@@ -1932,7 +1933,7 @@ ck-responsive-col.actions-cell {
     flex: 0 0 18px;
     width: 18px;
     height: 18px;
-    stroke: #c3c8cd;
+    stroke: var(--text-muted-light);
     fill: none;
     stroke-width: 2;
     stroke-linecap: round;
@@ -1946,11 +1947,11 @@ ck-responsive-col.actions-cell {
 
 /* Warning card variant */
 .dashboard-card--warning {
-    border-color: #e8a735;
+    border-color: #b45309;
 }
 
 .dashboard-card--warning:hover {
-    border-color: #d9920b;
+    border-color: #92640a;
 }
 
 /* Issue count badge */
