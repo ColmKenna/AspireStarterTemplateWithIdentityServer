@@ -302,23 +302,23 @@ body.collapsed .label {
 
 /* ============ Header ============ */
 .header {
-    position: fixed;
+    position: sticky;
     top: 0;
-    right: 0;
-    left: var(--sidebar-w);
-    height: var(--header-h);
+    margin-left: var(--sidebar-w);
+    min-height: var(--header-h);
+    height: auto;
     background: var(--bg);
     border-bottom: 1px solid var(--border);
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 0 28px;
+    padding: 10px 28px;
     z-index: var(--z-header);
-    transition: left .25s ease;
+    transition: margin-left .25s ease;
 }
 
 body.collapsed .header {
-    left: var(--sidebar-w-collapsed);
+    margin-left: var(--sidebar-w-collapsed);
 }
 
 .burger {
@@ -329,6 +329,7 @@ body.collapsed .header {
     border-radius: 8px;
     display: flex;
     align-items: center;
+    flex-shrink: 0;
     color: #3c4248;
     margin-right: 6px;
 }
@@ -341,9 +342,16 @@ body.collapsed .header {
 /* breadcrumbs */
 .crumbs {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    gap: 4px 10px;
     font-size: 1.35rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.crumbs > * {
+    min-width: 0;
 }
 
 .crumbs a {
@@ -375,6 +383,7 @@ body.collapsed .header {
 .user-menu {
     position: relative;
     margin-left: 6px;
+    flex-shrink: 0;
 }
 
 .user-btn {
@@ -494,7 +503,6 @@ body.collapsed .header {
 /* ============ Main ============ */
 .main {
     margin-left: var(--sidebar-w);
-    margin-top: var(--header-h);
     padding: 56px 60px;
     transition: margin-left .25s ease;
     min-height: calc(100vh - var(--header-h));
@@ -605,16 +613,23 @@ body.collapsed .main {
     }
 
     .header {
-        left: 0;
+        position: static;
+        margin-left: 0;
+        padding: 10px 12px;
     }
 
     body.collapsed .header {
-        left: 0;
+        margin-left: 0;
+    }
+
+    .crumbs {
+        font-size: 1rem;
+        gap: 4px 6px;
     }
 
     .main {
         margin-left: 0;
-        padding: 32px 22px;
+        padding: 32px 16px;
     }
 
     body.collapsed .main {
@@ -653,8 +668,18 @@ body.collapsed .main {
     margin-top: 44px;
     border: 1px solid var(--border);
     border-radius: 14px;
-    overflow: hidden;
+    overflow: visible;
     background: var(--bg);
+}
+
+.panel:not(.panel-padded):not(.editor-panel) > :first-child {
+    border-top-left-radius: 13px;
+    border-top-right-radius: 13px;
+}
+
+.panel:not(.panel-padded):not(.editor-panel) > :last-child {
+    border-bottom-left-radius: 13px;
+    border-bottom-right-radius: 13px;
 }
 
 .panel-padded {
@@ -1174,7 +1199,8 @@ ck-responsive-col.actions-cell {
     font-size: 0.95rem;
     cursor: pointer;
     transition: background .15s, border-color .15s, color .15s;
-    white-space: nowrap;
+    white-space: normal;
+    text-align: center;
 }
 
 .btn-danger-outline:hover,
@@ -1303,8 +1329,13 @@ ck-responsive-col.actions-cell {
 
 .alert-success-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 12px;
+}
+
+.alert-success-row > * {
+    min-width: 0;
 }
 
 .alert-success-row code {
@@ -1616,11 +1647,16 @@ ck-responsive-col.actions-cell {
 
 .danger-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 20px;
+    gap: 12px 20px;
     padding: 16px 0;
     border-bottom: 1px solid var(--border);
+}
+
+.danger-row > * {
+    min-width: 0;
 }
 
 .danger-row:last-child {
@@ -2412,10 +2448,15 @@ ck-responsive-col.actions-cell {
 
 .panel-toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 16px;
     margin-bottom: 18px;
+}
+
+.panel-toolbar > * {
+    min-width: 0;
 }
 
 .unlock-btn {
@@ -2434,10 +2475,17 @@ ck-responsive-col.actions-cell {
 
 .claim-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
+    gap: 8px 12px;
     padding: 8px 12px;
     border-bottom: 1px solid var(--line-soft);
+}
+
+.claim-row > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .editor-fieldset {
