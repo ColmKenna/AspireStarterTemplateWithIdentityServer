@@ -257,7 +257,8 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            ["__RequestVerificationToken"] = token
+            ["__RequestVerificationToken"] = token,
+            ["DeleteConfirmation"] = "DELETE"
         });
 
         HttpResponseMessage response = await client.SendAsync(request);
