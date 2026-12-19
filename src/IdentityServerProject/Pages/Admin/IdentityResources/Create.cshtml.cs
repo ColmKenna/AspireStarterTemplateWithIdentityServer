@@ -29,7 +29,7 @@ public sealed class CreateInputModel
 
     public bool ShowInDiscoveryDocument { get; set; } = true;
 
-    public List<string> UserClaims { get; set; } = new();
+    public List<string> UserClaims { get; set; } = [];
 }
 
 public sealed class CreateModel(IIdentityResourceEditorService identityResourceEditorService) : PageModel

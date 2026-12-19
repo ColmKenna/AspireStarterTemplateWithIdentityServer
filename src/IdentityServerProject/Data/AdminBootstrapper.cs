@@ -35,7 +35,7 @@ public static class AdminBootstrapper
         }
 
         ApplicationUser? existingUser = await userManager.FindByEmailAsync(email);
-        if (existingUser != null)
+        if (existingUser is not null)
         {
             logger.LogWarning("Admin bootstrap skipped: User '{Email}' already exists. Refusing to alter existing credentials or roles.", email);
             return;

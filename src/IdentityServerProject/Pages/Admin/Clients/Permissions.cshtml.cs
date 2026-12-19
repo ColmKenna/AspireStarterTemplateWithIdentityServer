@@ -8,7 +8,7 @@ namespace IdentityServerProject.Pages.Admin.Clients;
 
 public sealed class PermissionsInputModel
 {
-    public List<string> AllowedScopes { get; set; } = new();
+    public List<string> AllowedScopes { get; set; } = [];
 }
 
 public sealed class PermissionsModel(IClientPermissionsService clientPermissionsService) : PageModel
@@ -21,8 +21,8 @@ public sealed class PermissionsModel(IClientPermissionsService clientPermissions
 
     public string ClientNameDisplay { get; private set; } = string.Empty;
     public bool IsInteractive { get; private set; }
-    public List<string> AvailableIdentityScopes { get; private set; } = new();
-    public List<string> AvailableApiScopes { get; private set; } = new();
+    public List<string> AvailableIdentityScopes { get; private set; } = [];
+    public List<string> AvailableApiScopes { get; private set; } = [];
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {

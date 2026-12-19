@@ -31,15 +31,15 @@ public sealed class ReservedClaimHolder
 
 public sealed class DiagnosticsModel
 {
-    public List<StoreHealthStatus> StoreHealth { get; set; } = new();
+    public List<StoreHealthStatus> StoreHealth { get; set; } = [];
     public string? SigningKeyId { get; set; }
     public string? SigningAlgorithm { get; set; }
-    public List<SigningKeySummary> ActiveValidationKeys { get; set; } = new();
+    public List<SigningKeySummary> ActiveValidationKeys { get; set; } = [];
 
     /// <summary>
     ///     Users holding a reserved-type user claim (bounded to the requested limit). Empty is the expected state.
     /// </summary>
-    public List<ReservedClaimHolder> ReservedClaimHolders { get; set; } = new();
+    public List<ReservedClaimHolder> ReservedClaimHolders { get; set; } = [];
 
     /// <summary>
     ///     Total number of stored reserved-type user claims across all users, even when

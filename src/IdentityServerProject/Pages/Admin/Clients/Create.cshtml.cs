@@ -30,9 +30,9 @@ public sealed class CreateModel(
 
     public bool RevealMode => !string.IsNullOrEmpty(CreatedSecret);
 
-    public List<string> AvailableScopes { get; set; } = new();
+    public List<string> AvailableScopes { get; set; } = [];
 
-    public IReadOnlyList<ClientPreset> AvailablePresets { get; private set; } = Array.Empty<ClientPreset>();
+    public IReadOnlyList<ClientPreset> AvailablePresets { get; private set; } = [];
 
     public async Task OnGetAsync(string? clientId, CancellationToken cancellationToken)
     {

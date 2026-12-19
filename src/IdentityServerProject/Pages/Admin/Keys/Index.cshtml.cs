@@ -8,7 +8,7 @@ public sealed class IndexModel(IKeyMaterialService keyMaterialService) : PageMod
 {
     private readonly IKeyMaterialService _keyMaterialService = keyMaterialService;
 
-    public List<SecurityKeyInfo> Keys { get; private set; } = new();
+    public List<SecurityKeyInfo> Keys { get; private set; } = [];
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {

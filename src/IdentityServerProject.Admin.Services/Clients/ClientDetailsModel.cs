@@ -20,7 +20,7 @@ public sealed class ClientDetailsModel
     public int CorsOriginsCount { get; set; }
     public int SecretsCount { get; set; }
     public int AllowedScopesCount { get; set; }
-    public List<string> AllowedScopes { get; set; } = new();
+    public List<string> AllowedScopes { get; set; } = [];
     public bool CanDelete { get; set; }
     public string? DeleteBlockReason { get; set; }
 }
@@ -66,7 +66,7 @@ public sealed class ClientAuthenticationModel
     public required string ClientName { get; set; }
     public bool RequirePkce { get; set; }
     public bool RequireClientSecret { get; set; }
-    public List<string> GrantTypes { get; set; } = new();
+    public List<string> GrantTypes { get; set; } = [];
     public ClientEndpoints Endpoints { get; set; } = new();
 
     public List<string> RedirectUris
@@ -119,7 +119,7 @@ public sealed class ClientAuthenticationInputModel
 {
     public bool RequirePkce { get; set; }
     public bool RequireClientSecret { get; set; }
-    public List<string> GrantTypes { get; set; } = new();
+    public List<string> GrantTypes { get; set; } = [];
     public ClientEndpoints Endpoints { get; set; } = new();
 
     public List<string> RedirectUris
@@ -170,9 +170,9 @@ public sealed class ClientPermissionsModel
     public required ClientId ClientId { get; set; }
     public required string ClientName { get; set; }
     public bool IsInteractive { get; set; }
-    public List<string> AllowedScopes { get; set; } = new();
-    public List<string> AvailableIdentityScopes { get; set; } = new();
-    public List<string> AvailableApiScopes { get; set; } = new();
+    public List<string> AllowedScopes { get; set; } = [];
+    public List<string> AvailableIdentityScopes { get; set; } = [];
+    public List<string> AvailableApiScopes { get; set; } = [];
 }
 
 public sealed class ClientSecretSummary
@@ -188,7 +188,7 @@ public sealed class ClientSecretsModel
     public required ClientId ClientId { get; set; }
     public required string ClientName { get; set; }
     public bool RequireClientSecret { get; set; }
-    public List<ClientSecretSummary> Secrets { get; set; } = new();
+    public List<ClientSecretSummary> Secrets { get; set; } = [];
 }
 
 public sealed class ClientSecretGenerateResult

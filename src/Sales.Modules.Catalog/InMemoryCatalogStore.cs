@@ -23,8 +23,6 @@ internal sealed class InMemoryCatalogStore : ICatalogItemLookup
         Seed(new CatalogItemSummary(EnterpriseSupportId, "SKU-300", "Enterprise Support Add-On", 499.00m));
     }
 
-    private void Seed(CatalogItemSummary item) => _items.TryAdd(item.Id, item);
-
     public IReadOnlyList<CatalogItemSummary> List() =>
         _items.Values.OrderBy(item => item.Sku, StringComparer.OrdinalIgnoreCase).ToArray();
 
@@ -50,6 +48,8 @@ internal sealed class InMemoryCatalogStore : ICatalogItemLookup
             return CatalogCreateResult.Created(created);
         }
     }
+
+    private void Seed(CatalogItemSummary item) => _items.TryAdd(item.Id, item);
 }
 
 internal readonly record struct CatalogCreateResult(

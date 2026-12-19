@@ -19,11 +19,11 @@ public sealed class ClientCreateInputModel
     public string SelectedPreset { get; set; } = "web";
     public bool RequirePkce { get; set; } = true;
     public bool RequireClientSecret { get; set; } = true;
-    public List<string> GrantTypes { get; set; } = new();
-    public List<string> RedirectUris { get; set; } = new();
-    public List<string> PostLogoutRedirectUris { get; set; } = new();
-    public List<string> CorsOrigins { get; set; } = new();
-    public List<string> AllowedScopes { get; set; } = new();
+    public List<string> GrantTypes { get; set; } = [];
+    public List<string> RedirectUris { get; set; } = [];
+    public List<string> PostLogoutRedirectUris { get; set; } = [];
+    public List<string> CorsOrigins { get; set; } = [];
+    public List<string> AllowedScopes { get; set; } = [];
 }
 
 public sealed class ClientCreateResult

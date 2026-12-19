@@ -9,7 +9,7 @@ public sealed class IdentityResourceEditorModel
     public bool Required { get; set; }
     public bool Emphasize { get; set; }
     public bool ShowInDiscoveryDocument { get; set; }
-    public List<string> UserClaims { get; set; } = new();
+    public List<string> UserClaims { get; set; } = [];
 
     /// <summary>
     ///     True when every mutation on this resource is refused (see

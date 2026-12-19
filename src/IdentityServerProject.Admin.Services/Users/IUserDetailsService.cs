@@ -24,9 +24,9 @@ public sealed class UserDetailsModel
     public string? FullName { get; set; }
     public bool IsLockedOut { get; set; }
     public DateTimeOffset? LockoutEnd { get; set; }
-    public List<string> AssignedRoles { get; set; } = new();
-    public List<string> AllRoles { get; set; } = new();
-    public List<UserClaimSummary> Claims { get; set; } = new();
+    public List<string> AssignedRoles { get; set; } = [];
+    public List<string> AllRoles { get; set; } = [];
+    public List<UserClaimSummary> Claims { get; set; } = [];
     public int PersistedGrantCount { get; set; }
 
     /// <summary>

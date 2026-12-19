@@ -222,7 +222,7 @@ public sealed class SecretRevealService : ISecretRevealService
 
     private static bool TryDigestHandle(string? handle, out byte[] digest)
     {
-        digest = Array.Empty<byte>();
+        digest = [];
         if (string.IsNullOrWhiteSpace(handle))
             return false;
 

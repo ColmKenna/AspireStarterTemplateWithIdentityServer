@@ -8,9 +8,9 @@ namespace IdentityServerProject.Services.Apis;
 /// </summary>
 public sealed class ApiResourceBasicsValidationErrors
 {
-    public List<string> Name { get; } = new();
-    public List<string> DisplayName { get; } = new();
-    public List<string> Description { get; } = new();
+    public List<string> Name { get; } = [];
+    public List<string> DisplayName { get; } = [];
+    public List<string> Description { get; } = [];
 
     public bool HasErrors => Name.Count > 0 || DisplayName.Count > 0 || Description.Count > 0;
     public bool IsValid => !HasErrors;

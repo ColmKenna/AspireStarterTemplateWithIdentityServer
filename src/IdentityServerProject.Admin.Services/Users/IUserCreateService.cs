@@ -25,7 +25,7 @@ public sealed class UserCreateResult
 {
     public bool Success { get; set; }
     public string? UserId { get; set; }
-    public List<string> Errors { get; set; } = new();
+    public List<string> Errors { get; set; } = [];
 
     public static UserCreateResult Succeeded(string userId) =>
         new() { Success = true, UserId = userId };

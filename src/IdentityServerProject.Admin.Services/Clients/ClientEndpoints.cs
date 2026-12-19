@@ -27,9 +27,9 @@ public sealed record ClientEndpoints
         BackChannelLogoutSessionRequired = backChannelLogoutSessionRequired;
     }
 
-    public List<string> RedirectUris { get; init; } = new();
-    public List<string> PostLogoutRedirectUris { get; init; } = new();
-    public List<string> AllowedCorsOrigins { get; init; } = new();
+    public List<string> RedirectUris { get; init; } = [];
+    public List<string> PostLogoutRedirectUris { get; init; } = [];
+    public List<string> AllowedCorsOrigins { get; init; } = [];
     public string? FrontChannelLogoutUri { get; init; }
     public bool FrontChannelLogoutSessionRequired { get; init; }
     public string? BackChannelLogoutUri { get; init; }

@@ -32,7 +32,7 @@ public sealed class ValidationErrorDictionary : IReadOnlyDictionary<string, stri
             return true;
         }
 
-        value = Array.Empty<string>();
+        value = [];
         return false;
     }
 

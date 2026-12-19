@@ -25,7 +25,7 @@ public sealed class IndexModel(IDiagnosticsService diagnosticsService) : PageMod
 
     public bool HasIssues { get; private set; }
 
-    public List<string> Issues { get; private set; } = new();
+    public List<string> Issues { get; private set; } = [];
 
     /// <summary>
     ///     The dashboard's card groups, ready to iterate. Prepared after the diagnostics

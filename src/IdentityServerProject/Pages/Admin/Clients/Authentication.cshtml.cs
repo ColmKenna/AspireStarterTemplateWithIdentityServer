@@ -11,15 +11,15 @@ public sealed class AuthenticationInputModel
     public bool RequirePkce { get; set; }
     public bool RequireClientSecret { get; set; }
 
-    [Display(Name = "Grant Types")] public List<string> GrantTypes { get; set; } = new();
+    [Display(Name = "Grant Types")] public List<string> GrantTypes { get; set; } = [];
 
-    [Display(Name = "Redirect URIs")] public List<string> RedirectUris { get; set; } = new();
+    [Display(Name = "Redirect URIs")] public List<string> RedirectUris { get; set; } = [];
 
     [Display(Name = "Post-Logout Redirect URIs")]
-    public List<string> PostLogoutRedirectUris { get; set; } = new();
+    public List<string> PostLogoutRedirectUris { get; set; } = [];
 
     [Display(Name = "Allowed CORS Origins")]
-    public List<string> CorsOrigins { get; set; } = new();
+    public List<string> CorsOrigins { get; set; } = [];
 
     [Display(Name = "Front-channel Logout URI")]
     public string? FrontChannelLogoutUri { get; set; }

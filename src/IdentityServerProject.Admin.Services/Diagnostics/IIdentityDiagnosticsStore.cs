@@ -12,7 +12,7 @@ public sealed record ClaimHoldersPage(
 /// </summary>
 public interface IIdentityDiagnosticsStore
 {
-    public const int DefaultMaxClaimHolders = 100;
+    const int DefaultMaxClaimHolders = 100;
 
     Task<bool> CanConnectAsync(CancellationToken cancellationToken = default);
 

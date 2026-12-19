@@ -25,7 +25,7 @@ public sealed class ListResult<T>
         Pagination normalized = pagination.Normalize();
         return new ListResult<T>
         {
-            Items = Array.Empty<T>(),
+            Items = [],
             TotalCount = 0,
             PageNumber = normalized.PageNumber,
             PageSize = normalized.PageSize
