@@ -38,9 +38,9 @@ public sealed class UserDetailsModel
 public sealed class RoleChangeResult
 {
     public bool Success => Status == AdminMutationStatus.Succeeded;
-    public AdminMutationStatus Status { get; set; }
-    public string? ReasonCode { get; set; }
-    public string? ErrorMessage { get; set; }
+    public AdminMutationStatus Status { get; init; }
+    public string? ReasonCode { get; init; }
+    public string? ErrorMessage { get; init; }
 
     public static RoleChangeResult Succeeded() => new()
     {
@@ -62,8 +62,8 @@ public sealed class RoleChangeResult
 
 public sealed class ClaimChangeResult
 {
-    public bool Success { get; set; }
-    public string? ErrorMessage { get; set; }
+    public bool Success { get; init; }
+    public string? ErrorMessage { get; init; }
 
     public static ClaimChangeResult Succeeded() => new() { Success = true };
 
@@ -73,10 +73,10 @@ public sealed class ClaimChangeResult
 
 public sealed class UserAccessRevokeResult
 {
-    public bool Success { get; set; }
-    public string? ErrorMessage { get; set; }
-    public string? WarningMessage { get; set; }
-    public int RevokedGrantCount { get; set; }
+    public bool Success { get; init; }
+    public string? ErrorMessage { get; init; }
+    public string? WarningMessage { get; init; }
+    public int RevokedGrantCount { get; init; }
 
     public static UserAccessRevokeResult Succeeded(int revokedGrantCount, string? warningMessage = null) =>
         new() { Success = true, RevokedGrantCount = revokedGrantCount, WarningMessage = warningMessage };
@@ -157,9 +157,9 @@ public interface IUserDetailsService
 
 public sealed class PasswordResetResult
 {
-    public bool Success { get; set; }
-    public string? ErrorMessage { get; set; }
-    public string? WarningMessage { get; set; }
+    public bool Success { get; init; }
+    public string? ErrorMessage { get; init; }
+    public string? WarningMessage { get; init; }
 
     public static PasswordResetResult Succeeded(string? warningMessage = null) =>
         new() { Success = true, WarningMessage = warningMessage };
@@ -170,8 +170,8 @@ public sealed class PasswordResetResult
 
 public sealed class UserSuspendResult
 {
-    public bool Success { get; set; }
-    public string? ErrorMessage { get; set; }
+    public bool Success { get; init; }
+    public string? ErrorMessage { get; init; }
 
     public static UserSuspendResult Succeeded() => new() { Success = true };
 
@@ -181,8 +181,8 @@ public sealed class UserSuspendResult
 
 public sealed class UserDeleteResult
 {
-    public bool Success { get; set; }
-    public string? ErrorMessage { get; set; }
+    public bool Success { get; init; }
+    public string? ErrorMessage { get; init; }
 
     public static UserDeleteResult Succeeded() => new() { Success = true };
 

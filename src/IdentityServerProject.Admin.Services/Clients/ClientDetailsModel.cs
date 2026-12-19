@@ -28,9 +28,9 @@ public sealed class ClientDetailsModel
 public sealed class ClientDeleteResult
 {
     public bool Success => Status == AdminMutationStatus.Succeeded;
-    public AdminMutationStatus Status { get; set; }
-    public string? ReasonCode { get; set; }
-    public string? ErrorMessage { get; set; }
+    public AdminMutationStatus Status { get; init; }
+    public string? ReasonCode { get; init; }
+    public string? ErrorMessage { get; init; }
 
     public static ClientDeleteResult Succeeded() => new()
     {
@@ -194,10 +194,10 @@ public sealed class ClientSecretsModel
 public sealed class ClientSecretGenerateResult
 {
     public bool Success => Status == AdminMutationStatus.Succeeded;
-    public AdminMutationStatus Status { get; set; }
-    public IReadOnlyDictionary<string, string[]> Errors { get; set; } = ValidationErrorDictionary.Empty;
-    public string? ErrorMessage { get; set; }
-    public string? PlaintextSecret { get; set; }
+    public AdminMutationStatus Status { get; init; }
+    public IReadOnlyDictionary<string, string[]> Errors { get; init; } = ValidationErrorDictionary.Empty;
+    public string? ErrorMessage { get; init; }
+    public string? PlaintextSecret { get; init; }
 
     public static ClientSecretGenerateResult Succeeded(string plaintextSecret) =>
         new() { Status = AdminMutationStatus.Succeeded, PlaintextSecret = plaintextSecret };
@@ -224,9 +224,9 @@ public sealed class ClientSecretGenerateResult
 public sealed class ClientSecretRevokeResult
 {
     public bool Success => Status == AdminMutationStatus.Succeeded;
-    public AdminMutationStatus Status { get; set; }
-    public string? ReasonCode { get; set; }
-    public string? ErrorMessage { get; set; }
+    public AdminMutationStatus Status { get; init; }
+    public string? ReasonCode { get; init; }
+    public string? ErrorMessage { get; init; }
 
     public static ClientSecretRevokeResult Succeeded() => new()
     {

@@ -23,9 +23,9 @@ public sealed class UserCreateInputModel
 
 public sealed class UserCreateResult
 {
-    public bool Success { get; set; }
-    public string? UserId { get; set; }
-    public List<string> Errors { get; set; } = [];
+    public bool Success { get; init; }
+    public string? UserId { get; init; }
+    public List<string> Errors { get; init; } = [];
 
     public static UserCreateResult Succeeded(string userId) =>
         new() { Success = true, UserId = userId };

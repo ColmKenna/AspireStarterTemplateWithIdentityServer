@@ -4,9 +4,9 @@ namespace IdentityServerProject.Services.Roles;
 
 public sealed class RoleCreateResult
 {
-    public bool Success { get; set; }
-    public RoleId? RoleId { get; set; }
-    public string? ErrorMessage { get; set; }
+    public bool Success { get; init; }
+    public RoleId? RoleId { get; init; }
+    public string? ErrorMessage { get; init; }
 
     public static RoleCreateResult Succeeded(RoleId roleId) => new() { Success = true, RoleId = roleId };
 
