@@ -1,6 +1,8 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Text;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -19,6 +21,16 @@ public sealed class SalesSpaBffIntegrationTests
         {
             builder.UseEnvironment("Development");
             builder.UseSetting("SpaDevServer:Enabled", "false");
+            builder.UseSetting("Auth:Authority", "https://localhost:7201");
+            builder.UseSetting("Auth:ClientId", "sales-spa-bff");
+            builder.UseSetting("Auth:ClientSecret", "test-secret");
+        });
+
+    private static WebApplicationFactory<SalesSpaBffEntryPoint> CreateProductionBffFactory(string webRootPath) =>
+        new WebApplicationFactory<SalesSpaBffEntryPoint>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.UseWebRoot(webRootPath);
             builder.UseSetting("Auth:Authority", "https://localhost:7201");
             builder.UseSetting("Auth:ClientId", "sales-spa-bff");
             builder.UseSetting("Auth:ClientSecret", "test-secret");
@@ -162,6 +174,153 @@ public sealed class SalesSpaBffIntegrationTests
         Assert.Equal(expectedRedirectUri, authService.LastChallengeRedirectUri);
     }
 
+    [Theory]
+    [InlineData("/assets/index-DZFJP04a.js", "text/javascript")]
+    [InlineData("/assets/index-B9A6IieI.css", "text/css")]
+    public async Task Production_HashedSpaAssets_ReturnCompressedBodyAndImmutableCacheHeaders(
+        string assetPath,
+        string expectedMediaType)
+    {
+        using TemporarySpaWebRoot webRoot = new();
+        await using WebApplicationFactory<SalesSpaBffEntryPoint> factory = CreateProductionBffFactory(webRoot.RootPath);
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7204"),
+            AllowAutoRedirect = false
+        });
+
+        using HttpRequestMessage request = new(HttpMethod.Get, assetPath);
+        request.Headers.AcceptEncoding.ParseAdd("br, gzip");
+
+        using HttpResponseMessage response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(expectedMediaType, response.Content.Headers.ContentType?.MediaType);
+
+        string[] encodings = [.. response.Content.Headers.ContentEncoding];
+        Assert.Single(encodings);
+        Assert.Equal("br", encodings[0]);
+        Assert.Contains("Accept-Encoding", response.Headers.Vary, StringComparer.OrdinalIgnoreCase);
+
+        string cacheControl = string.Join(", ", response.Headers.GetValues("Cache-Control"));
+        Assert.Equal("public, max-age=31536000, immutable", cacheControl);
+
+        byte[] compressedBytes = await response.Content.ReadAsByteArrayAsync();
+        byte[] rawBytes = webRoot.ReadAssetBytes(assetPath);
+        Assert.True(
+            compressedBytes.Length < rawBytes.Length,
+            $"Expected compressed wire size ({compressedBytes.Length} bytes) to be smaller than raw size ({rawBytes.Length} bytes).");
+
+        byte[] decompressedBytes = DecompressBrotli(compressedBytes);
+        Assert.Equal(rawBytes, decompressedBytes);
+    }
+
+    [Fact]
+    public async Task Production_HashedSpaAsset_WithGzipAcceptEncoding_ReturnsGzipCompressedBody()
+    {
+        using TemporarySpaWebRoot webRoot = new();
+        await using WebApplicationFactory<SalesSpaBffEntryPoint> factory = CreateProductionBffFactory(webRoot.RootPath);
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7204"),
+            AllowAutoRedirect = false
+        });
+
+        const string assetPath = "/assets/index-DZFJP04a.js";
+        using HttpRequestMessage request = new(HttpMethod.Get, assetPath);
+        request.Headers.AcceptEncoding.ParseAdd("gzip");
+
+        using HttpResponseMessage response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(["gzip"], [.. response.Content.Headers.ContentEncoding]);
+        Assert.Contains("Accept-Encoding", response.Headers.Vary, StringComparer.OrdinalIgnoreCase);
+
+        byte[] compressedBytes = await response.Content.ReadAsByteArrayAsync();
+        byte[] rawBytes = webRoot.ReadAssetBytes(assetPath);
+        Assert.True(compressedBytes.Length < rawBytes.Length);
+
+        byte[] decompressedBytes = DecompressGzip(compressedBytes);
+        Assert.Equal(rawBytes, decompressedBytes);
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/orders/42")]
+    public async Task Production_IndexAndFallbackRoutes_ReturnNoCache(string route)
+    {
+        using TemporarySpaWebRoot webRoot = new();
+        await using WebApplicationFactory<SalesSpaBffEntryPoint> factory = CreateProductionBffFactory(webRoot.RootPath);
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7204"),
+            AllowAutoRedirect = false
+        });
+
+        using HttpResponseMessage response = await client.GetAsync(route);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("no-cache", string.Join(", ", response.Headers.GetValues("Cache-Control")));
+
+        string body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("<div id=\"root\"></div>", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Production_BffUserEndpoint_RemainsUncompressedWithNoStore()
+    {
+        using TemporarySpaWebRoot webRoot = new();
+        await using WebApplicationFactory<SalesSpaBffEntryPoint> factory = CreateProductionBffFactory(webRoot.RootPath);
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7204"),
+            AllowAutoRedirect = false
+        });
+
+        using HttpRequestMessage request = new(HttpMethod.Get, "/bff/user");
+        request.Headers.AcceptEncoding.ParseAdd("br, gzip");
+
+        using HttpResponseMessage response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.Empty(response.Content.Headers.ContentEncoding);
+    }
+
+    [Fact]
+    public async Task Production_ApiEndpoint_RemainsUncompressed()
+    {
+        using TemporarySpaWebRoot webRoot = new();
+        await using WebApplicationFactory<SalesSpaBffEntryPoint> factory = CreateProductionBffFactory(webRoot.RootPath);
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7204"),
+            AllowAutoRedirect = false
+        });
+
+        using HttpRequestMessage request = new(HttpMethod.Get, "/api/v1/catalog/items");
+        request.Headers.AcceptEncoding.ParseAdd("br, gzip");
+
+        using HttpResponseMessage response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(response.Content.Headers.ContentEncoding);
+    }
+
+    private static byte[] DecompressBrotli(byte[] compressed)
+    {
+        using MemoryStream input = new(compressed);
+        using BrotliStream brotli = new(input, CompressionMode.Decompress);
+        using MemoryStream output = new();
+        brotli.CopyTo(output);
+        return output.ToArray();
+    }
+
+    private static byte[] DecompressGzip(byte[] compressed)
+    {
+        using MemoryStream input = new(compressed);
+        using GZipStream gzip = new(input, CompressionMode.Decompress);
+        using MemoryStream output = new();
+        gzip.CopyTo(output);
+        return output.ToArray();
+    }
+
     private sealed class CapturingAuthenticationService : IAuthenticationService
     {
         public string? LastChallengeRedirectUri { get; private set; }
@@ -184,6 +343,59 @@ public sealed class SalesSpaBffIntegrationTests
 
         public Task SignOutAsync(HttpContext context, string? scheme, AuthenticationProperties? properties) =>
             Task.CompletedTask;
+    }
+
+    private sealed class TemporarySpaWebRoot : IDisposable
+    {
+        public TemporarySpaWebRoot()
+        {
+            RootPath = Path.Combine(Path.GetTempPath(), $"sales-spa-bff-tests-{Guid.NewGuid():N}");
+            string assetsDir = Path.Combine(RootPath, "assets");
+            Directory.CreateDirectory(assetsDir);
+
+            File.WriteAllText(
+                Path.Combine(RootPath, "index.html"),
+                """
+                <!doctype html>
+                <html lang="en">
+                  <head>
+                    <meta charset="UTF-8" />
+                    <script type="module" crossorigin src="/assets/index-DZFJP04a.js"></script>
+                    <link rel="stylesheet" crossorigin href="/assets/index-B9A6IieI.css">
+                  </head>
+                  <body>
+                    <div id="root"></div>
+                  </body>
+                </html>
+                """,
+                Encoding.UTF8);
+
+            StringBuilder jsBuilder = new();
+            for (int i = 0; i < 200; i++)
+                jsBuilder.AppendLine($"export function renderCatalogItem{i}(item) {{ return `${{item.id}}:${{item.name}}:${{item.price}}`; }}");
+
+            File.WriteAllText(Path.Combine(assetsDir, "index-DZFJP04a.js"), jsBuilder.ToString(), Encoding.UTF8);
+
+            StringBuilder cssBuilder = new();
+            for (int i = 0; i < 100; i++)
+                cssBuilder.AppendLine($".sales-card-{i} {{ display: flex; flex-direction: column; padding: 1rem; border-radius: 0.5rem; }}");
+
+            File.WriteAllText(Path.Combine(assetsDir, "index-B9A6IieI.css"), cssBuilder.ToString(), Encoding.UTF8);
+        }
+
+        public string RootPath { get; }
+
+        public byte[] ReadAssetBytes(string requestPath)
+        {
+            string relativePath = requestPath.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+            return File.ReadAllBytes(Path.Combine(RootPath, relativePath));
+        }
+
+        public void Dispose()
+        {
+            if (Directory.Exists(RootPath))
+                Directory.Delete(RootPath, recursive: true);
+        }
     }
 
     private sealed record BffUserPayload(

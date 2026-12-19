@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using Duende.AccessTokenManagement;
@@ -6,6 +7,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.ResponseCompression;
 using Sales.Spa.Bff;
 using Yarp.ReverseProxy.Configuration;
 using Yarp.ReverseProxy.Transforms;
@@ -19,6 +21,20 @@ builder.Services.AddAntiforgery(options =>
     options.HeaderName = "X-CSRF-TOKEN";
     options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
 });
+
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+    options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(["text/javascript", "image/svg+xml"]);
+});
+
+builder.Services.Configure<BrotliCompressionProviderOptions>(options =>
+    options.Level = CompressionLevel.Optimal);
+
+builder.Services.Configure<GzipCompressionProviderOptions>(options =>
+    options.Level = CompressionLevel.Optimal);
 
 string authority = builder.Configuration["Auth:Authority"] ?? "https://localhost:7201";
 string clientId = builder.Configuration["Auth:ClientId"] ?? "sales-spa-bff";
@@ -256,9 +272,27 @@ app.MapPost("/bff/logout", async (HttpContext httpContext, IAntiforgery antiforg
 
 if (!app.Environment.IsDevelopment())
 {
+    app.UseWhen(
+        context => !IsApiOrBffRequest(context.Request.Path),
+        branch => branch.UseResponseCompression());
+
+    StaticFileOptions staticFileOptions = new()
+    {
+        OnPrepareResponse = context =>
+        {
+            bool isHashedAsset = context.Context.Request.Path.StartsWithSegments(
+                "/assets",
+                StringComparison.OrdinalIgnoreCase);
+
+            context.Context.Response.Headers.CacheControl = isHashedAsset
+                ? "public, max-age=31536000, immutable"
+                : "no-cache";
+        }
+    };
+
     app.UseDefaultFiles();
-    app.UseStaticFiles();
-    app.MapFallbackToFile("index.html").AllowAnonymous();
+    app.UseStaticFiles(staticFileOptions);
+    app.MapFallbackToFile("index.html", staticFileOptions).AllowAnonymous();
 }
 
 app.MapReverseProxy();
