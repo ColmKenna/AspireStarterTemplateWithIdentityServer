@@ -1,7 +1,11 @@
 using IdentityServerProject.Data;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 
@@ -130,6 +134,44 @@ public class AdminBootstrapperCharacterisationTests : IClassFixture<AdminWebFact
         using IServiceScope verifyScope = _factory.Services.CreateScope();
         var verifyRoles = verifyScope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
         Assert.True(await verifyRoles.RoleExistsAsync(Config.SysAdminRole));
+    }
+
+    [Fact]
+    public async Task BootstrapSysAdminAsync_WhenRoleAssignmentFails_RemovesTheUserSoBootstrapCanBeRetried()
+    {
+        string email = UniqueEmail("role-failure");
+        // A fresh base factory: AdminWebFactory.ConfigureWebHost replaces its SQLite connection, so
+        // deriving from the shared fixture would swap the connection under the other tests.
+        using var baseFactory = new AdminWebFactory();
+        using WebApplicationFactory<Program> failingFactory = baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+                services.AddScoped<UserManager<ApplicationUser>, RoleAssignmentFailingUserManager>()));
+
+        await AdminBootstrapper.BootstrapSysAdminAsync(failingFactory.Services, Configuration(
+            ("AdminBootstrap:Email", email),
+            ("AdminBootstrap:Password", ValidPassword)));
+
+        using IServiceScope scope = failingFactory.Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        Assert.IsType<RoleAssignmentFailingUserManager>(userManager);
+        Assert.Null(await userManager.FindByEmailAsync(email));
+    }
+
+    private sealed class RoleAssignmentFailingUserManager(
+        IUserStore<ApplicationUser> store,
+        IOptions<IdentityOptions> optionsAccessor,
+        IPasswordHasher<ApplicationUser> passwordHasher,
+        IEnumerable<IUserValidator<ApplicationUser>> userValidators,
+        IEnumerable<IPasswordValidator<ApplicationUser>> passwordValidators,
+        ILookupNormalizer keyNormalizer,
+        IdentityErrorDescriber errors,
+        IServiceProvider services,
+        ILogger<UserManager<ApplicationUser>> logger)
+        : UserManager<ApplicationUser>(store, optionsAccessor, passwordHasher, userValidators, passwordValidators,
+            keyNormalizer, errors, services, logger)
+    {
+        public override Task<IdentityResult> AddToRoleAsync(ApplicationUser user, string role) =>
+            Task.FromResult(IdentityResult.Failed(new IdentityError { Description = "Role assignment failed." }));
     }
 
     private static string UniqueEmail(string tag) => $"bootstrap-{tag}-{Guid.NewGuid():N}@sales.local";

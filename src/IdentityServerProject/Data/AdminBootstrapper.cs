@@ -58,7 +58,22 @@ public static class AdminBootstrapper
             return;
         }
 
-        await userManager.AddToRoleAsync(user, Config.SysAdminRole);
+        IdentityResult roleAssignment = await userManager.AddToRoleAsync(user, Config.SysAdminRole);
+        if (!roleAssignment.Succeeded)
+        {
+            logger.LogError("Admin bootstrap failed to add user '{Email}' to role '{Role}': {Errors}",
+                email, Config.SysAdminRole, string.Join(", ", roleAssignment.Errors.Select(e => e.Description)));
+
+            // A user without the role would trip the "already exists" guard above on every later
+            // run, so remove it and leave the bootstrap repeatable once the cause is fixed.
+            IdentityResult cleanup = await userManager.DeleteAsync(user);
+            if (!cleanup.Succeeded)
+                logger.LogError(
+                    "Admin bootstrap could not remove partially created user '{Email}'; delete it manually before retrying: {Errors}",
+                    email, string.Join(", ", cleanup.Errors.Select(e => e.Description)));
+            return;
+        }
+
         logger.LogInformation("Administrator account '{Email}' successfully created via one-time bootstrap.", email);
     }
 }
