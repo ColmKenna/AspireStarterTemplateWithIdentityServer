@@ -64,8 +64,11 @@
     --tab-border: var(--border);
     --tab-text: var(--text-muted-light);
     --tab-hover-bg: #f5f6f8;
+    --tab-active-bg: var(--bg);
+    --tab-active-text: var(--accent-dark);
+    --tab-active-border: var(--accent);
     --primary-color: var(--accent);
-    --primary-hover: var(--bg);
+    --primary-hover: var(--accent-dark);
     --text-light: #ffffff;
     --tab-content-bg: var(--bg);
     --tab-content-text: var(--ink);

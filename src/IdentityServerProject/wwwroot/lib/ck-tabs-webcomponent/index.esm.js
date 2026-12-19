@@ -1,10 +1,12 @@
 /**
- * LOCAL ACCESSIBILITY PATCH (WCAG 2.2 SC 1.3.1, 4.1.2, 1.4.4, 1.4.10):
+ * LOCAL ACCESSIBILITY PATCH (WCAG 2.2 SC 1.3.1, 4.1.2, 1.4.3, 1.4.4, 1.4.10, 1.4.11):
  * This vendored copy of @colmkenna/ck-tabs has been patched locally to:
  *  1. Add role="tablist" to .tab-headings and forward host aria-label / aria-labelledby.
  *  2. Implement roving tabindex (0 on active tab, -1 on inactive tabs) in render() and setActiveTab().
  *  3. Replace fixed 450px panel height and hidden overflow with flexible auto height and visible overflow,
  *     and allow .tab-headings to wrap cleanly at 320px width and 200% zoom.
+ *  4. Decouple .tab-heading.active colors into --tab-active-bg, --tab-active-text, and --tab-active-border
+ *     with fallbacks to --primary-hover, --text-light, and --primary-color to maintain WCAG AA contrast.
  * Based on @colmkenna/ck-tabs 1.0.4. Preserve these changes when updating the vendored file.
  */
 /**
@@ -162,9 +164,9 @@ class CKTabs extends HTMLElement {
       }
 
       .tab-heading.active {
-        background: var(--primary-hover, #0056b3);
-        color: var(--text-light, #ffffff);
-        border-bottom: 3px solid var(--primary-color, #007bff);
+        background: var(--tab-active-bg, var(--primary-hover, #0056b3));
+        color: var(--tab-active-text, var(--text-light, #ffffff));
+        border-bottom: 3px solid var(--tab-active-border, var(--primary-color, #007bff));
       }
 
       /* LOCAL ACCESSIBILITY PATCH: Flexible auto height & visible overflow (WCAG SC 1.4.4, 1.4.10) */
@@ -247,9 +249,9 @@ class CKTabs extends HTMLElement {
         }
 
         .tab-heading.active {
-          background: var(--primary-hover, #0056b3);
-          color: var(--text-light, #ffffff);
-          border-bottom: 3px solid var(--primary-color, #007bff);
+          background: var(--tab-active-bg, var(--primary-hover, #0056b3));
+          color: var(--tab-active-text, var(--text-light, #ffffff));
+          border-bottom: 3px solid var(--tab-active-border, var(--primary-color, #007bff));
         }
 
         .panel {

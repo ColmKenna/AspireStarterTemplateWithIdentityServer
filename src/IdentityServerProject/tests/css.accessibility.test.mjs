@@ -93,3 +93,68 @@ test('admin.css enables flex-wrap on horizontal rows for 320px reflow', async ()
         assert.match(body, /flex-wrap:\s*wrap/, `${selector} should set flex-wrap: wrap for 320px reflow`);
     }
 });
+
+function parseRootTokens(css) {
+    const rootBody = getRuleBodies(css, ':root');
+    const tokens = new Map();
+    for (const match of rootBody.matchAll(/(--[a-zA-Z0-9_-]+)\s*:\s*([^;]+);/g)) {
+        tokens.set(match[1], match[2].trim());
+    }
+    return tokens;
+}
+
+function resolveTokenHex(name, tokens, depth = 0) {
+    assert.ok(depth < 16, `Circular token reference while resolving ${name}`);
+    const raw = tokens.get(name);
+    assert.ok(raw, `Expected :root token ${name} to be defined`);
+    const varMatch = raw.match(/^var\(\s*(--[a-zA-Z0-9_-]+)\s*\)$/);
+    if (varMatch) {
+        return resolveTokenHex(varMatch[1], tokens, depth + 1);
+    }
+    assert.match(raw, /^#[0-9a-fA-F]{6}$/, `Expected ${name} to resolve to a 6-digit hex color, got ${raw}`);
+    return raw.toLowerCase();
+}
+
+function contrastRatio(fgHex, bgHex) {
+    const luminance = (hex) => {
+        const channels = [hex.slice(1, 3), hex.slice(3, 5), hex.slice(5, 7)].map((part) => {
+            const v = parseInt(part, 16) / 255;
+            return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+    };
+    const l1 = luminance(fgHex);
+    const l2 = luminance(bgHex);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+test('shared.css defines semantic active tab tokens and contrast-safe --primary-hover', async () => {
+    const sharedCss = await readCss('src/IdentityServerProject/wwwroot/css/shared.css');
+    const tokens = parseRootTokens(sharedCss);
+
+    assert.equal(tokens.get('--tab-active-bg'), 'var(--bg)');
+    assert.equal(tokens.get('--tab-active-text'), 'var(--accent-dark)');
+    assert.equal(tokens.get('--tab-active-border'), 'var(--accent)');
+    assert.equal(tokens.get('--primary-hover'), 'var(--accent-dark)');
+
+    const activeBg = resolveTokenHex('--tab-active-bg', tokens);
+    const activeText = resolveTokenHex('--tab-active-text', tokens);
+    const activeBorder = resolveTokenHex('--tab-active-border', tokens);
+    const hoverBg = resolveTokenHex('--tab-hover-bg', tokens);
+    const focusColor = resolveTokenHex('--focus-color', tokens);
+    const primaryColor = resolveTokenHex('--primary-color', tokens);
+    const primaryHover = resolveTokenHex('--primary-hover', tokens);
+    const textLight = resolveTokenHex('--text-light', tokens);
+
+    assert.equal(activeBg, '#ffffff');
+    assert.equal(activeText, '#1e40af');
+    assert.equal(activeBorder, '#1d4ed8');
+    assert.equal(primaryHover, '#1e40af');
+
+    assert.ok(contrastRatio(activeText, activeBg) >= 7.0, 'Active tab label should meet WCAG AAA (>= 7:1) and AA (>= 4.5:1)');
+    assert.ok(contrastRatio(activeText, hoverBg) >= 7.0, 'Hovered active tab label should maintain >= 7:1 contrast');
+    assert.ok(contrastRatio(activeBorder, activeBg) >= 3.0, 'Active tab bottom border should meet WCAG SC 1.4.11 (>= 3:1)');
+    assert.ok(contrastRatio(focusColor, activeBg) >= 3.0, 'Active tab focus outline should meet WCAG SC 1.4.11 (>= 3:1)');
+    assert.ok(contrastRatio(textLight, primaryHover) >= 4.5, 'Fallback --text-light on --primary-hover should meet WCAG AA (>= 4.5:1)');
+    assert.ok(contrastRatio(textLight, primaryColor) >= 4.5, 'Pressed tab --text-light on --primary-color should meet WCAG AA (>= 4.5:1)');
+});

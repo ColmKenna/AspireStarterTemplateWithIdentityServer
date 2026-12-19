@@ -116,6 +116,47 @@ test('ck-tabs uses flexible auto height and visible overflow instead of fixed 45
     assert.match(cssText, /\.panel-content\s*\{[^}]*overflow:\s*visible/s);
 });
 
+test('ck-tabs styles .tab-heading.active with semantic active tab tokens and fallbacks on mobile and desktop', async () => {
+    const tabsScript = stripExports(await readProjectFile('wwwroot/lib/ck-tabs-webcomponent/index.esm.js'));
+    const dom = createDom(`
+        <ck-tabs aria-label="Contrast test tabs">
+            <ck-tab label="Tab 1" active>Content</ck-tab>
+            <ck-tab label="Tab 2">Content 2</ck-tab>
+        </ck-tabs>
+    `);
+
+    dom.window.eval(tabsScript);
+
+    const host = dom.window.document.querySelector('ck-tabs');
+    const cssText = getShadowCssText(host.shadowRoot);
+    const activeTabRules = [...cssText.matchAll(/\.tab-heading\.active\s*\{([^}]*)\}/gs)];
+
+    assert.equal(activeTabRules.length, 2, 'Expected mobile and desktop .tab-heading.active rules');
+    for (const [, body] of activeTabRules) {
+        assert.match(
+            body,
+            /background:\s*var\(--tab-active-bg,\s*var\(--primary-hover,\s*#0056b3\)\)/,
+            '.tab-heading.active background should use --tab-active-bg with --primary-hover fallback'
+        );
+        assert.match(
+            body,
+            /color:\s*var\(--tab-active-text,\s*var\(--text-light,\s*#ffffff\)\)/,
+            '.tab-heading.active color should use --tab-active-text with --text-light fallback'
+        );
+        assert.match(
+            body,
+            /border-bottom:\s*3px\s+solid\s+var\(--tab-active-border,\s*var\(--primary-color,\s*#007bff\)\)/,
+            '.tab-heading.active border-bottom should use --tab-active-border with --primary-color fallback'
+        );
+    }
+
+    assert.match(
+        cssText,
+        /@media\s*\(\s*min-width:\s*600px\s*\)\s*\{[\s\S]*\.tab-heading\.active\s*\{[^}]*--tab-active-text[^}]*\}/,
+        'Desktop media query should also style .tab-heading.active with semantic active tab tokens'
+    );
+});
+
 test('ck-tabs preserves tab-selected and tab-change events for tab-query-sync.js', async () => {
     const tabsScript = stripExports(await readProjectFile('wwwroot/lib/ck-tabs-webcomponent/index.esm.js'));
     const tabQueryScript = await readProjectFile('wwwroot/js/tab-query-sync.js');
