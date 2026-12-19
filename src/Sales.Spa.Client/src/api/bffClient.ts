@@ -33,10 +33,11 @@ export interface ApiInfo {
   serverTimeUtc: string;
 }
 
-export async function fetchBffUser(): Promise<BffUser> {
+export async function fetchBffUser(signal?: AbortSignal): Promise<BffUser> {
   const response = await fetch('/bff/user', {
     credentials: 'same-origin',
-    cache: 'no-store'
+    cache: 'no-store',
+    ...(signal ? { signal } : {})
   });
 
   if (!response.ok) {
@@ -69,6 +70,7 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
 export interface OrdersPageOptions {
   limit?: number;
   cursor?: string | null;
+  signal?: AbortSignal;
 }
 
 export interface OrdersPage {
@@ -78,8 +80,8 @@ export interface OrdersPage {
 
 export const DEFAULT_ORDERS_PAGE_LIMIT = 50;
 
-export function getCatalogItems(): Promise<CatalogItem[]> {
-  return apiFetch<CatalogItem[]>('/api/v1/catalog/items');
+export function getCatalogItems(signal?: AbortSignal): Promise<CatalogItem[]> {
+  return apiFetch<CatalogItem[]>('/api/v1/catalog/items', signal ? { signal } : undefined);
 }
 
 function buildOrdersPath(options?: OrdersPageOptions): string {
@@ -99,7 +101,8 @@ export async function getOrdersPage(options?: OrdersPageOptions): Promise<Orders
 
   const response = await fetch(path, {
     credentials: 'same-origin',
-    headers
+    headers,
+    ...(options?.signal ? { signal: options.signal } : {})
   });
 
   if (!response.ok) {

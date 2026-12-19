@@ -24,6 +24,13 @@ const orderColumns: readonly DataTableColumn<OrderSummary>[] = [
   { header: 'Created (UTC)', render: (order) => new Date(order.createdAtUtc).toISOString() }
 ];
 
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException || err instanceof Error) &&
+    err.name === 'AbortError'
+  );
+}
+
 export default function App() {
   const [user, setUser] = useState<BffUser | null>(null);
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
@@ -31,7 +38,8 @@ export default function App() {
   const [selectedItemId, setSelectedItemId] = useState<string>('');
   const [quantity, setQuantity] = useState<number>(1);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [catalogLoading, setCatalogLoading] = useState<boolean>(true);
+  const [ordersLoading, setOrdersLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string>('');
   const statusFrameRef = useRef<number | null>(null);
@@ -63,41 +71,70 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let remaining = 2;
 
-    async function load() {
-      announceStatus('Loading catalog and orders...');
+    const markDone = () => {
+      remaining -= 1;
+      if (remaining === 0 && !signal.aborted) {
+        announceStatus('');
+      }
+    };
+
+    announceStatus('Loading catalog and orders...');
+
+    async function loadCatalog() {
       try {
-        const [sessionUser, items] = await Promise.all([fetchBffUser(), getCatalogItems()]);
-        if (!active) return;
+        const items = await getCatalogItems(signal);
+        if (signal.aborted) return;
 
-        setUser(sessionUser);
         setCatalog(items);
         if (items.length > 0) {
-          setSelectedItemId(items[0].id);
+          setSelectedItemId((current) => current || items[0].id);
         }
+      } catch (err) {
+        if (!signal.aborted && !isAbortError(err)) {
+          setError(err instanceof Error ? err.message : 'Unable to load application data.');
+        }
+      } finally {
+        if (!signal.aborted) {
+          setCatalogLoading(false);
+        }
+        markDone();
+      }
+    }
+
+    async function loadSessionAndOrders() {
+      try {
+        const sessionUser = await fetchBffUser(signal);
+        if (signal.aborted) return;
+
+        setUser(sessionUser);
 
         if (sessionUser.isAuthenticated) {
-          const userOrders = await getOrders();
-          if (active) {
+          const userOrders = await getOrders({ signal });
+          if (!signal.aborted) {
             setOrders(userOrders);
           }
         }
       } catch (err) {
-        if (active) {
+        if (!signal.aborted && !isAbortError(err)) {
           setError(err instanceof Error ? err.message : 'Unable to load application data.');
         }
       } finally {
-        if (active) {
-          setLoading(false);
-          announceStatus('');
+        if (!signal.aborted) {
+          setOrdersLoading(false);
         }
+        markDone();
       }
     }
 
-    void load();
+    void loadCatalog();
+    void loadSessionAndOrders();
+
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [announceStatus]);
 
@@ -156,10 +193,10 @@ export default function App() {
           </div>
         )}
 
-        <section className="card" aria-busy={loading}>
+        <section className="card" aria-busy={catalogLoading}>
           <h1 id="catalog-heading">Public Catalog</h1>
           <p>Loaded through the YARP BFF (`/api/v1/catalog/items`) with zero tokens in the browser.</p>
-          {loading ? (
+          {catalogLoading ? (
             <p>Loading catalog...</p>
           ) : catalog.length === 0 ? (
             <p>No catalog items available.</p>
@@ -174,9 +211,9 @@ export default function App() {
           )}
         </section>
 
-        <section className="card" aria-busy={loading}>
+        <section className="card" aria-busy={ordersLoading}>
           <h2 id="orders-heading">Orders</h2>
-          {loading ? (
+          {ordersLoading ? (
             <p>Loading orders...</p>
           ) : !user?.isAuthenticated ? (
             <p>Sign in to view your orders or place a new order.</p>
