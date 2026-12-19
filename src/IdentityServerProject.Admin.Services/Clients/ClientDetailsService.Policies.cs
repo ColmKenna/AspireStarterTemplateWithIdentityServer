@@ -23,8 +23,8 @@ public partial class ClientDetailsService
 
         (bool expectedPkce, bool expectedSecret, string[] expectedGrantTypes) = preset switch
         {
-            "m2m" => (false, true, new[] { GrantTypeClientCredentials }),
-            "spa-nobff" => (true, false, new[] { GrantTypeAuthorizationCode }),
+            ClientPresetIds.MachineToMachine => (false, true, new[] { GrantTypeClientCredentials }),
+            ClientPresetIds.SpaNoBff => (true, false, new[] { GrantTypeAuthorizationCode }),
             _ => (true, true, new[] { GrantTypeAuthorizationCode })
         };
 

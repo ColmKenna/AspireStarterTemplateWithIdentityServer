@@ -5,7 +5,7 @@ public class ClientPresetService : IClientPresetService
     private static readonly List<ClientPreset> Presets = new()
     {
         new ClientPreset(
-            "web",
+            ClientPresetIds.Web,
             "Web Application",
             "Server-side web application (e.g., ASP.NET Core MVC).",
             "🌐",
@@ -15,7 +15,7 @@ public class ClientPresetService : IClientPresetService
             ["openid", "profile"]),
 
         new ClientPreset(
-            "spa-bff",
+            ClientPresetIds.SpaBff,
             "Single Page App (BFF)",
             "Single page application using Backend-for-Frontend pattern.",
             "🛡️",
@@ -25,7 +25,7 @@ public class ClientPresetService : IClientPresetService
             ["openid", "profile"]),
 
         new ClientPreset(
-            "spa-nobff",
+            ClientPresetIds.SpaNoBff,
             "Single Page App (Browser)",
             "Single page application running entirely in the browser.",
             "💻",
@@ -35,7 +35,7 @@ public class ClientPresetService : IClientPresetService
             ["openid", "profile"]),
 
         new ClientPreset(
-            "m2m",
+            ClientPresetIds.MachineToMachine,
             "Machine to Machine",
             "Non-interactive application or background service.",
             "⚙️",

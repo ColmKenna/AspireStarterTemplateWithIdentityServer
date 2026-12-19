@@ -1,4 +1,5 @@
 using Duende.IdentityModel;
+using Duende.IdentityServer;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using Duende.IdentityServer.EntityFramework.Mappers;
@@ -21,6 +22,9 @@ public partial class ClientCreateService(
     TimeProvider timeProvider) : IClientCreateService
 {
     public const string PresetPropertyKey = "admin:preset";
+    private const int DefaultAccessTokenLifetimeSeconds = 3600;
+    private const int DefaultIdentityTokenLifetimeSeconds = 300;
+
     private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.Client);
     private readonly IAuditWriter _auditWriter = auditWriter;
     private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator = cacheInvalidator;
@@ -53,8 +57,7 @@ public partial class ClientCreateService(
     public Task<ClientCreateResult> CreateClientAsync(ClientCreateInputModel input,
         CancellationToken cancellationToken = default)
     {
-        string targetId = input?.ClientId?.Trim() ?? string.Empty;
-        string targetName = input?.ClientName?.Trim() ?? targetId;
+        (string targetId, string targetName) = AuditTargetOf(input);
         return _audit.ExecuteAuditedAsync(
             AuditAction.Create,
             targetId,
@@ -66,8 +69,7 @@ public partial class ClientCreateService(
     public Task<ClientCreateResult> CloneClientAsync(string sourceClientId, ClientCreateInputModel input,
         CancellationToken cancellationToken = default)
     {
-        string targetId = input?.ClientId?.Trim() ?? string.Empty;
-        string targetName = input?.ClientName?.Trim() ?? targetId;
+        (string targetId, string targetName) = AuditTargetOf(input);
         return _audit.ExecuteAuditedAsync(
             AuditAction.Create,
             targetId,
@@ -76,11 +78,16 @@ public partial class ClientCreateService(
             cancellationToken);
     }
 
+    private static (string TargetId, string TargetName) AuditTargetOf(ClientCreateInputModel? input)
+    {
+        string targetId = input?.ClientId?.Trim() ?? string.Empty;
+        return (targetId, input?.ClientName?.Trim() ?? targetId);
+    }
+
     private async Task<ClientCreateResult> CloneClientCoreAsync(string sourceClientId, ClientCreateInputModel input,
         CancellationToken cancellationToken = default)
     {
-        if (input is null)
-            throw new ArgumentNullException(nameof(input));
+        ArgumentNullException.ThrowIfNull(input);
 
         Client? sourceClient = await _configurationDbContext.Clients
             .AsNoTracking()
@@ -107,138 +114,24 @@ public partial class ClientCreateService(
         if (clientIdIsInUse)
             return await DenyClientIdInUseAsync(clientId!, clientName!, cancellationToken);
 
-        var clonedClient = new Client
-        {
-            ClientId = clientId!,
-            ClientName = clientName!,
-            Description = description,
-            Enabled = sourceClient.Enabled,
-            ProtocolType = sourceClient.ProtocolType,
-            RequireClientSecret = sourceClient.RequireClientSecret,
-            RequireConsent = sourceClient.RequireConsent,
-            AllowRememberConsent = sourceClient.AllowRememberConsent,
-            AlwaysIncludeUserClaimsInIdToken = sourceClient.AlwaysIncludeUserClaimsInIdToken,
-            RequirePkce = sourceClient.RequirePkce,
-            AllowPlainTextPkce = sourceClient.AllowPlainTextPkce,
-            RequireRequestObject = sourceClient.RequireRequestObject,
-            AllowAccessTokensViaBrowser = sourceClient.AllowAccessTokensViaBrowser,
-            FrontChannelLogoutUri = sourceClient.FrontChannelLogoutUri,
-            FrontChannelLogoutSessionRequired = sourceClient.FrontChannelLogoutSessionRequired,
-            BackChannelLogoutUri = sourceClient.BackChannelLogoutUri,
-            BackChannelLogoutSessionRequired = sourceClient.BackChannelLogoutSessionRequired,
-            AllowOfflineAccess = sourceClient.AllowOfflineAccess,
-            IdentityTokenLifetime = sourceClient.IdentityTokenLifetime,
-            AllowedIdentityTokenSigningAlgorithms = sourceClient.AllowedIdentityTokenSigningAlgorithms,
-            AccessTokenLifetime = sourceClient.AccessTokenLifetime,
-            AuthorizationCodeLifetime = sourceClient.AuthorizationCodeLifetime,
-            ConsentLifetime = sourceClient.ConsentLifetime,
-            AbsoluteRefreshTokenLifetime = sourceClient.AbsoluteRefreshTokenLifetime,
-            SlidingRefreshTokenLifetime = sourceClient.SlidingRefreshTokenLifetime,
-            RefreshTokenUsage = sourceClient.RefreshTokenUsage,
-            UpdateAccessTokenClaimsOnRefresh = sourceClient.UpdateAccessTokenClaimsOnRefresh,
-            RefreshTokenExpiration = sourceClient.RefreshTokenExpiration,
-            AccessTokenType = sourceClient.AccessTokenType,
-            EnableLocalLogin = sourceClient.EnableLocalLogin,
-            IncludeJwtId = sourceClient.IncludeJwtId,
-            AlwaysSendClientClaims = sourceClient.AlwaysSendClientClaims,
-            ClientClaimsPrefix = sourceClient.ClientClaimsPrefix,
-            PairWiseSubjectSalt = sourceClient.PairWiseSubjectSalt,
-            UserSsoLifetime = sourceClient.UserSsoLifetime,
-            UserCodeType = sourceClient.UserCodeType,
-            DeviceCodeLifetime = sourceClient.DeviceCodeLifetime,
-            CibaLifetime = sourceClient.CibaLifetime,
-            PollingInterval = sourceClient.PollingInterval,
-            CoordinateLifetimeWithUserSession = sourceClient.CoordinateLifetimeWithUserSession,
+        Client clonedClient = CopyClientSettings(sourceClient, clientId!, clientName!, description);
+        string? plaintextSecret = AddInitialSecretIfRequired(clonedClient, "Initial client secret (cloned)");
 
-            AllowedGrantTypes = sourceClient.AllowedGrantTypes
-                .Select(g => new ClientGrantType { GrantType = g.GrantType }).ToList(),
-            RedirectUris = sourceClient.RedirectUris.Select(u => new ClientRedirectUri { RedirectUri = u.RedirectUri })
-                .ToList(),
-            PostLogoutRedirectUris = sourceClient.PostLogoutRedirectUris.Select(u => new ClientPostLogoutRedirectUri
-            { PostLogoutRedirectUri = u.PostLogoutRedirectUri }).ToList(),
-            AllowedCorsOrigins = sourceClient.AllowedCorsOrigins.Select(c => new ClientCorsOrigin { Origin = c.Origin })
-                .ToList(),
-            AllowedScopes = sourceClient.AllowedScopes.Select(s => new ClientScope { Scope = s.Scope }).ToList(),
-            Properties = sourceClient.Properties.Select(p => new ClientProperty { Key = p.Key, Value = p.Value })
-                .ToList(),
-            ClientSecrets = []
-        };
-
-        string? plaintextSecret = null;
-        if (clonedClient.RequireClientSecret)
-        {
-            plaintextSecret = CryptoRandom.CreateUniqueId();
-            clonedClient.ClientSecrets.Add(new ClientSecret
-            {
-                Description = "Initial client secret (cloned)",
-                Value = plaintextSecret.Sha256(),
-                Type = SecretType.SharedSecret.ToSecretTypeValue(),
-                Created = _timeProvider.GetUtcNow().UtcDateTime
-            });
-        }
-
-        Duende.IdentityServer.Models.Client clientModel = clonedClient.ToModel();
-        var validationContext = new ClientConfigurationValidationContext(clientModel);
-        await _clientConfigurationValidator.ValidateAsync(validationContext, cancellationToken);
-
-        if (!validationContext.IsValid)
-            return await DenyInvalidClientConfigurationAsync(clientId!, clientName!, validationContext.ErrorMessage, cancellationToken);
-
-        try
-        {
-            _configurationDbContext.Clients.Add(clonedClient);
-            await _configurationDbContext.SaveChangesAsync(cancellationToken);
-
-            await _cacheInvalidator.InvalidateClientAsync(clientId!, cancellationToken);
-            if (clonedClient.AllowedCorsOrigins.Count > 0)
-                await _cacheInvalidator.InvalidateCorsOriginsAsync(
-                    clonedClient.AllowedCorsOrigins.Select(o => o.Origin), cancellationToken);
-
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.Client, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                clientId, clientName,
-                Details: $"Cloned client '{clientName}' from '{sourceClientId}'"), cancellationToken);
-
-            return ClientCreateResult.Succeeded(clientId!, plaintextSecret);
-        }
-        catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
-        {
-            await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.NameCollision, clientId!, clientName!,
-                $"A client with ID '{clientId}' already exists.", cancellationToken);
-            return ClientCreateResult.Failed("ClientId", $"A client with ID '{clientId}' already exists.",
-                AdminMutationStatus.Conflict);
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.Create, clientId!, clientName!, ex, cancellationToken);
-            throw;
-        }
+        return await ValidateAndSaveAsync(clonedClient, plaintextSecret,
+            $"Cloned client '{clientName}' from '{sourceClientId}'", cancellationToken);
     }
 
     private async Task<ClientCreateResult> CreateClientCoreAsync(ClientCreateInputModel input,
         CancellationToken cancellationToken = default)
     {
-        if (input is null)
-            throw new ArgumentNullException(nameof(input));
+        ArgumentNullException.ThrowIfNull(input);
 
         var errors = new ValidationErrorDictionary();
 
         string? clientId = input.ClientId?.Trim();
-        if (string.IsNullOrWhiteSpace(clientId))
-            errors.AddError("ClientId", "Client ID is required.");
-        else if (clientId.Length > ValidationConstants.MaxClientIdLength)
-            errors.AddError("ClientId", $"Client ID cannot exceed {ValidationConstants.MaxClientIdLength} characters.");
-
         string? clientName = input.ClientName?.Trim();
-        if (string.IsNullOrWhiteSpace(clientName))
-            errors.AddError("ClientName", "Client Name is required.");
-        else if (clientName.Length > ValidationConstants.MaxNameLength)
-            errors.AddError("ClientName", $"Client Name cannot exceed {ValidationConstants.MaxNameLength} characters.");
-
         string? description = input.Description?.Trim();
-        if (description is not null && description.Length > ValidationConstants.MaxDescriptionLength)
-            errors.AddError("Description",
-                $"Description cannot exceed {ValidationConstants.MaxDescriptionLength} characters.");
+        AddBasicFieldErrors(errors, clientId, clientName, description);
 
         NormalizedClientAuthentication normalizedAuth = ClientAuthenticationValidator.ValidateAndNormalize(
             input.GrantTypes,
@@ -250,11 +143,6 @@ public partial class ClientCreateService(
             requireGrantType: false,
             validateLogoutUris: false);
 
-        List<string> redirectUris = normalizedAuth.RedirectUris;
-        List<string> postLogoutUris = normalizedAuth.PostLogoutRedirectUris;
-        List<string> corsOrigins = normalizedAuth.CorsOrigins;
-        List<string> grantTypes = normalizedAuth.GrantTypes;
-
         // Validate scopes against the durable resource sets. Never invent fallback scopes:
         // a name absent from both stores must be rejected rather than becoming active later.
         List<string> scopes = input.AllowedScopes?
@@ -262,18 +150,7 @@ public partial class ClientCreateService(
             .Select(s => s.Trim())
             .Distinct(StringComparer.Ordinal)
             .ToList() ?? [];
-
-        if (scopes.Any(scope => scope.Length > ValidationConstants.MaxScopeNameLength))
-            errors.AddError("AllowedScopes",
-                $"Scopes cannot exceed {ValidationConstants.MaxScopeNameLength} characters.");
-        else if (scopes.Count > 0)
-        {
-            HashSet<string> validSystemScopes = await FindExistingScopesAsync(scopes, cancellationToken);
-            string? unknownScope = scopes.FirstOrDefault(scope => !validSystemScopes.Contains(scope));
-            if (unknownScope is not null)
-                errors.AddError("AllowedScopes",
-                    $"Scope '{unknownScope}' is not a valid API scope or identity resource.");
-        }
+        await AddScopeErrorsAsync(scopes, errors, cancellationToken);
 
         if (errors.HasErrors)
             return await DenyClientCreationValidationFailureAsync(clientId, clientName, errors, cancellationToken);
@@ -285,16 +162,82 @@ public partial class ClientCreateService(
         if (clientIdIsInUse)
             return await DenyClientIdInUseAsync(clientId!, clientName!, cancellationToken);
 
+        Client client = CreateClientEntity(input, clientId!, clientName!, description);
+        AddGrantTypesAndUris(client, normalizedAuth, input.SelectedPreset);
+
+        if (scopes.Count == 0 && input.SelectedPreset != ClientPresetIds.MachineToMachine)
+        {
+            HashSet<string> defaultScopes = await FindExistingScopesAsync(
+                [IdentityServerConstants.StandardScopes.OpenId, IdentityServerConstants.StandardScopes.Profile],
+                cancellationToken);
+            if (!defaultScopes.Contains(IdentityServerConstants.StandardScopes.OpenId))
+                return await DenyMissingOpenIdAsync(clientId!, clientName!, cancellationToken);
+
+            scopes.Add(IdentityServerConstants.StandardScopes.OpenId);
+            if (defaultScopes.Contains(IdentityServerConstants.StandardScopes.Profile))
+                scopes.Add(IdentityServerConstants.StandardScopes.Profile);
+        }
+
+        foreach (string scope in scopes) client.AllowedScopes.Add(new ClientScope { Scope = scope });
+
+        string? plaintextSecret = AddInitialSecretIfRequired(client, "Initial client secret");
+
+        return await ValidateAndSaveAsync(client, plaintextSecret, $"Created client '{clientName}'", cancellationToken);
+    }
+
+    private static void AddBasicFieldErrors(
+        ValidationErrorDictionary errors, string? clientId, string? clientName, string? description)
+    {
+        if (string.IsNullOrWhiteSpace(clientId))
+            errors.AddError(nameof(ClientCreateInputModel.ClientId), "Client ID is required.");
+        else if (clientId.Length > ValidationConstants.MaxClientIdLength)
+            errors.AddError(nameof(ClientCreateInputModel.ClientId),
+                $"Client ID cannot exceed {ValidationConstants.MaxClientIdLength} characters.");
+
+        if (string.IsNullOrWhiteSpace(clientName))
+            errors.AddError(nameof(ClientCreateInputModel.ClientName), "Client Name is required.");
+        else if (clientName.Length > ValidationConstants.MaxNameLength)
+            errors.AddError(nameof(ClientCreateInputModel.ClientName),
+                $"Client Name cannot exceed {ValidationConstants.MaxNameLength} characters.");
+
+        if (description is not null && description.Length > ValidationConstants.MaxDescriptionLength)
+            errors.AddError(nameof(ClientCreateInputModel.Description),
+                $"Description cannot exceed {ValidationConstants.MaxDescriptionLength} characters.");
+    }
+
+    private async Task AddScopeErrorsAsync(
+        List<string> scopes, ValidationErrorDictionary errors, CancellationToken cancellationToken)
+    {
+        if (scopes.Any(scope => scope.Length > ValidationConstants.MaxScopeNameLength))
+        {
+            errors.AddError(nameof(ClientCreateInputModel.AllowedScopes),
+                $"Scopes cannot exceed {ValidationConstants.MaxScopeNameLength} characters.");
+            return;
+        }
+
+        if (scopes.Count == 0)
+            return;
+
+        HashSet<string> validSystemScopes = await FindExistingScopesAsync(scopes, cancellationToken);
+        string? unknownScope = scopes.FirstOrDefault(scope => !validSystemScopes.Contains(scope));
+        if (unknownScope is not null)
+            errors.AddError(nameof(ClientCreateInputModel.AllowedScopes),
+                $"Scope '{unknownScope}' is not a valid API scope or identity resource.");
+    }
+
+    private static Client CreateClientEntity(
+        ClientCreateInputModel input, string clientId, string clientName, string? description)
+    {
         var client = new Client
         {
-            ClientId = clientId!,
-            ClientName = clientName!,
+            ClientId = clientId,
+            ClientName = clientName,
             Description = description,
             Enabled = true,
             RequirePkce = input.RequirePkce,
             RequireClientSecret = input.RequireClientSecret,
-            AccessTokenLifetime = 3600,
-            IdentityTokenLifetime = 300,
+            AccessTokenLifetime = DefaultAccessTokenLifetimeSeconds,
+            IdentityTokenLifetime = DefaultIdentityTokenLifetimeSeconds,
             AllowedGrantTypes = [],
             RedirectUris = [],
             PostLogoutRedirectUris = [],
@@ -311,79 +254,144 @@ public partial class ClientCreateService(
                 Value = input.SelectedPreset
             });
 
-        if (grantTypes.Count == 0)
-            grantTypes = input.SelectedPreset == "m2m"
-                ? ["client_credentials"]
-                : ["authorization_code"];
+        return client;
+    }
+
+    private static void AddGrantTypesAndUris(
+        Client client, NormalizedClientAuthentication normalizedAuth, string? selectedPreset)
+    {
+        List<string> grantTypes = normalizedAuth.GrantTypes.Count > 0
+            ? normalizedAuth.GrantTypes
+            : [selectedPreset == ClientPresetIds.MachineToMachine ? GrantType.ClientCredentials : GrantType.AuthorizationCode];
 
         foreach (string grantType in grantTypes)
             client.AllowedGrantTypes.Add(new ClientGrantType { GrantType = grantType });
 
-        foreach (string uri in redirectUris) client.RedirectUris.Add(new ClientRedirectUri { RedirectUri = uri });
+        foreach (string uri in normalizedAuth.RedirectUris)
+            client.RedirectUris.Add(new ClientRedirectUri { RedirectUri = uri });
 
-        foreach (string uri in postLogoutUris)
+        foreach (string uri in normalizedAuth.PostLogoutRedirectUris)
             client.PostLogoutRedirectUris.Add(new ClientPostLogoutRedirectUri { PostLogoutRedirectUri = uri });
 
-        foreach (string origin in corsOrigins) client.AllowedCorsOrigins.Add(new ClientCorsOrigin { Origin = origin });
+        foreach (string origin in normalizedAuth.CorsOrigins)
+            client.AllowedCorsOrigins.Add(new ClientCorsOrigin { Origin = origin });
+    }
 
-        if (scopes.Count == 0 && input.SelectedPreset != "m2m")
+    private static Client CopyClientSettings(Client source, string clientId, string clientName, string? description) =>
+        new()
         {
-            HashSet<string> defaultScopes = await FindExistingScopesAsync(["openid", "profile"], cancellationToken);
-            if (!defaultScopes.Contains("openid"))
-                return await DenyMissingOpenIdAsync(clientId!, clientName!, cancellationToken);
+            ClientId = clientId,
+            ClientName = clientName,
+            Description = description,
+            Enabled = source.Enabled,
+            ProtocolType = source.ProtocolType,
+            RequireClientSecret = source.RequireClientSecret,
+            RequireConsent = source.RequireConsent,
+            AllowRememberConsent = source.AllowRememberConsent,
+            AlwaysIncludeUserClaimsInIdToken = source.AlwaysIncludeUserClaimsInIdToken,
+            RequirePkce = source.RequirePkce,
+            AllowPlainTextPkce = source.AllowPlainTextPkce,
+            RequireRequestObject = source.RequireRequestObject,
+            AllowAccessTokensViaBrowser = source.AllowAccessTokensViaBrowser,
+            FrontChannelLogoutUri = source.FrontChannelLogoutUri,
+            FrontChannelLogoutSessionRequired = source.FrontChannelLogoutSessionRequired,
+            BackChannelLogoutUri = source.BackChannelLogoutUri,
+            BackChannelLogoutSessionRequired = source.BackChannelLogoutSessionRequired,
+            AllowOfflineAccess = source.AllowOfflineAccess,
+            IdentityTokenLifetime = source.IdentityTokenLifetime,
+            AllowedIdentityTokenSigningAlgorithms = source.AllowedIdentityTokenSigningAlgorithms,
+            AccessTokenLifetime = source.AccessTokenLifetime,
+            AuthorizationCodeLifetime = source.AuthorizationCodeLifetime,
+            ConsentLifetime = source.ConsentLifetime,
+            AbsoluteRefreshTokenLifetime = source.AbsoluteRefreshTokenLifetime,
+            SlidingRefreshTokenLifetime = source.SlidingRefreshTokenLifetime,
+            RefreshTokenUsage = source.RefreshTokenUsage,
+            UpdateAccessTokenClaimsOnRefresh = source.UpdateAccessTokenClaimsOnRefresh,
+            RefreshTokenExpiration = source.RefreshTokenExpiration,
+            AccessTokenType = source.AccessTokenType,
+            EnableLocalLogin = source.EnableLocalLogin,
+            IncludeJwtId = source.IncludeJwtId,
+            AlwaysSendClientClaims = source.AlwaysSendClientClaims,
+            ClientClaimsPrefix = source.ClientClaimsPrefix,
+            PairWiseSubjectSalt = source.PairWiseSubjectSalt,
+            UserSsoLifetime = source.UserSsoLifetime,
+            UserCodeType = source.UserCodeType,
+            DeviceCodeLifetime = source.DeviceCodeLifetime,
+            CibaLifetime = source.CibaLifetime,
+            PollingInterval = source.PollingInterval,
+            CoordinateLifetimeWithUserSession = source.CoordinateLifetimeWithUserSession,
 
-            scopes.Add("openid");
-            if (defaultScopes.Contains("profile")) scopes.Add("profile");
-        }
+            AllowedGrantTypes = source.AllowedGrantTypes
+                .Select(g => new ClientGrantType { GrantType = g.GrantType }).ToList(),
+            RedirectUris = source.RedirectUris.Select(u => new ClientRedirectUri { RedirectUri = u.RedirectUri })
+                .ToList(),
+            PostLogoutRedirectUris = source.PostLogoutRedirectUris.Select(u => new ClientPostLogoutRedirectUri
+                { PostLogoutRedirectUri = u.PostLogoutRedirectUri }).ToList(),
+            AllowedCorsOrigins = source.AllowedCorsOrigins.Select(c => new ClientCorsOrigin { Origin = c.Origin })
+                .ToList(),
+            AllowedScopes = source.AllowedScopes.Select(s => new ClientScope { Scope = s.Scope }).ToList(),
+            Properties = source.Properties.Select(p => new ClientProperty { Key = p.Key, Value = p.Value })
+                .ToList(),
+            ClientSecrets = []
+        };
 
-        foreach (string scope in scopes) client.AllowedScopes.Add(new ClientScope { Scope = scope });
+    /// <summary>
+    ///     Adds a freshly generated shared secret when the client requires one and returns its plaintext,
+    ///     which is the only time the plaintext is available.
+    /// </summary>
+    private string? AddInitialSecretIfRequired(Client client, string description)
+    {
+        if (!client.RequireClientSecret)
+            return null;
 
-        string? plaintextSecret = null;
-        if (input.RequireClientSecret)
+        string plaintextSecret = CryptoRandom.CreateUniqueId();
+        client.ClientSecrets.Add(new ClientSecret
         {
-            plaintextSecret = CryptoRandom.CreateUniqueId();
-            client.ClientSecrets.Add(new ClientSecret
-            {
-                Description = "Initial client secret",
-                Value = plaintextSecret.Sha256(),
-                Type = SecretType.SharedSecret.ToSecretTypeValue(),
-                Created = _timeProvider.GetUtcNow().UtcDateTime
-            });
-        }
+            Description = description,
+            Value = plaintextSecret.Sha256(),
+            Type = SecretType.SharedSecret.ToSecretTypeValue(),
+            Created = _timeProvider.GetUtcNow().UtcDateTime
+        });
+        return plaintextSecret;
+    }
 
-        Duende.IdentityServer.Models.Client clientModel = client.ToModel();
-        var validationContext = new ClientConfigurationValidationContext(clientModel);
+    private async Task<ClientCreateResult> ValidateAndSaveAsync(
+        Client client, string? plaintextSecret, string auditDetails, CancellationToken cancellationToken)
+    {
+        string clientId = client.ClientId;
+        string clientName = client.ClientName;
+
+        var validationContext = new ClientConfigurationValidationContext(client.ToModel());
         await _clientConfigurationValidator.ValidateAsync(validationContext, cancellationToken);
 
         if (!validationContext.IsValid)
-            return await DenyInvalidClientConfigurationAsync(clientId!, clientName!, validationContext.ErrorMessage, cancellationToken);
+            return await DenyInvalidClientConfigurationAsync(clientId, clientName, validationContext.ErrorMessage,
+                cancellationToken);
 
         try
         {
             _configurationDbContext.Clients.Add(client);
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
-            await _cacheInvalidator.InvalidateClientAsync(clientId!, cancellationToken);
-            if (corsOrigins.Count > 0)
-                await _cacheInvalidator.InvalidateCorsOriginsAsync(corsOrigins, cancellationToken);
+            await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
+            if (client.AllowedCorsOrigins.Count > 0)
+                await _cacheInvalidator.InvalidateCorsOriginsAsync(
+                    client.AllowedCorsOrigins.Select(o => o.Origin), cancellationToken);
 
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.Client, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
                 clientId, clientName,
-                Details: $"Created client '{clientName}'"), cancellationToken);
+                Details: auditDetails), cancellationToken);
 
-            return ClientCreateResult.Succeeded(clientId!, plaintextSecret);
+            return ClientCreateResult.Succeeded(clientId, plaintextSecret);
         }
         catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
         {
-            await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.NameCollision, clientId!, clientName!,
-                $"A client with ID '{clientId}' already exists.", cancellationToken);
-            return ClientCreateResult.Failed("ClientId", $"A client with ID '{clientId}' already exists.",
-                AdminMutationStatus.Conflict);
+            return await DenyClientIdInUseAsync(clientId, clientName, cancellationToken);
         }
         catch (Exception ex)
         {
-            await _audit.AuditFailedAsync(AuditAction.Create, clientId!, clientName!, ex, cancellationToken);
+            await _audit.AuditFailedAsync(AuditAction.Create, clientId, clientName, ex, cancellationToken);
             throw;
         }
     }
@@ -393,15 +401,17 @@ public partial class ClientCreateService(
         CancellationToken cancellationToken)
     {
         if (lookupNames.Count == 0)
-            return new HashSet<string>(StringComparer.Ordinal);
+            return [with(StringComparer.Ordinal)];
 
-        var existingScopes = new HashSet<string>(
-            await _configurationDbContext.IdentityResources
+        HashSet<string> existingScopes =
+        [
+            with(StringComparer.Ordinal),
+            .. await _configurationDbContext.IdentityResources
                 .AsNoTracking()
                 .Where(i => lookupNames.Contains(i.Name))
                 .Select(i => i.Name)
-                .ToListAsync(cancellationToken),
-            StringComparer.Ordinal);
+                .ToListAsync(cancellationToken)
+        ];
 
         List<string> remainingScopes = lookupNames
             .Where(scope => !existingScopes.Contains(scope))
@@ -431,10 +441,10 @@ public partial class ClientCreateService(
 
     private async Task<ClientCreateResult> DenyClientIdInUseAsync(string clientId, string clientName, CancellationToken cancellationToken)
     {
+        string message = $"A client with ID '{clientId}' already exists.";
         await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.NameCollision, clientId, clientName,
-            $"A client with ID '{clientId}' already exists.", cancellationToken);
-        return ClientCreateResult.Failed("ClientId", $"A client with ID '{clientId}' already exists.",
-            AdminMutationStatus.Conflict);
+            message, cancellationToken);
+        return ClientCreateResult.Failed(nameof(ClientCreateInputModel.ClientId), message, AdminMutationStatus.Conflict);
     }
 
     private async Task<ClientCreateResult> DenyInvalidClientConfigurationAsync(
@@ -458,7 +468,7 @@ public partial class ClientCreateService(
         await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.ValidationFailed, clientId, clientName,
             "Client creation requires the 'openid' identity resource.", cancellationToken);
         return ClientCreateResult.Failed(
-            "AllowedScopes",
+            nameof(ClientCreateInputModel.AllowedScopes),
             "The required 'openid' identity resource is not configured.");
     }
 }
