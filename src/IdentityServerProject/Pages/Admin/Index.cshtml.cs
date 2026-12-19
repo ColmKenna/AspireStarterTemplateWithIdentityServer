@@ -14,7 +14,8 @@ public sealed record DashboardCard(
     string Title,
     string Description,
     bool IsWarning = false,
-    int? Badge = null);
+    int? Badge = null,
+    string? BadgeLabel = null);
 
 public sealed record DashboardCardGroup(string Label, IReadOnlyList<DashboardCard> Cards);
 
@@ -86,7 +87,8 @@ public class IndexModel(IDiagnosticsService diagnosticsService) : PageModel
             new("/Admin/Diagnostics/Index", "dashboard-card-diagnostics", "diagnostics", "Diagnostics",
                 "Store connectivity, signing credentials, and claim validation.",
                 IsWarning: HasIssues,
-                Badge: HasIssues ? Issues.Count : null)
+                Badge: HasIssues ? Issues.Count : null,
+                BadgeLabel: HasIssues ? $"{Issues.Count} {(Issues.Count == 1 ? "issue" : "issues")}" : null)
         ])
     ];
 }

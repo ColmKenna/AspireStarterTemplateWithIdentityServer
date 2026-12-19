@@ -266,6 +266,9 @@ body.collapsed .label {
 
 /* bottom user card */
 .side-user {
+    width: 100%;
+    background: transparent;
+    border: 0;
     border-top: 1px solid #26292d;
     display: flex;
     align-items: center;
@@ -273,9 +276,13 @@ body.collapsed .label {
     padding: 18px 18px;
     white-space: nowrap;
     cursor: pointer;
+    text-align: left;
+    font: inherit;
+    color: inherit;
 }
 
-.side-user:hover {
+.side-user:hover,
+.side-user:focus-visible {
     background: var(--panel-hover);
 }
 
@@ -528,7 +535,7 @@ body.collapsed .main {
 
 /* Note: .placeholder removed (superseded by .empty-state) */
 
-/* tooltip element (positioned by JS when collapsed) */
+/* tooltip element (positioned by JS for collapsed sidebar and inline triggers) */
 .tip {
     position: fixed;
     left: 0;
@@ -538,21 +545,26 @@ body.collapsed .main {
     padding: 6px 11px;
     border-radius: 6px;
     font-size: .82rem;
-    white-space: nowrap;
+    line-height: 1.4;
+    width: max-content;
+    max-width: min(320px, calc(100vw - 16px));
+    white-space: normal;
     box-shadow: var(--shadow);
     border: 1px solid #2c3036;
     pointer-events: none;
     z-index: var(--z-tooltip);
     opacity: 0;
-    transition: opacity .12s ease;
+    visibility: hidden;
+    transition: opacity .12s ease, visibility .12s ease;
 }
 
 .tip.show {
     opacity: 1;
+    visibility: visible;
     pointer-events: auto;
 }
 
-.tip::before {
+.tip[data-placement="right"]::before {
     content: "";
     position: absolute;
     left: -5px;
@@ -1482,7 +1494,9 @@ ck-responsive-col.actions-cell {
 .badge-reserved {
     display: inline-flex;
     align-items: center;
+    min-height: 24px;
     padding: 2px 8px;
+    font-family: inherit;
     font-size: 0.72rem;
     font-weight: 700;
     border-radius: 4px;
@@ -1491,6 +1505,7 @@ ck-responsive-col.actions-cell {
     border: 1px solid rgba(200, 67, 59, 0.25);
     letter-spacing: 0.04em;
     text-transform: uppercase;
+    cursor: pointer;
 }
 
 .badge-success {
@@ -1623,6 +1638,21 @@ ck-responsive-col.actions-cell {
     background: transparent;
     border: 0;
     cursor: pointer;
+}
+
+.scope-chip-lock {
+    padding: 2px 4px;
+    background: transparent;
+    border: 0;
+    border-radius: 4px;
+    cursor: pointer;
+    text-decoration: none;
+    line-height: 1;
+}
+
+.scope-chip-lock:hover,
+.scope-chip-lock:focus-visible {
+    text-decoration: none;
 }
 
 .danger-zone {
@@ -1922,6 +1952,7 @@ ck-responsive-col.actions-cell {
 
 .dashboard-card-title {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     font-weight: 700;
@@ -1969,15 +2000,23 @@ ck-responsive-col.actions-cell {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: 4px;
     min-width: 20px;
-    height: 20px;
-    padding: 0 6px;
+    min-height: 20px;
+    padding: 2px 8px;
     border-radius: 999px;
     background: #9a5b00;
     color: #ffffff;
     font-size: .72rem;
     font-weight: 700;
     line-height: 1;
+    white-space: nowrap;
+}
+
+.card-badge-icon {
+    width: 12px;
+    height: 12px;
+    flex: 0 0 auto;
 }
 
 /* Responsive: smaller cards on mobile */

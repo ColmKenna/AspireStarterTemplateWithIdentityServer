@@ -332,4 +332,38 @@ public class IdentityResourcesEditIntegrationTests : IDisposable
             Assert.DoesNotContain(resource.UserClaims, c => c.Type == "phone_number");
         });
     }
+
+    [Fact]
+    public async Task OnGet_LockedOpenIdSubClaim_RendersFocusableTooltipButtonWithoutTitle()
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            if (!await configDb.IdentityResources.AnyAsync(r => r.Name == "openid"))
+            {
+                configDb.IdentityResources.Add(new IdentityResource
+                {
+                    Name = "openid",
+                    DisplayName = "Your user identifier",
+                    Enabled = true,
+                    NonEditable = true,
+                    UserClaims = new List<IdentityResourceClaim> { new() { Type = "sub" } }
+                });
+                await configDb.SaveChangesAsync();
+            }
+        });
+
+        HttpResponseMessage response = await _client.GetAsync("/Admin/IdentityResources/Edit?name=openid");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        IDocument doc = await GetDocumentAsync(response);
+        IElement? lockedChip = doc.QuerySelector(".scope-chip-container[data-claim-locked='true']");
+        Assert.NotNull(lockedChip);
+
+        IElement? lockButton = lockedChip!.QuerySelector("button.scope-chip-lock[type='button']");
+        Assert.NotNull(lockButton);
+        Assert.Null(lockButton!.GetAttribute("title"));
+        Assert.False(string.IsNullOrWhiteSpace(lockButton.GetAttribute("data-tip")));
+        Assert.Equal("Why sub is locked", lockButton.GetAttribute("aria-label"));
+    }
 }

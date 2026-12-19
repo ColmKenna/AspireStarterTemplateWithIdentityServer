@@ -107,6 +107,13 @@ public class AuditLogsIndexIntegrationTests : IDisposable
 
         Assert.Contains("admin2@sales.local", rows[1].TextContent);
         Assert.Contains("UserUnlocked", rows[1].TextContent);
+
+        IHtmlCollection<IElement> summaries = document.QuerySelectorAll(".audit-metadata summary");
+        Assert.Equal(2, summaries.Length);
+        Assert.Equal("for Test / ClientDeleted by admin@sales.local",
+            summaries[0].QuerySelector(".visually-hidden")?.TextContent.Trim());
+        Assert.Equal("for Test / UserUnlocked by admin2@sales.local",
+            summaries[1].QuerySelector(".visually-hidden")?.TextContent.Trim());
     }
 
     [Fact]

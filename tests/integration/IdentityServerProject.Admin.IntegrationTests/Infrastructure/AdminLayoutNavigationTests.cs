@@ -107,6 +107,23 @@ public class AdminLayoutNavigationTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
+    public async Task Get_AdminPage_RendersFocusableSidebarUserWithCollapsedSidebarTooltipScope()
+    {
+        HttpResponseMessage response = await _client.GetAsync("/Admin/Clients");
+        IDocument document = await GetDocumentAsync(response);
+
+        IElement? sideUser = document.QuerySelector("button.side-user[type='button']");
+        Assert.NotNull(sideUser);
+        Assert.Equal("collapsed-sidebar", sideUser!.GetAttribute("data-tip-scope"));
+        Assert.False(string.IsNullOrWhiteSpace(sideUser.GetAttribute("data-tip")));
+        Assert.False(string.IsNullOrWhiteSpace(sideUser.GetAttribute("aria-label")));
+
+        IHtmlCollection<IElement> navItems = document.QuerySelectorAll("aside.sidebar nav a.nav-item[data-tip]");
+        Assert.NotEmpty(navItems);
+        Assert.All(navItems, item => Assert.Equal("collapsed-sidebar", item.GetAttribute("data-tip-scope")));
+    }
+
+    [Fact]
     public async Task Get_AdminPage_AsSysAdmin_RendersSidebarAndBurgerToggle()
     {
         HttpResponseMessage response = await _client.GetAsync("/Admin/Clients");

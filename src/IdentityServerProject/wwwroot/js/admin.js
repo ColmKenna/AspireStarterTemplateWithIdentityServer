@@ -217,6 +217,7 @@ function initializeUserMenu() {
 function initializeTooltips(burger) {
     const tooltipId = 'sidebar-tooltip';
     const hideDelayMs = 120;
+    const viewportMargin = 8;
     const tooltip = document.createElement('div');
     tooltip.id = tooltipId;
     tooltip.className = 'tip';
@@ -225,6 +226,13 @@ function initializeTooltips(burger) {
 
     let tooltipTarget = null;
     let hideTimer = null;
+
+    function isCollapsedSidebarTrigger(element) {
+        if (element.dataset.tipScope === 'collapsed-sidebar') {
+            return true;
+        }
+        return !element.dataset.tipScope && Boolean(element.closest('#sidebar'));
+    }
 
     function cancelHide() {
         if (hideTimer !== null) {
@@ -270,8 +278,54 @@ function initializeTooltips(burger) {
         hideTimer = window.setTimeout(hideTooltip, hideDelayMs);
     }
 
+    function clamp(value, min, max) {
+        return Math.min(Math.max(value, min), Math.max(min, max));
+    }
+
+    function positionTooltip(target, sidebarOnly) {
+        const targetBounds = target.getBoundingClientRect();
+        const tooltipWidth = tooltip.offsetWidth;
+        const tooltipHeight = tooltip.offsetHeight;
+        const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 0;
+        const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+
+        let left;
+        let top;
+        let placement;
+
+        if (sidebarOnly) {
+            placement = 'right';
+            left = targetBounds.right + 8;
+            top = targetBounds.top + targetBounds.height / 2 - tooltipHeight / 2;
+        } else {
+            placement = 'top';
+            top = targetBounds.top - tooltipHeight - 8;
+            if (top < viewportMargin) {
+                placement = 'bottom';
+                top = targetBounds.bottom + 8;
+            }
+            left = targetBounds.left + targetBounds.width / 2 - tooltipWidth / 2;
+        }
+
+        if (viewportWidth > 0) {
+            left = clamp(left, viewportMargin, viewportWidth - tooltipWidth - viewportMargin);
+        }
+        if (viewportHeight > 0) {
+            top = clamp(top, viewportMargin, viewportHeight - tooltipHeight - viewportMargin);
+        }
+
+        tooltip.dataset.placement = placement;
+        tooltip.style.top = `${top}px`;
+        tooltip.style.left = `${left}px`;
+    }
+
     function showTooltip(target) {
-        if (!document.body.classList.contains('collapsed') || window.innerWidth <= MOBILE_BREAKPOINT || !target.dataset.tip) {
+        if (!target.dataset.tip) {
+            return;
+        }
+
+        const sidebarOnly = isCollapsedSidebarTrigger(target);
+        if (sidebarOnly && (!document.body.classList.contains('collapsed') || window.innerWidth <= MOBILE_BREAKPOINT)) {
             return;
         }
 
@@ -284,21 +338,53 @@ function initializeTooltips(burger) {
         tooltip.textContent = target.dataset.tip;
         setDescribedBy(target);
 
-        const targetBounds = target.getBoundingClientRect();
-        tooltip.style.top = `${targetBounds.top + targetBounds.height / 2 - tooltip.offsetHeight / 2}px`;
-        tooltip.style.left = `${targetBounds.right + 8}px`;
+        positionTooltip(target, sidebarOnly);
         tooltip.classList.add('show');
     }
 
     document.querySelectorAll('[data-tip]').forEach(element => {
+        let wasOpenOnPointerDown = false;
+
         element.addEventListener('mouseenter', () => showTooltip(element));
         element.addEventListener('mouseleave', scheduleHide);
         element.addEventListener('focus', () => showTooltip(element));
         element.addEventListener('blur', hideTooltip);
+
+        if (!isCollapsedSidebarTrigger(element)) {
+            element.addEventListener('pointerdown', () => {
+                wasOpenOnPointerDown = tooltipTarget === element && tooltip.classList.contains('show');
+            });
+
+            element.addEventListener('click', event => {
+                const isOpenForElement = tooltipTarget === element && tooltip.classList.contains('show');
+                if (event.detail === 0) {
+                    if (isOpenForElement) {
+                        hideTooltip();
+                    } else {
+                        showTooltip(element);
+                    }
+                } else if (wasOpenOnPointerDown) {
+                    hideTooltip();
+                } else {
+                    showTooltip(element);
+                }
+                wasOpenOnPointerDown = false;
+            });
+        }
     });
 
     tooltip.addEventListener('mouseenter', cancelHide);
     tooltip.addEventListener('mouseleave', scheduleHide);
+
+    document.addEventListener('click', event => {
+        if (!tooltip.classList.contains('show') || !tooltipTarget) {
+            return;
+        }
+        if (tooltip.contains(event.target) || tooltipTarget.contains(event.target)) {
+            return;
+        }
+        hideTooltip();
+    });
 
     document.addEventListener('keydown', event => {
         if (event.key === 'Escape' && tooltip.classList.contains('show')) {
@@ -310,9 +396,15 @@ function initializeTooltips(burger) {
         burger.addEventListener('click', hideTooltip);
     }
 
+    let lastViewportWidth = window.innerWidth;
+    let lastViewportHeight = window.innerHeight;
+
     document.querySelector('.sidebar-scroll')?.addEventListener('scroll', hideTooltip);
+    window.addEventListener('scroll', hideTooltip, {passive: true});
     window.addEventListener('resize', () => {
-        if (window.innerWidth <= MOBILE_BREAKPOINT) {
+        if (window.innerWidth !== lastViewportWidth || window.innerHeight !== lastViewportHeight) {
+            lastViewportWidth = window.innerWidth;
+            lastViewportHeight = window.innerHeight;
             hideTooltip();
         }
     });

@@ -203,4 +203,33 @@ public class ClientsIndexIntegrationTests : IDisposable
         Assert.NotNull(emptyState);
         Assert.Empty(document.QuerySelectorAll("ck-responsive-row"));
     }
+
+    [Fact]
+    public async Task Get_BlankClientName_FallsBackToClientIdInTitleLink()
+    {
+        var result = new ListResult<ClientListItem>
+        {
+            Items = new[]
+            {
+                new ClientListItem
+                {
+                    ClientId = "blank-name-client",
+                    ClientName = "   ",
+                    ClientType = "Machine to Machine",
+                    Enabled = true
+                }
+            },
+            TotalCount = 1,
+            PageNumber = 1,
+            PageSize = 10
+        };
+        HttpClient client = CreateClient(MockService(result));
+
+        HttpResponseMessage response = await client.GetAsync("/Admin/Clients");
+        IDocument document = await GetDocumentAsync(response);
+
+        IElement? titleLink = document.QuerySelector("a.client-title-link");
+        Assert.NotNull(titleLink);
+        Assert.Equal("blank-name-client", titleLink!.TextContent.Trim());
+    }
 }

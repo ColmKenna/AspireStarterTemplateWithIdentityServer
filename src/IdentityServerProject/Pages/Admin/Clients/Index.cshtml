@@ -29,7 +29,7 @@
                 <ck-responsive-row>
                     <ck-responsive-col>
                         <a asp-page="./Details" asp-route-id="@clientItem.ClientId"
-                           class="client-title-link">@clientItem.ClientName</a>
+                           class="client-title-link">@(string.IsNullOrWhiteSpace(clientItem.ClientName) ? clientItem.ClientId : clientItem.ClientName)</a>
                     </ck-responsive-col>
                     <ck-responsive-col><code>@clientItem.ClientId</code></ck-responsive-col>
                     <ck-responsive-col>@clientItem.ClientType</ck-responsive-col>

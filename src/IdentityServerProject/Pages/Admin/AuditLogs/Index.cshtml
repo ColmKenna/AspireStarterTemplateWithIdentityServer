@@ -80,7 +80,7 @@
                     <ck-responsive-col>
                         <div>@(string.IsNullOrWhiteSpace(entry.Details) ? "—" : entry.Details)</div>
                         <details class="audit-metadata">
-                            <summary>Metadata</summary>
+                            <summary>Metadata <span class="visually-hidden">for @entry.Category / @entry.Action by @entry.ActorName</span></summary>
                             <dl>
                                 <dt>Outcome</dt>
                                 <dd>@entry.Outcome</dd>

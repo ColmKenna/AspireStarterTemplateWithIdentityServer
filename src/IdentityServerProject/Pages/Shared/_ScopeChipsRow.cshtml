@@ -19,7 +19,11 @@
                 }
                 else
                 {
-                    <span class="action-link" title="@item.LockReason"><span aria-hidden="true">🔒</span><span class="visually-hidden">@item.LockReason</span></span>
+                    <button type="button" class="action-link scope-chip-lock"
+                            data-tip="@item.LockReason"
+                            aria-label="Why @item.Text is locked">
+                        <span aria-hidden="true">🔒</span>
+                    </button>
                 }
             </div>
         }

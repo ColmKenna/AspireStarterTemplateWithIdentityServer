@@ -355,6 +355,108 @@ test('collapsed sidebar tooltips expose role=tooltip, aria-describedby, hover pe
     assert.equal(clientsLink.hasAttribute('aria-describedby'), false);
 });
 
+test('collapsed sidebar user button triggers tooltip on focus and stays hidden when expanded', async () => {
+    const script = await readProjectFile('wwwroot/js/admin.js');
+    const dom = createDom(`
+        ${sidebarShellMarkup}
+        <button type="button" class="side-user" data-tip="sysadmin" data-tip-scope="collapsed-sidebar" aria-label="Signed in as sysadmin">
+            <span class="side-avatar" aria-hidden="true">S</span>
+            <span class="name label">sysadmin</span>
+        </button>
+    `);
+    setViewportWidth(dom, 1280);
+
+    await executeDomReadyScript(dom, script);
+
+    const {document, KeyboardEvent} = dom.window;
+    const sideUser = document.querySelector('.side-user');
+    const tooltip = document.querySelector('#sidebar-tooltip');
+
+    // Expanded sidebar: collapsed-sidebar tooltip does not open
+    sideUser.focus();
+    assert.equal(tooltip.classList.contains('show'), false);
+    assert.equal(sideUser.hasAttribute('aria-describedby'), false);
+
+    // Collapsed sidebar: focus opens tooltip, Escape dismisses without moving focus
+    document.body.classList.add('collapsed');
+    sideUser.blur();
+    sideUser.focus();
+    assert.equal(tooltip.classList.contains('show'), true);
+    assert.equal(tooltip.textContent, 'sysadmin');
+    assert.equal(tooltip.dataset.placement, 'right');
+    assert.equal(sideUser.getAttribute('aria-describedby'), tooltip.id);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+    assert.equal(tooltip.classList.contains('show'), false);
+    assert.equal(sideUser.hasAttribute('aria-describedby'), false);
+    assert.equal(document.activeElement, sideUser);
+});
+
+test('inline data-tip buttons open regardless of sidebar state, toggle on tap/click, dismiss on outside click or Escape, and clamp within viewport', async () => {
+    const script = await readProjectFile('wwwroot/js/admin.js');
+    const dom = createDom(`
+        ${sidebarShellMarkup}
+        <button type="button" id="reservedBadge" class="badge badge-reserved"
+                data-tip="Reserved claim warning explanation.">Reserved</button>
+        <button type="button" id="outsideTarget">Outside</button>
+    `);
+    setViewportWidth(dom, 360);
+    Object.defineProperty(dom.window, 'innerHeight', {configurable: true, writable: true, value: 640});
+
+    await executeDomReadyScript(dom, script);
+
+    const {document, Event, KeyboardEvent, MouseEvent} = dom.window;
+    const badge = document.getElementById('reservedBadge');
+    const outside = document.getElementById('outsideTarget');
+    const tooltip = document.getElementById('sidebar-tooltip');
+
+    badge.getBoundingClientRect = () => ({
+        top: 20,
+        bottom: 44,
+        left: 310,
+        right: 356,
+        width: 46,
+        height: 24
+    });
+    Object.defineProperty(tooltip, 'offsetWidth', {configurable: true, value: 240});
+    Object.defineProperty(tooltip, 'offsetHeight', {configurable: true, value: 60});
+
+    // Opens on focus even on mobile viewport and with sidebar expanded
+    badge.focus();
+    assert.equal(tooltip.classList.contains('show'), true);
+    assert.equal(tooltip.textContent, 'Reserved claim warning explanation.');
+    assert.equal(badge.getAttribute('aria-describedby'), tooltip.id);
+    assert.equal(tooltip.dataset.placement, 'bottom');
+
+    // Clamped inside [8, 360 - 240 - 8 = 112]
+    assert.equal(tooltip.style.left, '112px');
+    assert.equal(tooltip.style.top, '52px');
+
+    // Escape dismisses without moving focus
+    document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+    assert.equal(tooltip.classList.contains('show'), false);
+    assert.equal(badge.hasAttribute('aria-describedby'), false);
+    assert.equal(document.activeElement, badge);
+
+    // First pointer click opens (pointerdown sees closed, click keeps open)
+    badge.dispatchEvent(new Event('pointerdown', {bubbles: true}));
+    badge.dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1}));
+    assert.equal(tooltip.classList.contains('show'), true);
+
+    // Second pointer click toggles closed
+    badge.dispatchEvent(new Event('pointerdown', {bubbles: true}));
+    badge.dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1}));
+    assert.equal(tooltip.classList.contains('show'), false);
+
+    // Re-open via click and dismiss by clicking outside
+    badge.dispatchEvent(new Event('pointerdown', {bubbles: true}));
+    badge.dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1}));
+    assert.equal(tooltip.classList.contains('show'), true);
+
+    outside.dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1}));
+    assert.equal(tooltip.classList.contains('show'), false);
+});
+
 const userMenuMarkup = `
     <div class="user-menu" id="userMenu">
         <button id="userBtn" aria-label="Account menu" aria-expanded="false" aria-controls="userMenuDropdown"></button>

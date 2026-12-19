@@ -183,7 +183,10 @@ public class UsersDetailsIntegrationTests : IDisposable
         IElement reservedRow =
             Assert.Single(document.QuerySelectorAll("#tab-panel-claims .claim-row[data-reserved='true']"));
         Assert.Contains("role", reservedRow.TextContent);
-        Assert.NotNull(reservedRow.QuerySelector(".badge-reserved"));
+        IElement? reservedBadge = reservedRow.QuerySelector("button.badge-reserved[type='button']");
+        Assert.NotNull(reservedBadge);
+        Assert.Null(reservedBadge!.GetAttribute("title"));
+        Assert.Contains("sign-in principal", reservedBadge.GetAttribute("data-tip"));
 
         // The reserved row still offers Remove - that is the remediation path.
         Assert.NotNull(reservedRow.QuerySelector("button[data-action='remove-claim']"));

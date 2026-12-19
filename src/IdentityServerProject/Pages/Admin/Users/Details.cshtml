@@ -124,8 +124,8 @@
                             <code>@claim.Type</code> = <code>@claim.Value</code>
                             @if (claim.IsReserved)
                             {
-                                <span class="badge badge-reserved"
-                                      title="This claim type is issued by the framework. A stored claim of this type is copied onto the sign-in principal, so it can grant privilege that the Roles tab cannot see. It should be removed.">Reserved</span>
+                                <button type="button" class="badge badge-reserved"
+                                        data-tip="This claim type is issued by the framework. A stored claim of this type is copied onto the sign-in principal, so it can grant privilege that the Roles tab cannot see. It should be removed.">Reserved</button>
                             }
                             <form method="post" asp-page-handler="RemoveClaim" asp-route-id="@Model.Id"
                                   class="claim-row-action">

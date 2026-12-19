@@ -51,55 +51,59 @@
             <div class="section-label"><span class="label">Configure</span></div>
 
             <a asp-page="/Admin/Clients/Index" class="@nav.ItemClass("/Admin/Clients")"
-               aria-current="@nav.AriaCurrent("/Admin/Clients")" data-tip="Clients">
+               aria-current="@nav.AriaCurrent("/Admin/Clients")" data-tip="Clients" data-tip-scope="collapsed-sidebar">
                 <partial name="_AdminIcon" model='("clients", "item-icon")' />
                 <span class="label">Clients</span></a>
             <a asp-page="/Admin/Apis/Index" class="@nav.ItemClass("/Admin/Apis")"
-               aria-current="@nav.AriaCurrent("/Admin/Apis")" data-tip="API Resources">
+               aria-current="@nav.AriaCurrent("/Admin/Apis")" data-tip="API Resources" data-tip-scope="collapsed-sidebar">
                 <partial name="_AdminIcon" model='("apis", "item-icon")' />
                 <span class="label">API Resources</span></a>
             <a asp-page="/Admin/ApiScopes/Index" class="@nav.ItemClass("/Admin/ApiScopes")"
-               aria-current="@nav.AriaCurrent("/Admin/ApiScopes")" data-tip="API Scopes">
+               aria-current="@nav.AriaCurrent("/Admin/ApiScopes")" data-tip="API Scopes" data-tip-scope="collapsed-sidebar">
                 <partial name="_AdminIcon" model='("apiscopes", "item-icon")' />
                 <span class="label">API Scopes</span></a>
             <a asp-page="/Admin/IdentityResources/Index" class="@nav.ItemClass("/Admin/IdentityResources")"
-               aria-current="@nav.AriaCurrent("/Admin/IdentityResources")" data-tip="Identity Resources">
+               aria-current="@nav.AriaCurrent("/Admin/IdentityResources")" data-tip="Identity Resources" data-tip-scope="collapsed-sidebar">
                 <partial name="_AdminIcon" model='("identityresources", "item-icon")' />
                 <span class="label">Identity Resources</span></a>
             <a asp-page="/Admin/Keys/Index" class="@nav.ItemClass("/Admin/Keys")"
-               aria-current="@nav.AriaCurrent("/Admin/Keys")" data-tip="Signing Keys">
+               aria-current="@nav.AriaCurrent("/Admin/Keys")" data-tip="Signing Keys" data-tip-scope="collapsed-sidebar">
                 <partial name="_AdminIcon" model='("keys", "item-icon")' />
                 <span class="label">Signing Keys</span></a>
 
             <div class="section-label"><span class="label">Administer</span></div>
 
             <a asp-page="/Admin/Users/Index" class="@nav.ItemClass("/Admin/Users")"
-               aria-current="@nav.AriaCurrent("/Admin/Users")" data-tip="Users">
+               aria-current="@nav.AriaCurrent("/Admin/Users")" data-tip="Users" data-tip-scope="collapsed-sidebar">
                 <partial name="_AdminIcon" model='("users", "item-icon")' />
                 <span class="label">Users</span></a>
             <a asp-page="/Admin/Roles/Index" class="@nav.ItemClass("/Admin/Roles")"
-               aria-current="@nav.AriaCurrent("/Admin/Roles")" data-tip="Roles">
+               aria-current="@nav.AriaCurrent("/Admin/Roles")" data-tip="Roles" data-tip-scope="collapsed-sidebar">
                 <partial name="_AdminIcon" model='("roles", "item-icon")' />
                 <span class="label">Roles</span></a>
             <a asp-page="/Admin/Grants/Index" class="@nav.ItemClass("/Admin/Grants")"
-               aria-current="@nav.AriaCurrent("/Admin/Grants")" data-tip="Persisted Grants">
+               aria-current="@nav.AriaCurrent("/Admin/Grants")" data-tip="Persisted Grants" data-tip-scope="collapsed-sidebar">
                 <partial name="_AdminIcon" model='("grants", "item-icon")' />
                 <span class="label">Persisted Grants</span></a>
             <a asp-page="/Admin/AuditLogs/Index" class="@nav.ItemClass("/Admin/AuditLogs")"
-               aria-current="@nav.AriaCurrent("/Admin/AuditLogs")" data-tip="Audit Log">
+               aria-current="@nav.AriaCurrent("/Admin/AuditLogs")" data-tip="Audit Log" data-tip-scope="collapsed-sidebar">
                 <partial name="_AdminIcon" model='("auditlogs", "item-icon")' />
                 <span class="label">Audit Log</span></a>
             <a asp-page="/Admin/Diagnostics/Index" class="@nav.ItemClass("/Admin/Diagnostics")"
-               aria-current="@nav.AriaCurrent("/Admin/Diagnostics")" data-tip="Diagnostics">
+               aria-current="@nav.AriaCurrent("/Admin/Diagnostics")" data-tip="Diagnostics" data-tip-scope="collapsed-sidebar">
                 <partial name="_AdminIcon" model='("diagnostics", "item-icon")' />
                 <span class="label">Diagnostics</span></a>
         </nav>
 
-        <div class="side-user" data-tip="@(User.Identity?.Name ?? "sysadmin")">
-            <div
-                class="side-avatar">@(string.IsNullOrWhiteSpace(User.Identity?.Name) ? "S" : User.Identity.Name.Substring(0, 1).ToUpper())</div>
-            <span class="name label">@(User.Identity?.Name ?? "sysadmin")</span>
-        </div>
+        @{
+            var sideUserName = User.Identity?.Name ?? "sysadmin";
+            var sideUserInitial = string.IsNullOrWhiteSpace(User.Identity?.Name) ? "S" : User.Identity.Name.Substring(0, 1).ToUpper();
+        }
+        <button type="button" class="side-user" data-tip="@sideUserName" data-tip-scope="collapsed-sidebar"
+                aria-label="Signed in as @sideUserName">
+            <span class="side-avatar" aria-hidden="true">@sideUserInitial</span>
+            <span class="name label">@sideUserName</span>
+        </button>
     </aside>
     <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
 }
