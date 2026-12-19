@@ -74,14 +74,34 @@ dotnet_naming_symbols.interface_symbols.applicable_kinds = interface
 dotnet_naming_style.prefix_i_style.required_prefix = I
 dotnet_naming_style.prefix_i_style.capitalization = pascal_case
 
-# Private fields must be camelCase (no underscore)
-dotnet_naming_rule.private_fields_must_be_camel_case.symbols = private_fields
-dotnet_naming_rule.private_fields_must_be_camel_case.style = camel_case_style
-dotnet_naming_rule.private_fields_must_be_camel_case.severity = suggestion
+# Private constants and static readonly fields are PascalCase (they read as named values)
+dotnet_naming_rule.private_constants_must_be_pascal_case.symbols = private_constants
+dotnet_naming_rule.private_constants_must_be_pascal_case.style = pascal_case_style
+dotnet_naming_rule.private_constants_must_be_pascal_case.severity = suggestion
+
+dotnet_naming_symbols.private_constants.applicable_kinds = field
+dotnet_naming_symbols.private_constants.applicable_accessibilities = private
+dotnet_naming_symbols.private_constants.required_modifiers = const
+
+dotnet_naming_rule.private_static_readonly_fields_must_be_pascal_case.symbols = private_static_readonly_fields
+dotnet_naming_rule.private_static_readonly_fields_must_be_pascal_case.style = pascal_case_style
+dotnet_naming_rule.private_static_readonly_fields_must_be_pascal_case.severity = suggestion
+
+dotnet_naming_symbols.private_static_readonly_fields.applicable_kinds = field
+dotnet_naming_symbols.private_static_readonly_fields.applicable_accessibilities = private
+dotnet_naming_symbols.private_static_readonly_fields.required_modifiers = static, readonly
+
+dotnet_naming_style.pascal_case_style.capitalization = pascal_case
+
+# Other private fields are _camelCase (underscore prefix), matching the codebase
+dotnet_naming_rule.private_fields_must_be_underscore_camel_case.symbols = private_fields
+dotnet_naming_rule.private_fields_must_be_underscore_camel_case.style = underscore_camel_case_style
+dotnet_naming_rule.private_fields_must_be_underscore_camel_case.severity = suggestion
 
 dotnet_naming_symbols.private_fields.applicable_kinds = field
 dotnet_naming_symbols.private_fields.applicable_accessibilities = private
-dotnet_naming_style.camel_case_style.capitalization = camel_case
+dotnet_naming_style.underscore_camel_case_style.required_prefix = _
+dotnet_naming_style.underscore_camel_case_style.capitalization = camel_case
 
 
 # ==========================================

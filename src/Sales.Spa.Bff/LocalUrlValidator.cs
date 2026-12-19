@@ -2,7 +2,7 @@ namespace Sales.Spa.Bff;
 
 internal static class LocalUrlValidator
 {
-    private static readonly Uri dummyOrigin = new("https://localhost", UriKind.Absolute);
+    private static readonly Uri DummyOrigin = new("https://localhost", UriKind.Absolute);
 
     internal static bool IsSafeLocalUrl(string? url)
     {
@@ -23,12 +23,12 @@ internal static class LocalUrlValidator
         if (!Uri.TryCreate(url, UriKind.Relative, out Uri? relativeUri))
             return false;
 
-        if (!Uri.TryCreate(dummyOrigin, relativeUri, out Uri? resolvedUri))
+        if (!Uri.TryCreate(DummyOrigin, relativeUri, out Uri? resolvedUri))
             return false;
 
         return resolvedUri.IsAbsoluteUri &&
-            string.Equals(resolvedUri.Scheme, dummyOrigin.Scheme, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(resolvedUri.Host, dummyOrigin.Host, StringComparison.OrdinalIgnoreCase) &&
-            resolvedUri.Port == dummyOrigin.Port;
+            string.Equals(resolvedUri.Scheme, DummyOrigin.Scheme, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(resolvedUri.Host, DummyOrigin.Host, StringComparison.OrdinalIgnoreCase) &&
+            resolvedUri.Port == DummyOrigin.Port;
     }
 }
