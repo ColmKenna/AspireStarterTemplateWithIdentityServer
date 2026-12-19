@@ -100,34 +100,36 @@ export default function App() {
         )}
 
         <section className="card">
-          <h1>Public Catalog</h1>
+          <h1 id="catalog-heading">Public Catalog</h1>
           <p>Loaded through the YARP BFF (`/api/v1/catalog/items`) with zero tokens in the browser.</p>
           {catalog.length === 0 ? (
             <p>No catalog items available.</p>
           ) : (
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>SKU</th>
-                  <th>Name</th>
-                  <th>Unit Price</th>
-                </tr>
-              </thead>
-              <tbody>
-                {catalog.map((item) => (
-                  <tr key={item.id}>
-                    <td>{item.sku}</td>
-                    <td>{item.name}</td>
-                    <td>${item.unitPrice.toFixed(2)}</td>
+            <div className="table-scroll" role="region" aria-labelledby="catalog-heading" tabIndex={0}>
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>SKU</th>
+                    <th>Name</th>
+                    <th>Unit Price</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {catalog.map((item) => (
+                    <tr key={item.id}>
+                      <td className="cell-wrap">{item.sku}</td>
+                      <td className="cell-wrap">{item.name}</td>
+                      <td>${item.unitPrice.toFixed(2)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
 
         <section className="card">
-          <h2>Orders</h2>
+          <h2 id="orders-heading">Orders</h2>
           {!user?.isAuthenticated ? (
             <p>Sign in to view your orders or place a new order.</p>
           ) : (
@@ -166,26 +168,28 @@ export default function App() {
               {orders.length === 0 ? (
                 <p>No orders placed yet.</p>
               ) : (
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>Item</th>
-                      <th>Quantity</th>
-                      <th>Total</th>
-                      <th>Created (UTC)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {orders.map((order) => (
-                      <tr key={order.id}>
-                        <td>{order.itemName}</td>
-                        <td>{order.quantity}</td>
-                        <td>${order.totalPrice.toFixed(2)}</td>
-                        <td>{new Date(order.createdAtUtc).toISOString()}</td>
+                <div className="table-scroll" role="region" aria-labelledby="orders-heading" tabIndex={0}>
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Item</th>
+                        <th>Quantity</th>
+                        <th>Total</th>
+                        <th>Created (UTC)</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {orders.map((order) => (
+                        <tr key={order.id}>
+                          <td className="cell-wrap">{order.itemName}</td>
+                          <td>{order.quantity}</td>
+                          <td>${order.totalPrice.toFixed(2)}</td>
+                          <td>{new Date(order.createdAtUtc).toISOString()}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </>
           )}

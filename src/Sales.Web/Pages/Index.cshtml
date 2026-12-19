@@ -5,7 +5,7 @@
 }
 
 <section class="card">
-    <h1>Public Catalog</h1>
+    <h1 id="catalog-heading">Public Catalog</h1>
     <p>
         Served by <strong>Sales.Web</strong> (ASP.NET Core Razor Pages) from <strong>Sales.Api</strong>.
         @if (Model.ApiInfo is not null)
@@ -24,24 +24,26 @@
     }
     else
     {
-        <table class="table">
-            <thead>
-                <tr>
-                    <th>SKU</th>
-                    <th>Name</th>
-                    <th>Unit Price</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (CatalogItemDto item in Model.Items)
-                {
+        <div class="table-scroll" role="region" aria-labelledby="catalog-heading" tabindex="0">
+            <table class="table">
+                <thead>
                     <tr>
-                        <td>@item.Sku</td>
-                        <td>@item.Name</td>
-                        <td>@item.UnitPrice.ToString("C")</td>
+                        <th>SKU</th>
+                        <th>Name</th>
+                        <th>Unit Price</th>
                     </tr>
-                }
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    @foreach (CatalogItemDto item in Model.Items)
+                    {
+                        <tr>
+                            <td class="cell-wrap">@item.Sku</td>
+                            <td class="cell-wrap">@item.Name</td>
+                            <td>@item.UnitPrice.ToString("C")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
     }
 </section>
