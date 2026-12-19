@@ -69,6 +69,7 @@ public sealed class SalesSpaBffIntegrationTests
         {
             builder.UseEnvironment("Production");
             builder.UseWebRoot(webRootPath);
+            builder.UseSetting("AllowedHosts", "localhost");
             builder.UseSetting("Auth:Authority", "https://localhost:7201");
             builder.UseSetting("Auth:ClientId", "sales-spa-bff");
             builder.UseSetting("Auth:ClientSecret", "test-secret");
