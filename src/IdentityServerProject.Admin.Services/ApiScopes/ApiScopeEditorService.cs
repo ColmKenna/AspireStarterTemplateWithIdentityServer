@@ -31,7 +31,7 @@ public class ApiScopeEditorService(
     public async Task<ApiScopeEditorModel?> GetForEditAsync(ScopeName name,
         CancellationToken cancellationToken = default)
     {
-        ApiScope? entity = await LoadScopeAsync(name.Value, true, cancellationToken);
+        ApiScope? entity = await LoadScopeAsync(name.Value, asNoTracking: true, cancellationToken);
         return entity is null ? null : MapToEditorModel(entity);
     }
 
@@ -199,30 +199,33 @@ public class ApiScopeEditorService(
         if (!claimType.IsValid)
             return await DenyInvalidClaimTypeAsync(name, cancellationToken);
 
-        ApiScope? entity = await LoadScopeAsync(name, false, cancellationToken);
+        ApiScope? entity = await LoadScopeAsync(name, asNoTracking: false, cancellationToken);
         if (entity is null)
             return await HandleScopeNotFoundAsync(AuditAction.AddClaim, name, cancellationToken);
 
-        if (entity.UserClaims.All(c => c.Type != claimType.Value))
-            try
-            {
-                entity.UserClaims.Add(new ApiScopeClaim { Type = claimType.Value });
-                await _configurationDbContext.SaveChangesAsync(cancellationToken);
+        // Adding a claim the scope already has is a successful no-op, with no audit entry.
+        if (entity.UserClaims.Any(c => c.Type == claimType.Value))
+            return true;
 
-                await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+        try
+        {
+            entity.UserClaims.Add(new ApiScopeClaim { Type = claimType.Value });
+            await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
-                await _auditWriter.WriteAsync(new AdminAuditEvent(
-                    AuditCategory.ApiScope, AuditAction.AddClaim, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                    name, name,
-                    Details: $"Added claim '{claimType}' to API Scope '{name}'"), cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                await _audit.AuditFailedAsync(AuditAction.AddClaim, name, name, ex, cancellationToken);
-                throw;
-            }
+            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-        return true;
+            await _auditWriter.WriteAsync(new AdminAuditEvent(
+                AuditCategory.ApiScope, AuditAction.AddClaim, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
+                name, name,
+                Details: $"Added claim '{claimType}' to API Scope '{name}'"), cancellationToken);
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            await _audit.AuditFailedAsync(AuditAction.AddClaim, name, name, ex, cancellationToken);
+            throw;
+        }
     }
 
     private async Task<bool> DenyInvalidClaimTypeAsync(string name, CancellationToken cancellationToken)
@@ -244,7 +247,7 @@ public class ApiScopeEditorService(
     private async Task<bool> RemoveClaimCoreAsync(string name, ClaimType claimType,
         CancellationToken cancellationToken = default)
     {
-        ApiScope? entity = await LoadScopeAsync(name, false, cancellationToken);
+        ApiScope? entity = await LoadScopeAsync(name, asNoTracking: false, cancellationToken);
         ApiScopeClaim? claim = entity?.UserClaims.FirstOrDefault(c => c.Type == claimType.Value);
         if (entity is null || claim is null)
             return await DenyClaimNotFoundAsync(name, claimType, cancellationToken);
