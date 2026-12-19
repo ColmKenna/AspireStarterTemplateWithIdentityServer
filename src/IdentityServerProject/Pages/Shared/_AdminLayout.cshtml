@@ -8,7 +8,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>@(ViewData["Title"] ?? "Admin Console") - IdentityServer</title>
+    <title>@BreadcrumbTrail.FormatPageTitle(ViewData["Breadcrumbs"] as IEnumerable<Breadcrumb>, ViewData["Title"]?.ToString(), ViewData["PageTitle"]?.ToString())</title>
     <link rel="stylesheet" href="~/css/shared.css" asp-append-version="true"/>
     <link rel="stylesheet" href="~/css/admin.css" asp-append-version="true"/>
     @await RenderSectionAsync("Styles", false)
@@ -32,7 +32,7 @@
     <aside class="sidebar" id="sidebar">
         <div class="sidebar-header">
             <a asp-page="/Admin/Index" class="brand">
-                <div class="brand-icon">id</div>
+                <div class="brand-icon" aria-hidden="true">id</div>
                 <div class="brand-text label">
                     <div class="brand-name">IdentityServer</div>
                     <div class="brand-sub">ADMIN CONSOLE</div>

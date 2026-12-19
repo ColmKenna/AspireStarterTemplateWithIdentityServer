@@ -22,7 +22,7 @@
                 <div class="hero-tags-row">
                     <span class="app-type-badge">@Model.Client.ClientType</span>
                     <span class="status-badge @(Model.Client.Enabled ? "enabled" : "disabled")">
-                        @(Model.Client.Enabled ? "• Active" : "• Disabled")
+                        @(Model.Client.Enabled ? "Active" : "Disabled")
                     </span>
                 </div>
             </div>
@@ -50,7 +50,7 @@
             </div>
             <card-action>
                 <a asp-page="./Basics" asp-route-id="@Model.Client.ClientId" class="card-action-link">Configure details
-                    &rarr;</a>
+                    <span aria-hidden="true">&rarr;</span></a>
             </card-action>
         </detail-card>
 
@@ -73,7 +73,7 @@
             </div>
             <card-action>
                 <a asp-page="./Authentication" asp-route-id="@Model.Client.ClientId" class="card-action-link">Manage
-                    flows &amp; URIs &rarr;</a>
+                    flows &amp; URIs <span aria-hidden="true">&rarr;</span></a>
             </card-action>
         </detail-card>
 
@@ -87,7 +87,7 @@
             </div>
             <card-action>
                 <a asp-page="./Secrets" asp-route-id="@Model.Client.ClientId" class="card-action-link">Credentials
-                    lifecycle &rarr;</a>
+                    lifecycle <span aria-hidden="true">&rarr;</span></a>
             </card-action>
         </detail-card>
 
@@ -107,7 +107,7 @@
             }
             <card-action>
                 <a asp-page="./Permissions" asp-route-id="@Model.Client.ClientId" class="card-action-link">Configure
-                    allowed scopes &rarr;</a>
+                    allowed scopes <span aria-hidden="true">&rarr;</span></a>
             </card-action>
         </detail-card>
 
@@ -126,7 +126,7 @@
             </div>
             <card-action>
                 <a asp-page="./TokenSettings" asp-route-id="@Model.Client.ClientId" class="card-action-link">Configure
-                    token lifetimes &rarr;</a>
+                    token lifetimes <span aria-hidden="true">&rarr;</span></a>
             </card-action>
         </detail-card>
     </div>

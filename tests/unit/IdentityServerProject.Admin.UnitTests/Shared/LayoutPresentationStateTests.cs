@@ -97,4 +97,79 @@ public class LayoutPresentationStateTests
     {
         Assert.Empty(BreadcrumbTrail.Resolve(Array.Empty<Breadcrumb>()));
     }
+
+    [Fact]
+    public void FormatPageTitle_SubEditorTrail_ReversesCrumbsDropsAdminAndAppendsSiteName()
+    {
+        var crumbs = new List<Breadcrumb>
+        {
+            new("Admin", "/Admin/Index"),
+            new("Users", "/Admin/Users/Index"),
+            new("alice", "/Admin/Users/Details", new Dictionary<string, string> { ["id"] = "u1" }),
+            new("Reset Password")
+        };
+
+        string title = BreadcrumbTrail.FormatPageTitle(crumbs, title: "Reset Password");
+
+        Assert.Equal("Reset Password - alice - Users - IdentityServer", title);
+    }
+
+    [Fact]
+    public void FormatPageTitle_DetailTrail_IncludesEntityAndResourceType()
+    {
+        var crumbs = new List<Breadcrumb>
+        {
+            new("Admin", "/Admin/Index"),
+            new("Clients", "/Admin/Clients/Index"),
+            new("Customer Portal")
+        };
+
+        string title = BreadcrumbTrail.FormatPageTitle(crumbs, title: "Customer Portal");
+
+        Assert.Equal("Customer Portal - Clients - IdentityServer", title);
+    }
+
+    [Fact]
+    public void FormatPageTitle_OnlyAdminCrumb_FallsBackToViewDataTitle()
+    {
+        var crumbs = new List<Breadcrumb> { new("Admin") };
+
+        string title = BreadcrumbTrail.FormatPageTitle(crumbs, title: "Admin Dashboard");
+
+        Assert.Equal("Admin Dashboard - IdentityServer", title);
+    }
+
+    [Fact]
+    public void FormatPageTitle_NoBreadcrumbs_FallsBackToTitleOrDefault()
+    {
+        Assert.Equal("Diagnostics - IdentityServer", BreadcrumbTrail.FormatPageTitle(null, title: "Diagnostics"));
+        Assert.Equal("Admin Console - IdentityServer", BreadcrumbTrail.FormatPageTitle(null, title: null));
+        Assert.Equal("Admin Console - IdentityServer", BreadcrumbTrail.FormatPageTitle(Array.Empty<Breadcrumb>(), title: "   "));
+    }
+
+    [Fact]
+    public void FormatPageTitle_ExplicitPageTitleOverride_TakesPrecedenceOverBreadcrumbs()
+    {
+        var crumbs = new List<Breadcrumb>
+        {
+            new("Admin", "/Admin/Index"),
+            new("Clients", "/Admin/Clients/Index"),
+            new("Customer Portal", "/Admin/Clients/Details"),
+            new("Basics")
+        };
+
+        Assert.Equal(
+            "Edit Client Basics - Customer Portal - Clients - IdentityServer",
+            BreadcrumbTrail.FormatPageTitle(
+                crumbs,
+                title: "Edit Client Basics",
+                pageTitleOverride: "Edit Client Basics - Customer Portal - Clients"));
+
+        Assert.Equal(
+            "Custom Full Title - IdentityServer",
+            BreadcrumbTrail.FormatPageTitle(
+                crumbs,
+                title: "Ignored",
+                pageTitleOverride: "Custom Full Title - IdentityServer"));
+    }
 }

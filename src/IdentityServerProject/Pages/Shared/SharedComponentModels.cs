@@ -369,6 +369,9 @@ public sealed record BreadcrumbTrailItem(
 
 public static class BreadcrumbTrail
 {
+    private const string DefaultSiteName = "IdentityServer";
+    private const string DefaultPageTitle = "Admin Console";
+
     /// <summary>
     ///     Resolves a trail for rendering. Every crumb but the first is preceded by a
     ///     separator, and the last crumb is the page being viewed, so it stays plain text
@@ -386,6 +389,53 @@ public static class BreadcrumbTrail
                 IsLink: crumb.Page is not null && index < trail.Count - 1,
                 NeedsSeparator: index > 0))
             .ToList();
+    }
+
+    /// <summary>
+    ///     Formats the HTML document &lt;title&gt; in reverse specificity order from the page's
+    ///     breadcrumb trail (dropping the leading "Admin" crumb and appending the site name).
+    ///     Supports an explicit <paramref name="pageTitleOverride" /> and falls back to
+    ///     <paramref name="title" /> or "Admin Console" when no specific crumbs are present.
+    /// </summary>
+    public static string FormatPageTitle(
+        IEnumerable<Breadcrumb>? crumbs,
+        string? title = null,
+        string? pageTitleOverride = null,
+        string siteName = DefaultSiteName,
+        string defaultTitle = DefaultPageTitle)
+    {
+        if (!string.IsNullOrWhiteSpace(pageTitleOverride))
+        {
+            string trimmedOverride = pageTitleOverride.Trim();
+            return trimmedOverride.Equals(siteName, StringComparison.OrdinalIgnoreCase) ||
+                   trimmedOverride.EndsWith($" - {siteName}", StringComparison.OrdinalIgnoreCase)
+                ? trimmedOverride
+                : $"{trimmedOverride} - {siteName}";
+        }
+
+        if (crumbs is not null)
+        {
+            List<string> segments = crumbs
+                .Select(c => c.Text?.Trim())
+                .Where(t => !string.IsNullOrWhiteSpace(t))
+                .Cast<string>()
+                .ToList();
+
+            if (segments.Count > 0 && segments[0].Equals("Admin", StringComparison.OrdinalIgnoreCase))
+            {
+                segments.RemoveAt(0);
+            }
+
+            if (segments.Count > 0)
+            {
+                segments.Reverse();
+                segments.Add(siteName);
+                return string.Join(" - ", segments);
+            }
+        }
+
+        string fallback = !string.IsNullOrWhiteSpace(title) ? title.Trim() : defaultTitle;
+        return $"{fallback} - {siteName}";
     }
 }
 

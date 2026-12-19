@@ -2072,9 +2072,23 @@ ck-responsive-col.actions-cell {
 }
 
 .secret-reveal-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     font-size: 18px;
     margin-bottom: 8px;
     color: #16324f;
+}
+
+.secret-reveal-icon {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .secret-reveal-description {
@@ -2099,10 +2113,25 @@ ck-responsive-col.actions-cell {
 }
 
 .secret-reveal-warning {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
     margin: 0;
     font-size: 13px;
     font-weight: 500;
     color: #a94442;
+}
+
+.secret-reveal-warning-icon {
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
+    flex-shrink: 0;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .btn {
@@ -2497,4 +2526,24 @@ ck-responsive-col.actions-cell {
 
 .user-username {
     font-weight: 600;
+}
+
+/* ============ Reduced Motion ============ */
+/* Placed at the end of admin.css after all desktop and @media (max-width: 768px)
+   transition rules so prefers-reduced-motion: reduce always wins the cascade. */
+@media (prefers-reduced-motion: reduce) {
+    .sidebar,
+    .sidebar-backdrop,
+    .skip-link,
+    .brand,
+    .header,
+    .main,
+    .label,
+    .item-icon,
+    .chev,
+    .dropdown,
+    .tip,
+    .nav-item {
+        transition: none;
+    }
 }
