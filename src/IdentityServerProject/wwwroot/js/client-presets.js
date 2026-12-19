@@ -37,7 +37,8 @@ function selectPreset(presetKey) {
     authCodeCheck.checked = preset.grantTypes.includes('authorization_code');
     clientCredsCheck.checked = preset.grantTypes.includes('client_credentials');
 
-    if (!preset.grantTypes.includes('authorization_code') && !preset.grantTypes.includes('implicit')) {
+    const showUriSection = preset.grantTypes.includes('authorization_code') || preset.grantTypes.includes('implicit');
+    if (!showUriSection) {
         if (uriSection) uriSection.style.display = 'none';
 
         // Uncheck oidc identity scopes
@@ -49,6 +50,14 @@ function selectPreset(presetKey) {
     } else {
         if (uriSection) uriSection.style.display = 'block';
         checkDefaultScopes();
+    }
+
+    if (typeof announceStatus === 'function') {
+        const presetName = preset.name || preset.id;
+        const uriState = showUriSection
+            ? 'Redirect and CORS URI settings shown.'
+            : 'Redirect and CORS URI settings hidden.';
+        announceStatus(`${presetName} preset selected. ${uriState}`);
     }
 }
 

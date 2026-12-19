@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import {
   BffUser,
   CatalogItem,
@@ -16,12 +16,42 @@ export default function App() {
   const [selectedItemId, setSelectedItemId] = useState<string>('');
   const [quantity, setQuantity] = useState<number>(1);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [statusMessage, setStatusMessage] = useState<string>('');
+  const statusFrameRef = useRef<number | null>(null);
+
+  const announceStatus = useCallback((message: string) => {
+    if (statusFrameRef.current !== null) {
+      window.cancelAnimationFrame(statusFrameRef.current);
+      statusFrameRef.current = null;
+    }
+
+    setStatusMessage('');
+    if (!message) {
+      return;
+    }
+
+    statusFrameRef.current = window.requestAnimationFrame(() => {
+      statusFrameRef.current = null;
+      setStatusMessage(message);
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (statusFrameRef.current !== null) {
+        window.cancelAnimationFrame(statusFrameRef.current);
+        statusFrameRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
 
     async function load() {
+      announceStatus('Loading catalog and orders...');
       try {
         const [sessionUser, items] = await Promise.all([fetchBffUser(), getCatalogItems()]);
         if (!active) return;
@@ -42,6 +72,11 @@ export default function App() {
         if (active) {
           setError(err instanceof Error ? err.message : 'Unable to load application data.');
         }
+      } finally {
+        if (active) {
+          setLoading(false);
+          announceStatus('');
+        }
       }
     }
 
@@ -49,7 +84,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [announceStatus]);
 
   async function handleOrderSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -57,11 +92,14 @@ export default function App() {
 
     setSubmitting(true);
     setError(null);
+    announceStatus('Placing order...');
     try {
       const created = await createOrder(selectedItemId, quantity);
       setOrders((prev) => [created, ...prev]);
+      announceStatus(`Order placed for ${created.quantity} ${created.itemName}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Order creation failed.');
+      announceStatus('');
     } finally {
       setSubmitting(false);
     }
@@ -93,16 +131,22 @@ export default function App() {
       </header>
 
       <main className="container main-content">
+        <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+          {statusMessage}
+        </div>
+
         {error && (
           <div className="alert-error" role="alert">
             {error}
           </div>
         )}
 
-        <section className="card">
+        <section className="card" aria-busy={loading}>
           <h1 id="catalog-heading">Public Catalog</h1>
           <p>Loaded through the YARP BFF (`/api/v1/catalog/items`) with zero tokens in the browser.</p>
-          {catalog.length === 0 ? (
+          {loading ? (
+            <p>Loading catalog...</p>
+          ) : catalog.length === 0 ? (
             <p>No catalog items available.</p>
           ) : (
             <div className="table-scroll" role="region" aria-labelledby="catalog-heading" tabIndex={0}>
@@ -128,9 +172,11 @@ export default function App() {
           )}
         </section>
 
-        <section className="card">
+        <section className="card" aria-busy={loading}>
           <h2 id="orders-heading">Orders</h2>
-          {!user?.isAuthenticated ? (
+          {loading ? (
+            <p>Loading orders...</p>
+          ) : !user?.isAuthenticated ? (
             <p>Sign in to view your orders or place a new order.</p>
           ) : (
             <>

@@ -229,3 +229,135 @@ test('user-details confirmDelete shows inline error without alert() and clears w
     assert.equal(validResult, true);
 });
 
+test('selectPreset announces selected preset name and URI configuration visibility via announceStatus', async () => {
+    const script = await readFile(new URL('../wwwroot/js/client-presets.js', import.meta.url), 'utf8');
+    const dom = new JSDOM(`<!doctype html><html><body>
+        <script id="available-presets-data" type="application/json">
+            [
+                {"id":"web","name":"Web Application","requirePkce":true,"requireClientSecret":true,"grantTypes":["authorization_code"]},
+                {"id":"m2m","name":"Machine-to-Machine","requirePkce":false,"requireClientSecret":true,"grantTypes":["client_credentials"]}
+            ]
+        </script>
+        <input id="selected-preset-input" value="web" />
+        <button id="preset-web" class="preset-card active" data-preset="web" aria-pressed="true"></button>
+        <button id="preset-m2m" class="preset-card" data-preset="m2m" aria-pressed="false"></button>
+        <input id="input-require-pkce" type="checkbox" checked />
+        <input id="input-require-secret" type="checkbox" checked />
+        <input id="grant-auth-code" type="checkbox" checked />
+        <input id="grant-client-creds" type="checkbox" />
+        <div id="uri-configuration-section"></div>
+    </body></html>`, {runScripts: 'outside-only'});
+
+    const announcements = [];
+    dom.window.announceStatus = message => announcements.push(message);
+
+    dom.window.eval(script);
+    dom.window.selectPreset('m2m');
+    dom.window.selectPreset('web');
+
+    assert.equal(announcements.length, 2);
+    assert.match(announcements[0], /Machine-to-Machine/);
+    assert.match(announcements[0], /hidden/i);
+    assert.match(announcements[1], /Web Application/);
+    assert.match(announcements[1], /shown/i);
+});
+
+test('addUriRow uses field-specific remove aria-labels, focuses the new input, and announces addition', async () => {
+    const script = await readFile(new URL('../wwwroot/js/client-uri-rows.js', import.meta.url), 'utf8');
+    const dom = new JSDOM(`<!doctype html><html><body>
+        <div id="redirect-uris-container"></div>
+        <div id="postlogout-uris-container"></div>
+        <div id="cors-origins-container"></div>
+    </body></html>`, {runScripts: 'outside-only'});
+
+    const announcements = [];
+    dom.window.announceStatus = message => announcements.push(message);
+
+    dom.window.eval(script);
+    const {document} = dom.window;
+
+    dom.window.addUriRow('redirect-uris-container', 'Input.RedirectUris', 'https://example.test/signin');
+    const redirectRow = document.querySelector('#redirect-uris-container .uri-input-row');
+    assert.equal(redirectRow.querySelector('button').getAttribute('aria-label'), 'Remove redirect uri');
+    assert.equal(document.activeElement, redirectRow.querySelector('input[type="url"]'));
+
+    dom.window.addUriRow('postlogout-uris-container', 'Input.PostLogoutRedirectUris', 'https://example.test/signout');
+    const postLogoutRow = document.querySelector('#postlogout-uris-container .uri-input-row');
+    assert.equal(postLogoutRow.querySelector('button').getAttribute('aria-label'), 'Remove post-logout redirect uri');
+    assert.equal(document.activeElement, postLogoutRow.querySelector('input[type="url"]'));
+
+    dom.window.addUriRow('cors-origins-container', 'Input.CorsOrigins', 'https://example.test');
+    const corsRow = document.querySelector('#cors-origins-container .uri-input-row');
+    assert.equal(corsRow.querySelector('button').getAttribute('aria-label'), 'Remove allowed cors origin');
+    assert.equal(document.activeElement, corsRow.querySelector('input[type="url"]'));
+
+    assert.deepEqual(announcements, [
+        'Redirect URI row added.',
+        'Post-logout redirect URI row added.',
+        'Allowed CORS origin row added.'
+    ]);
+});
+
+test('removeUriRow announces row removal with the field label', async () => {
+    const script = await readFile(new URL('../wwwroot/js/client-uri-rows.js', import.meta.url), 'utf8');
+    const dom = new JSDOM(`<!doctype html><html><body>
+        <fieldset class="fieldset-plain form-group">
+            <div id="redirect-uris-container">
+                <div class="uri-input-row">
+                    <input id="uri-1" type="url" aria-label="Redirect URI" />
+                    <button id="remove-1" type="button" aria-label="Remove redirect uri">&times;</button>
+                </div>
+            </div>
+            <button id="add-uri" type="button" class="uri-add-btn">+ Add Redirect URI</button>
+        </fieldset>
+    </body></html>`, {runScripts: 'outside-only'});
+
+    const announcements = [];
+    dom.window.announceStatus = message => announcements.push(message);
+
+    dom.window.eval(script);
+    dom.window.removeUriRow(dom.window.document.getElementById('remove-1'));
+
+    assert.deepEqual(announcements, ['Redirect URI row removed.']);
+});
+
+test('client-token-settings stays silent on load, announces user toggles, and TokenSettings exposes aria-controls', async () => {
+    const [script, razorMarkup] = await Promise.all([
+        readFile(new URL('../wwwroot/js/client-token-settings.js', import.meta.url), 'utf8'),
+        readFile(new URL('../Pages/Admin/Clients/TokenSettings.cshtml', import.meta.url), 'utf8')
+    ]);
+
+    assert.match(razorMarkup, /id="allow-offline-access"[^>]*aria-controls="refresh-token-settings"/);
+
+    const dom = new JSDOM(`<!doctype html><html><body>
+        <input type="checkbox" id="allow-offline-access" aria-controls="refresh-token-settings" />
+        <div id="refresh-token-settings"></div>
+    </body></html>`, {runScripts: 'outside-only'});
+
+    const announcements = [];
+    dom.window.announceStatus = message => announcements.push(message);
+
+    dom.window.eval(script);
+    dom.window.document.dispatchEvent(new dom.window.Event('DOMContentLoaded'));
+
+    const checkbox = dom.window.document.getElementById('allow-offline-access');
+    const panel = dom.window.document.getElementById('refresh-token-settings');
+
+    assert.equal(panel.style.display, 'none');
+    assert.deepEqual(announcements, []);
+
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new dom.window.Event('change', {bubbles: true}));
+    assert.equal(panel.style.display, 'block');
+
+    checkbox.checked = false;
+    checkbox.dispatchEvent(new dom.window.Event('change', {bubbles: true}));
+    assert.equal(panel.style.display, 'none');
+
+    assert.deepEqual(announcements, [
+        'Refresh token settings shown.',
+        'Refresh token settings hidden.'
+    ]);
+});
+
+

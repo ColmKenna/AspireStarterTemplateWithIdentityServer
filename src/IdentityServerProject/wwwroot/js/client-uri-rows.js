@@ -17,9 +17,14 @@ function addUriRow(containerId, inputName, placeholder) {
 
     div.innerHTML = `
         <input type="url" name="${inputName}" class="form-control" placeholder="${placeholder}" aria-label="${label}"${describedBy} />
-        <button type="button" class="btn-danger btn-sm" onclick="removeUriRow(this)" aria-label="Remove URI">&times;</button>
+        <button type="button" class="btn-danger btn-sm" onclick="removeUriRow(this)" aria-label="Remove ${label.toLowerCase()}">&times;</button>
     `;
     container.appendChild(div);
+    div.querySelector?.('input[type="url"]')?.focus?.();
+
+    if (typeof announceStatus === 'function') {
+        announceStatus(`${label} row added.`);
+    }
 }
 
 function removeUriRow(button) {
@@ -27,6 +32,9 @@ function removeUriRow(button) {
     if (!row) {
         return;
     }
+
+    const removedInput = row.querySelector?.('input[type="url"], input');
+    const label = removedInput?.getAttribute?.('aria-label') || 'URI';
 
     const nextRow = row.nextElementSibling?.classList?.contains('uri-input-row') ? row.nextElementSibling : null;
     const prevRow = row.previousElementSibling?.classList?.contains('uri-input-row') ? row.previousElementSibling : null;
@@ -39,4 +47,8 @@ function removeUriRow(button) {
 
     row.remove();
     focusTarget?.focus?.();
+
+    if (typeof announceStatus === 'function') {
+        announceStatus(`${label} row removed.`);
+    }
 }
