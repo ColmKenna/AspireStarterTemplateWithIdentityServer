@@ -1,20 +1,15 @@
 using System.Globalization;
 using System.Security.Claims;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Sales.Modules.Catalog.Contracts;
-using Sales.Modules.Shared;
+using Sales.Api.Auth;
+using Sales.Api.Features.Catalog;
 
-namespace Sales.Modules.Orders;
+namespace Sales.Api.Features.Orders;
 
 /// <summary>
-///     Orders bounded-context module. Communicates with Catalog strictly through
-///     <see cref="ICatalogItemLookup" /> so it can be extracted into a separate service later.
+///     Orders feature service registrations and minimal API endpoints. Reads catalog items through
+///     <see cref="ICatalogItemLookup" /> so the seam remains easy to split later.
 /// </summary>
-public sealed class OrdersModule : ISalesModule
+public static class OrdersEndpoints
 {
     public const string SysAdminRole = SalesAuthPolicies.SysAdminRole;
     public const int MaxQuantity = 1000;
@@ -22,14 +17,13 @@ public sealed class OrdersModule : ISalesModule
     public const int MaxPageLimit = InMemoryOrderStore.MaxPageLimit;
     public const string NextCursorHeaderName = "X-Next-Cursor";
 
-    public string Name => "Orders";
-
-    public void RegisterServices(IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddOrdersFeature(this IServiceCollection services)
     {
         services.AddSingleton<InMemoryOrderStore>();
+        return services;
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder endpoints)
+    public static IEndpointRouteBuilder MapOrdersEndpoints(this IEndpointRouteBuilder endpoints)
     {
         RouteGroupBuilder group = endpoints
             .MapGroup("/api/v1/orders")
@@ -120,6 +114,8 @@ public sealed class OrdersModule : ISalesModule
             OrderSummary created = store.Create(subjectId, item.Id, item.Name, request.Quantity, item.UnitPrice);
             return Results.Created($"/api/v1/orders/{created.Id}", created);
         });
+
+        return endpoints;
     }
 
     private static string? GetSubjectId(ClaimsPrincipal user)

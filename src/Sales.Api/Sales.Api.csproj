@@ -14,9 +14,10 @@
 
     <ItemGroup>
         <ProjectReference Include="..\ServiceDefaults\ServiceDefaults.csproj" />
-        <ProjectReference Include="..\Sales.Modules.Shared\Sales.Modules.Shared.csproj" />
-        <ProjectReference Include="..\Sales.Modules.Catalog\Sales.Modules.Catalog.csproj" />
-        <ProjectReference Include="..\Sales.Modules.Orders\Sales.Modules.Orders.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Sales.Api.UnitTests" />
     </ItemGroup>
 
 </Project>

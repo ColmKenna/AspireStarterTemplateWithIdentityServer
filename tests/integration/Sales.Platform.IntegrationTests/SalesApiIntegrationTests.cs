@@ -11,8 +11,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Sales.Api;
-using Sales.Modules.Catalog.Contracts;
-using Sales.Modules.Orders;
+using Sales.Api.Features.Catalog;
+using Sales.Api.Features.Orders;
 using Sales.Web.Services;
 
 namespace Sales.Platform.IntegrationTests;
@@ -164,7 +164,7 @@ public sealed class SalesApiIntegrationTests
             Assert.All(pageItems, o => Assert.Equal("alice", o.CustomerSubjectId));
             aliceCollected.AddRange(pageItems);
 
-            cursor = pageResponse.Headers.TryGetValues(OrdersModule.NextCursorHeaderName, out IEnumerable<string>? values)
+            cursor = pageResponse.Headers.TryGetValues(OrdersEndpoints.NextCursorHeaderName, out IEnumerable<string>? values)
                 ? values.FirstOrDefault()
                 : null;
             alicePageCount++;
@@ -189,7 +189,7 @@ public sealed class SalesApiIntegrationTests
             Assert.True(pageItems!.Count <= 3);
             adminCollected.AddRange(pageItems);
 
-            adminCursor = pageResponse.Headers.TryGetValues(OrdersModule.NextCursorHeaderName, out IEnumerable<string>? values)
+            adminCursor = pageResponse.Headers.TryGetValues(OrdersEndpoints.NextCursorHeaderName, out IEnumerable<string>? values)
                 ? values.FirstOrDefault()
                 : null;
         } while (adminCursor is not null);

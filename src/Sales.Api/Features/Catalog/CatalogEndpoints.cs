@@ -1,28 +1,20 @@
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Sales.Modules.Catalog.Contracts;
-using Sales.Modules.Shared;
+using Sales.Api.Auth;
 
-namespace Sales.Modules.Catalog;
+namespace Sales.Api.Features.Catalog;
 
 /// <summary>
-///     Catalog bounded-context module exposing product catalog read/write endpoints and
-///     registering <see cref="ICatalogItemLookup" /> for sibling modules.
+///     Catalog feature service registrations and minimal API endpoints.
 /// </summary>
-public sealed class CatalogModule : ISalesModule
+public static class CatalogEndpoints
 {
-    public string Name => "Catalog";
-
-    public void RegisterServices(IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddCatalogFeature(this IServiceCollection services)
     {
         services.AddSingleton<InMemoryCatalogStore>();
         services.AddSingleton<ICatalogItemLookup>(sp => sp.GetRequiredService<InMemoryCatalogStore>());
+        return services;
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder endpoints)
+    public static IEndpointRouteBuilder MapCatalogEndpoints(this IEndpointRouteBuilder endpoints)
     {
         RouteGroupBuilder group = endpoints
             .MapGroup("/api/v1/catalog")
@@ -54,6 +46,8 @@ public sealed class CatalogModule : ISalesModule
                 return Results.Created($"/api/v1/catalog/items/{result.Item!.Id}", result.Item);
             })
             .RequireAuthorization(SalesAuthPolicies.AdminApiScopePolicy);
+
+        return endpoints;
     }
 
     private static Dictionary<string, string[]> ValidateCreateRequest(CreateCatalogItemRequest request)
@@ -74,5 +68,3 @@ public sealed class CatalogModule : ISalesModule
         return errors;
     }
 }
-
-public sealed record CreateCatalogItemRequest(string Sku, string Name, decimal UnitPrice);

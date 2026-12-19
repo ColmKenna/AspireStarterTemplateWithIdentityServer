@@ -1,7 +1,6 @@
 using System.Security.Claims;
-using Sales.Modules.Catalog;
-using Sales.Modules.Catalog.Contracts;
-using Sales.Modules.Shared;
+using Sales.Api.Auth;
+using Sales.Api.Features.Catalog;
 
 namespace Sales.Api.UnitTests;
 

@@ -3,10 +3,10 @@ using System.Buffers.Binary;
 using System.Buffers.Text;
 using System.Collections.Concurrent;
 
-namespace Sales.Modules.Orders;
+namespace Sales.Api.Features.Orders;
 
 /// <summary>
-///     Order projection returned by the Orders module.
+///     Order projection returned by the Orders feature.
 /// </summary>
 public sealed record OrderSummary(
     Guid Id,

@@ -1,9 +1,9 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
-using Sales.Modules.Catalog;
-using Sales.Modules.Orders;
-using Sales.Modules.Shared;
+using Sales.Api.Auth;
+using Sales.Api.Features.Catalog;
+using Sales.Api.Features.Orders;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -44,7 +44,8 @@ builder.Services.AddAuthorization(options =>
             .RequireAssertion(context => SalesAuthPolicies.HasRequiredScope(context.User)));
 });
 
-builder.Services.AddSalesModules(builder.Configuration, new CatalogModule(), new OrdersModule());
+builder.Services.AddCatalogFeature();
+builder.Services.AddOrdersFeature();
 
 WebApplication app = builder.Build();
 
@@ -64,11 +65,11 @@ app.UseAuthorization();
 if (app.Environment.IsDevelopment())
     app.MapOpenApi().AllowAnonymous();
 
-app.MapGet("/api/v1/info", (IReadOnlyList<ISalesModule> modules, TimeProvider timeProvider) => Results.Ok(new
+app.MapGet("/api/v1/info", (TimeProvider timeProvider) => Results.Ok(new
     {
         service = "Sales.Api",
-        architecture = "modular-monolith",
-        modules = modules.Select(m => m.Name).ToArray(),
+        architecture = "monolith",
+        modules = new[] { "Catalog", "Orders" },
         serverTimeUtc = timeProvider.GetUtcNow()
     }))
     .AllowAnonymous()
@@ -89,7 +90,8 @@ app.MapGet("/api/v1/me", (ClaimsPrincipal user) =>
     .RequireAuthorization(SalesAuthPolicies.ApiScopePolicy)
     .WithTags("Platform");
 
-app.MapSalesModules();
+app.MapCatalogEndpoints();
+app.MapOrdersEndpoints();
 app.MapDefaultEndpoints();
 
 app.Run();

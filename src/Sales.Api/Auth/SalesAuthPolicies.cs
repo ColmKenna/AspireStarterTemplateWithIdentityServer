@@ -1,9 +1,9 @@
 using System.Security.Claims;
 
-namespace Sales.Modules.Shared;
+namespace Sales.Api.Auth;
 
 /// <summary>
-///     Shared authorization policy constants and scope checks for <c>Sales.Api</c> modules.
+///     Shared authorization policy constants and scope checks for <c>Sales.Api</c>.
 /// </summary>
 public static class SalesAuthPolicies
 {

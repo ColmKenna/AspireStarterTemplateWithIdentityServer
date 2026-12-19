@@ -5,7 +5,7 @@
 
 A modern, production-ready **Duende IdentityServer** and **ASP.NET Core Identity** starter template for .NET 11, featuring a comprehensive, built-in **Admin Console UI** (`/Admin`), decoupled service architecture, and enterprise security defaults.
 
-The template ships the identity host, its admin console, and three public application hosts: a modular monolith Web API (`Sales.Api`), a Razor Pages web app (`Sales.Web`), and a React + TypeScript SPA behind a YARP Backend-for-Frontend (`Sales.Spa.Bff`).
+The template ships the identity host, its admin console, and three public application hosts: a Web API (`Sales.Api`), a Razor Pages web app (`Sales.Web`), and a React + TypeScript SPA behind a YARP Backend-for-Frontend (`Sales.Spa.Bff`).
 
 ---
 
@@ -60,7 +60,7 @@ This solution provides a foundation for central authentication and authorization
 
 - **IdentityServerProject**: The primary authentication host running Duende IdentityServer with ASP.NET Core Identity. Houses the Razor Pages UI for account workflows (Login, Logout, Access Denied) and the `/Admin` management console.
 - **IdentityServerProject.Admin.Services**: A decoupled domain services library containing the business logic, validation, audit generation, and management operations for the admin console. It has no reference to the host's `DbContext` or user type; the host supplies adapters for the persistence ports it defines.
-- **Sales.Api & `Sales.Modules.*`**: Public modular monolith Web API composing isolated bounded-context libraries (`Sales.Modules.Catalog`, `Sales.Modules.Orders`) communicating strictly through `*.Contracts` assemblies so any module can be extracted into a separate service later.
+- **Sales.Api**: Public Web API hosting Catalog and Orders as feature folders (`Features/Catalog`, `Features/Orders`), with an `ICatalogItemLookup` seam so either slice can be extracted into a separate module or service later.
 - **Sales.Web**: Public ASP.NET Core Razor Pages web app authenticating with OIDC (`sales-web`) and calling `Sales.Api` with automatic user access token relay.
 - **Sales.Spa.Bff & Sales.Spa.Client**: Public React + TypeScript + Vite SPA hosted behind an ASP.NET Core YARP Backend-for-Frontend (`sales-spa-bff`), keeping OAuth tokens out of the browser.
 - **AppHost / ServiceDefaults**: .NET Aspire orchestration and shared service defaults (OpenTelemetry, health checks, resilience).
@@ -119,11 +119,7 @@ The `/Admin` section is restricted to users in the `SysAdmin` role and provides 
 ├── src/
 │   ├── IdentityServerProject/               # Duende IdentityServer host & /Admin Razor Pages UI
 │   ├── IdentityServerProject.Admin.Services/ # Domain services, validation & audit logic for Admin UI
-│   ├── Sales.Api/                           # Public modular monolith Web API
-│   ├── Sales.Modules.Shared/                # Shared module contracts & auth policies
-│   ├── Sales.Modules.Catalog.Contracts/     # Cross-module Catalog contracts
-│   ├── Sales.Modules.Catalog/               # Catalog bounded-context module
-│   ├── Sales.Modules.Orders/                # Orders bounded-context module
+│   ├── Sales.Api/                           # Public Web API (Features/Catalog, Features/Orders)
 │   ├── Sales.Web/                           # Public Razor Pages web application
 │   ├── Sales.Spa.Bff/                       # Public YARP Backend-for-Frontend for the SPA
 │   ├── Sales.Spa.Client/                    # React + TypeScript + Vite SPA
@@ -132,7 +128,7 @@ The `/Admin` section is restricted to users in the `SysAdmin` role and provides 
 ├── tests/
 │   ├── unit/
 │   │   ├── IdentityServerProject.Admin.UnitTests/ # Page models, services and policies, with no host or database server
-│   │   └── Sales.Api.UnitTests/                   # Module boundary and store unit tests
+│   │   └── Sales.Api.UnitTests/                   # API feature store and policy unit tests
 │   ├── integration/
 │   │   ├── IdentityServerProject.Admin.IntegrationTests/ # Hosted app (WebApplicationFactory) and SQL Server (Testcontainers)
 │   │   └── Sales.Platform.IntegrationTests/              # Public API, Razor Web, and SPA BFF integration tests
@@ -240,7 +236,7 @@ serving, so a fresh clone needs no migration-bundle step and no manual port disc
 | Service | Port / URL | Description |
 |---|---|---|
 | **IdentityServer Host** | `https://localhost:7201` | OIDC discovery endpoint (`/.well-known/openid-configuration`) & Admin Console (`/Admin`) |
-| **Sales.Api** | `https://localhost:7202` | Public modular monolith API (`/api/v1/catalog/items`, `/api/v1/orders`) |
+| **Sales.Api** | `https://localhost:7202` | Public Web API (`/api/v1/catalog/items`, `/api/v1/orders`) |
 | **Sales.Web** | `https://localhost:7203` | Public Razor Pages web app (`sales-web` client) |
 | **Sales.Spa.Bff** | `https://localhost:7204` | Public React + TypeScript SPA behind YARP BFF (`sales-spa-bff` client) |
 | **Aspire Dashboard** | `https://localhost:17256` | Telemetry, logs, and distributed application management |

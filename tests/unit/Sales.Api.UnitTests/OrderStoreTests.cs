@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Time.Testing;
-using Sales.Modules.Catalog;
-using Sales.Modules.Orders;
+using Sales.Api.Features.Catalog;
+using Sales.Api.Features.Orders;
 using Xunit.Abstractions;
 
 namespace Sales.Api.UnitTests;
