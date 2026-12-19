@@ -70,9 +70,9 @@ public sealed class EfIdentityUserAdministrationStore(
     public async Task<UserUnlockOutcome> UnlockUserAsync(
         UserId userId, CancellationToken cancellationToken = default)
     {
-        string userIdStr = userId.Value ?? string.Empty;
-        ApplicationUser? user = await _userManager.FindByIdAsync(userIdStr);
-        if (user is null) return new UserUnlockOutcome(UserUnlockResult.NotFound, userIdStr);
+        string userIdValue = userId.Value ?? string.Empty;
+        ApplicationUser? user = await _userManager.FindByIdAsync(userIdValue);
+        if (user is null) return new UserUnlockOutcome(UserUnlockResult.NotFound, userIdValue);
 
         string targetName = user.UserName ?? user.Id;
 
@@ -116,8 +116,8 @@ public sealed class EfIdentityUserAdministrationStore(
     public async Task<UserAccountDetails?> FindUserDetailsAsync(UserId userId,
         CancellationToken cancellationToken = default)
     {
-        string userIdStr = userId.Value ?? string.Empty;
-        ApplicationUser? user = await _userManager.FindByIdAsync(userIdStr);
+        string userIdValue = userId.Value ?? string.Empty;
+        ApplicationUser? user = await _userManager.FindByIdAsync(userIdValue);
         if (user is null) return null;
 
         var assignedRoles = (await _userManager.GetRolesAsync(user)).OrderBy(r => r).ToList();
@@ -142,11 +142,11 @@ public sealed class EfIdentityUserAdministrationStore(
     public Task<RoleAdditionOutcome> AddRoleAsync(UserId userId, string role,
         CancellationToken cancellationToken = default)
     {
-        string userIdStr = userId.Value ?? string.Empty;
+        string userIdValue = userId.Value ?? string.Empty;
 
         return ExecuteWithUserAsync(
-            userIdStr,
-            () => new RoleAdditionOutcome(RoleAdditionStatus.UserNotFound, userIdStr, null),
+            userIdValue,
+            () => new RoleAdditionOutcome(RoleAdditionStatus.UserNotFound, userIdValue, null),
             async (user, targetName) =>
             {
                 if (!await _roleManager.RoleExistsAsync(role))
@@ -175,19 +175,19 @@ public sealed class EfIdentityUserAdministrationStore(
         UserId? actingUserId,
         CancellationToken cancellationToken = default)
     {
-        string userIdStr = userId.Value ?? string.Empty;
-        string? actingUserIdStr = actingUserId?.Value;
+        string userIdValue = userId.Value ?? string.Empty;
+        string? actingUserIdValue = actingUserId?.Value;
 
         return ExecuteWithRetryAsync(async () =>
         {
             await using IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(
                 IsolationLevel.Serializable, cancellationToken);
 
-            ApplicationUser? user = await _userManager.FindByIdAsync(userIdStr);
+            ApplicationUser? user = await _userManager.FindByIdAsync(userIdValue);
             if (user is null)
             {
                 await transaction.RollbackAsync(cancellationToken);
-                return new RoleRemovalOutcome(RoleRemovalStatus.UserNotFound, userIdStr, false, null);
+                return new RoleRemovalOutcome(RoleRemovalStatus.UserNotFound, userIdValue, false, null);
             }
 
             string targetName = user.UserName ?? user.Id;
@@ -206,24 +206,12 @@ public sealed class EfIdentityUserAdministrationStore(
                 return new RoleRemovalOutcome(RoleRemovalStatus.Succeeded, targetName, false, null);
             }
 
-            bool isProtectedRole =
-                string.Equals(roleEntity.Name, protectedRoleName, StringComparison.OrdinalIgnoreCase);
-            if (isProtectedRole && IsSelfAction(actingUserIdStr, user.Id))
+            RoleRemovalStatus? blockedStatus = await FindProtectedRoleRemovalBlockAsync(
+                user, roleEntity, protectedRoleName, actingUserIdValue, cancellationToken);
+            if (blockedStatus is not null)
             {
                 await transaction.RollbackAsync(cancellationToken);
-                return new RoleRemovalOutcome(RoleRemovalStatus.SelfDemotionBlocked, targetName, false, null);
-            }
-
-            if (isProtectedRole)
-            {
-                int protectedMemberCount = await _dbContext.UserRoles
-                    .CountAsync(ur => ur.RoleId == roleEntity.Id, cancellationToken);
-                if (protectedMemberCount <= 1)
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                    return new RoleRemovalOutcome(RoleRemovalStatus.LastProtectedMemberBlocked, targetName, false,
-                        null);
-                }
+                return new RoleRemovalOutcome(blockedStatus.Value, targetName, false, null);
             }
 
             IdentityResult result = await _userManager.RemoveFromRoleAsync(user, roleEntity.Name!);
@@ -241,16 +229,40 @@ public sealed class EfIdentityUserAdministrationStore(
         });
     }
 
+    /// <summary>
+    ///     Returns why removing <paramref name="role" /> from <paramref name="user" /> must be refused, or
+    ///     <see langword="null" /> when it may proceed. Only the protected role is guarded: an administrator
+    ///     cannot demote themselves, and the last member cannot be removed. Must run inside the caller's
+    ///     serializable transaction so the member count cannot change before the removal commits.
+    /// </summary>
+    private async Task<RoleRemovalStatus?> FindProtectedRoleRemovalBlockAsync(
+        ApplicationUser user,
+        IdentityRole role,
+        string protectedRoleName,
+        string? actingUserId,
+        CancellationToken cancellationToken)
+    {
+        if (!string.Equals(role.Name, protectedRoleName, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        if (IsSelfAction(actingUserId, user.Id))
+            return RoleRemovalStatus.SelfDemotionBlocked;
+
+        int protectedMemberCount = await _dbContext.UserRoles
+            .CountAsync(ur => ur.RoleId == role.Id, cancellationToken);
+        return protectedMemberCount <= 1 ? RoleRemovalStatus.LastProtectedMemberBlocked : null;
+    }
+
     public Task<ClaimMutationOutcome> AddClaimAsync(
         UserId userId, UserClaim claim, CancellationToken cancellationToken = default)
     {
         string claimType = claim.Type ?? string.Empty;
         string claimValue = claim.Value ?? string.Empty;
-        string userIdStr = userId.Value ?? string.Empty;
+        string userIdValue = userId.Value ?? string.Empty;
 
         return ExecuteWithUserAsync(
-            userIdStr,
-            () => new ClaimMutationOutcome(ClaimMutationStatus.UserNotFound, userIdStr, null),
+            userIdValue,
+            () => new ClaimMutationOutcome(ClaimMutationStatus.UserNotFound, userIdValue, null),
             (user, targetName) => ExecuteIdentityTransactionAsync(
                 async () =>
                 {
@@ -264,7 +276,7 @@ public sealed class EfIdentityUserAdministrationStore(
                 async () =>
                 {
                     bool alreadyExists = await _dbContext.UserClaims.AnyAsync(
-                        existingClaim => existingClaim.UserId == userIdStr
+                        existingClaim => existingClaim.UserId == userIdValue
                                          && existingClaim.ClaimType == claimType
                                          && existingClaim.ClaimValue == claimValue,
                         cancellationToken);
@@ -280,11 +292,11 @@ public sealed class EfIdentityUserAdministrationStore(
     {
         string claimType = claim.Type ?? string.Empty;
         string claimValue = claim.Value ?? string.Empty;
-        string userIdStr = userId.Value ?? string.Empty;
+        string userIdValue = userId.Value ?? string.Empty;
 
         return ExecuteWithUserAsync(
-            userIdStr,
-            () => new ClaimMutationOutcome(ClaimMutationStatus.UserNotFound, userIdStr, null),
+            userIdValue,
+            () => new ClaimMutationOutcome(ClaimMutationStatus.UserNotFound, userIdValue, null),
             (user, targetName) => ExecuteIdentityTransactionAsync(
                 async () =>
                 {
@@ -301,23 +313,23 @@ public sealed class EfIdentityUserAdministrationStore(
     public Task<SecurityStampRotationOutcome> RotateSecurityStampAsync(
         UserActionContext context, CancellationToken cancellationToken = default)
     {
-        string userIdStr = context.Target.Value ?? string.Empty;
-        string? actingUserIdStr = context.ActingUser?.Value;
+        string userIdValue = context.Target.Value ?? string.Empty;
+        string? actingUserIdValue = context.ActingUser?.Value;
 
         return ExecuteWithRetryAsync(async () =>
         {
             await using IDbContextTransaction transaction =
                 await _dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-            ApplicationUser? user = await _userManager.FindByIdAsync(userIdStr);
+            ApplicationUser? user = await _userManager.FindByIdAsync(userIdValue);
             if (user is null)
             {
                 await transaction.RollbackAsync(cancellationToken);
-                return new SecurityStampRotationOutcome(SecurityStampRotationStatus.UserNotFound, userIdStr);
+                return new SecurityStampRotationOutcome(SecurityStampRotationStatus.UserNotFound, userIdValue);
             }
 
             string targetName = user.UserName ?? user.Id;
-            if (IsSelfAction(actingUserIdStr, user.Id))
+            if (IsSelfAction(actingUserIdValue, user.Id))
             {
                 await transaction.RollbackAsync(cancellationToken);
                 return new SecurityStampRotationOutcome(SecurityStampRotationStatus.SelfActionBlocked, targetName);
@@ -336,11 +348,11 @@ public sealed class EfIdentityUserAdministrationStore(
     public Task<PasswordResetOutcome> ResetPasswordAsync(
         UserId userId, string newPassword, CancellationToken cancellationToken = default)
     {
-        string userIdStr = userId.Value ?? string.Empty;
+        string userIdValue = userId.Value ?? string.Empty;
 
         return ExecuteWithUserAsync(
-            userIdStr,
-            () => new PasswordResetOutcome(PasswordResetStatus.UserNotFound, userIdStr, null),
+            userIdValue,
+            () => new PasswordResetOutcome(PasswordResetStatus.UserNotFound, userIdValue, null),
             (user, targetName) => ExecuteIdentityTransactionAsync(
                 async () =>
                 {
@@ -356,14 +368,14 @@ public sealed class EfIdentityUserAdministrationStore(
     public Task<UserSuspendOutcome> SuspendUserAsync(
         UserActionContext context, CancellationToken cancellationToken = default)
     {
-        string userIdStr = context.Target.Value ?? string.Empty;
-        string? actingUserIdStr = context.ActingUser?.Value;
+        string userIdValue = context.Target.Value ?? string.Empty;
+        string? actingUserIdValue = context.ActingUser?.Value;
 
         return ExecuteWithUserAsync(
-            userIdStr,
-            () => new UserSuspendOutcome(UserSuspendStatus.UserNotFound, userIdStr),
+            userIdValue,
+            () => new UserSuspendOutcome(UserSuspendStatus.UserNotFound, userIdValue),
             (user, targetName) =>
-                IsSelfAction(actingUserIdStr, user.Id)
+                IsSelfAction(actingUserIdValue, user.Id)
                     ? Task.FromResult(new UserSuspendOutcome(UserSuspendStatus.SelfActionBlocked, targetName))
                     : ExecuteIdentityTransactionAsync(
                         () => _userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue),
@@ -375,14 +387,14 @@ public sealed class EfIdentityUserAdministrationStore(
     public Task<UserDeleteOutcome> DeleteUserAsync(
         UserActionContext context, CancellationToken cancellationToken = default)
     {
-        string userIdStr = context.Target.Value ?? string.Empty;
-        string? actingUserIdStr = context.ActingUser?.Value;
+        string userIdValue = context.Target.Value ?? string.Empty;
+        string? actingUserIdValue = context.ActingUser?.Value;
 
         return ExecuteWithUserAsync(
-            userIdStr,
-            () => new UserDeleteOutcome(UserDeleteStatus.UserNotFound, userIdStr),
+            userIdValue,
+            () => new UserDeleteOutcome(UserDeleteStatus.UserNotFound, userIdValue),
             (user, targetName) =>
-                IsSelfAction(actingUserIdStr, user.Id)
+                IsSelfAction(actingUserIdValue, user.Id)
                     ? Task.FromResult(new UserDeleteOutcome(UserDeleteStatus.SelfActionBlocked, targetName))
                     : ExecuteIdentityTransactionAsync(
                         // Note: Since DeleteAsync doesn't always automatically persist everything depending on how
