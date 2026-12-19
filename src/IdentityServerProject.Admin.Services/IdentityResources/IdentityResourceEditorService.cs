@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IdentityServerProject.Services.IdentityResources;
 
-public class IdentityResourceEditorService(
+public sealed class IdentityResourceEditorService(
     ConfigurationDbContext configurationDbContext,
     IAuditWriter auditWriter,
     IConfigurationStoreCacheInvalidator cacheInvalidator) : IIdentityResourceEditorService

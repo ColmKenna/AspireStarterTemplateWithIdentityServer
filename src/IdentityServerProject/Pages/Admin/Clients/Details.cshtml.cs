@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace IdentityServerProject.Pages.Admin.Clients;
 
-public class DetailsModel(IClientOverviewService clientOverviewService) : PageModel
+public sealed class DetailsModel(IClientOverviewService clientOverviewService) : PageModel
 {
     private readonly IClientOverviewService _clientOverviewService = clientOverviewService;
 

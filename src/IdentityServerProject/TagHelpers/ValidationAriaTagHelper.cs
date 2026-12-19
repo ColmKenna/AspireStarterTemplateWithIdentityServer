@@ -19,7 +19,7 @@ namespace IdentityServerProject.TagHelpers;
 [HtmlTargetElement("input", Attributes = "name,asp-validation-error-id")]
 [HtmlTargetElement("select", Attributes = "name,asp-validation-error-id")]
 [HtmlTargetElement("textarea", Attributes = "name,asp-validation-error-id")]
-public class ValidationAriaTagHelper : TagHelper
+public sealed class ValidationAriaTagHelper : TagHelper
 {
     /// <summary>
     ///     Run after built-in ASP.NET Core form TagHelpers so generated <c>id</c> and <c>name</c>
@@ -217,7 +217,7 @@ public class ValidationAriaTagHelper : TagHelper
 ///     <see cref="ValidationAriaTagHelper" />.
 /// </summary>
 [HtmlTargetElement("span", Attributes = "asp-validation-for")]
-public class ValidationMessageIdTagHelper : TagHelper
+public sealed class ValidationMessageIdTagHelper : TagHelper
 {
     public override int Order => 1000;
 

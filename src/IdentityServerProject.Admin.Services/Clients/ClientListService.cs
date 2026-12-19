@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IdentityServerProject.Services.Clients;
 
-public class ClientListService(ConfigurationDbContext configurationDbContext) : IClientListService
+public sealed class ClientListService(ConfigurationDbContext configurationDbContext) : IClientListService
 {
     private const string GrantTypeAuthorizationCode = "authorization_code";
     private const string GrantTypeClientCredentials = "client_credentials";

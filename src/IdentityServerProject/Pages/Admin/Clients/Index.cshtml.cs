@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 
 namespace IdentityServerProject.Pages.Admin.Clients;
 
-public class IndexModel : PageModel
+public sealed class IndexModel : PageModel
 {
     private readonly IClientListService _clientListService;
     private readonly AdminConsoleOptions _options;

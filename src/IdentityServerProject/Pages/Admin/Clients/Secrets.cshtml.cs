@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace IdentityServerProject.Pages.Admin.Clients;
 
-public class SecretsModel(
+public sealed class SecretsModel(
     IClientSecretsService clientSecretsService,
     ISecretRevealService secretRevealService) : PageModel
 {

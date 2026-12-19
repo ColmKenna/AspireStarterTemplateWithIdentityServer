@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 
 namespace IdentityServerProject.Pages.Admin.Grants;
 
-public class IndexModel : PageModel
+public sealed class IndexModel : PageModel
 {
     private readonly IGrantListService _grantListService;
     private readonly AdminConsoleOptions _options;

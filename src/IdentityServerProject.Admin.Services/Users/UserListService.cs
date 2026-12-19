@@ -2,7 +2,7 @@ using IdentityServerProject.Services.AuditLogs;
 
 namespace IdentityServerProject.Services.Users;
 
-public class UserListService(
+public sealed class UserListService(
     IIdentityUserAdministrationStore store,
     IAuditWriter auditWriter) : IUserListService
 {

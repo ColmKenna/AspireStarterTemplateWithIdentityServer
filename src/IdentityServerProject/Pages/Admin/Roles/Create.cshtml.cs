@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace IdentityServerProject.Pages.Admin.Roles;
 
-public class CreateModel(IRoleService roleService) : PageModel
+public sealed class CreateModel(IRoleService roleService) : PageModel
 {
     private readonly IRoleService _roleService = roleService;
 
@@ -36,7 +36,7 @@ public class CreateModel(IRoleService roleService) : PageModel
         return RedirectToPage("./Index");
     }
 
-    public class InputModel
+    public sealed class InputModel
     {
         [Required(ErrorMessage = "Role Name is required")]
         [StringLength(ValidationConstants.MaxNameLength, ErrorMessage = "Role Name must not exceed 200 characters")]

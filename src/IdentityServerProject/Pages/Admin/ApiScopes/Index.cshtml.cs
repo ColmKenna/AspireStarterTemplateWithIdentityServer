@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 
 namespace IdentityServerProject.Pages.Admin.ApiScopes;
 
-public class IndexModel : PageModel
+public sealed class IndexModel : PageModel
 {
     private readonly IApiScopeListService _apiScopeListService;
     private readonly AdminConsoleOptions _options;

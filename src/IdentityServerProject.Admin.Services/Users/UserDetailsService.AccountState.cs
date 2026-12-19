@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace IdentityServerProject.Services.Users;
 
-public partial class UserDetailsService
+public sealed partial class UserDetailsService
 {
     public Task<PasswordResetResult> ResetPasswordAsync(UserId userId, string newPassword,
         CancellationToken cancellationToken = default) =>

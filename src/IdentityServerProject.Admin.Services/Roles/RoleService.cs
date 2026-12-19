@@ -3,7 +3,7 @@ using IdentityServerProject.Services.Validation;
 
 namespace IdentityServerProject.Services.Roles;
 
-public class RoleService(
+public sealed class RoleService(
     IRoleAdministrationStore store,
     IAuditWriter auditWriter) : IRoleService
 {

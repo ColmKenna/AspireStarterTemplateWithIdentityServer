@@ -8,7 +8,7 @@ using static Duende.IdentityServer.Models.HashExtensions;
 
 namespace IdentityServerProject.Services.Apis;
 
-public partial class ApiResourceEditorService
+public sealed partial class ApiResourceEditorService
 {
     public Task<ApiResourceAddSecretResult> AddSecretAsync(
         CreateSecretCommand command,

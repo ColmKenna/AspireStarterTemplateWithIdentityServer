@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace IdentityServerProject.Pages.Admin.Clients;
 
-public class AuthenticationInputModel
+public sealed class AuthenticationInputModel
 {
     public bool RequirePkce { get; set; }
     public bool RequireClientSecret { get; set; }
@@ -34,7 +34,7 @@ public class AuthenticationInputModel
     public bool BackChannelLogoutSessionRequired { get; set; }
 }
 
-public class AuthenticationModel(
+public sealed class AuthenticationModel(
     IClientAuthenticationService clientAuthenticationService,
     BackChannelLogoutPolicy? backChannelLogoutPolicy = null) : PageModel
 {

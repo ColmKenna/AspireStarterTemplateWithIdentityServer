@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace IdentityServerProject.Pages.Admin.IdentityResources;
 
-public class EditInputModel
+public sealed class EditInputModel
 {
     [StringLength(200)]
     [Display(Name = "Display Name")]
@@ -26,7 +26,7 @@ public class EditInputModel
     public bool ShowInDiscoveryDocument { get; set; }
 }
 
-public class EditModel(IIdentityResourceEditorService editorService) : PageModel
+public sealed class EditModel(IIdentityResourceEditorService editorService) : PageModel
 {
     private readonly IIdentityResourceEditorService _editorService = editorService;
 
@@ -217,7 +217,7 @@ public class EditModel(IIdentityResourceEditorService editorService) : PageModel
         ShowInDiscoveryDocument = editor.ShowInDiscoveryDocument
     };
 
-    public class ClaimInputModel
+    public sealed class ClaimInputModel
     {
         [StringLength(ValidationConstants.MaxClaimTypeLength)]
         public string? ClaimType { get; set; }

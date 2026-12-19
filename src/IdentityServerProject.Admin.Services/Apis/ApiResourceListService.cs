@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IdentityServerProject.Services.Apis;
 
-public class ApiResourceListService(ConfigurationDbContext configurationDbContext) : IApiResourceListService
+public sealed class ApiResourceListService(ConfigurationDbContext configurationDbContext) : IApiResourceListService
 {
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
 

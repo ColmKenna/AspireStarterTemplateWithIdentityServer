@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace IdentityServerProject.Services.ApiScopes;
 
-public class ApiScopeListService(
+public sealed class ApiScopeListService(
     ConfigurationDbContext configurationDbContext,
     IScopeUsageService scopeUsageService,
     IAuditWriter auditWriter,

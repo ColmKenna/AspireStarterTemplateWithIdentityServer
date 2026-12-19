@@ -11,7 +11,7 @@ using Client = Duende.IdentityServer.EntityFramework.Entities.Client;
 
 namespace IdentityServerProject.Services.Clients;
 
-public partial class ClientDetailsService
+public sealed partial class ClientDetailsService
 {
     public async Task<ClientSecretsModel?> GetClientSecretsAsync(ClientId clientId,
         CancellationToken cancellationToken = default)

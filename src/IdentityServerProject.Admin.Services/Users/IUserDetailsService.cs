@@ -3,7 +3,7 @@ using IdentityServerProject.Services.Validation;
 
 namespace IdentityServerProject.Services.Users;
 
-public class UserClaimSummary
+public sealed class UserClaimSummary
 {
     public required string Type { get; set; }
     public required string Value { get; set; }
@@ -16,7 +16,7 @@ public class UserClaimSummary
     public bool IsReserved { get; set; }
 }
 
-public class UserDetailsModel
+public sealed class UserDetailsModel
 {
     public required string Id { get; set; }
     public required string UserName { get; set; }
@@ -35,7 +35,7 @@ public class UserDetailsModel
     public bool IsCurrentUser { get; set; }
 }
 
-public class RoleChangeResult
+public sealed class RoleChangeResult
 {
     public bool Success => Status == AdminMutationStatus.Succeeded;
     public AdminMutationStatus Status { get; set; }
@@ -60,7 +60,7 @@ public class RoleChangeResult
         };
 }
 
-public class ClaimChangeResult
+public sealed class ClaimChangeResult
 {
     public bool Success { get; set; }
     public string? ErrorMessage { get; set; }
@@ -71,7 +71,7 @@ public class ClaimChangeResult
         new() { Success = false, ErrorMessage = errorMessage };
 }
 
-public class UserAccessRevokeResult
+public sealed class UserAccessRevokeResult
 {
     public bool Success { get; set; }
     public string? ErrorMessage { get; set; }
@@ -155,7 +155,7 @@ public interface IUserDetailsService
     Task<UserDeleteResult> DeleteUserAsync(UserActionContext context, CancellationToken cancellationToken = default);
 }
 
-public class PasswordResetResult
+public sealed class PasswordResetResult
 {
     public bool Success { get; set; }
     public string? ErrorMessage { get; set; }
@@ -168,7 +168,7 @@ public class PasswordResetResult
         new() { Success = false, ErrorMessage = errorMessage };
 }
 
-public class UserSuspendResult
+public sealed class UserSuspendResult
 {
     public bool Success { get; set; }
     public string? ErrorMessage { get; set; }
@@ -179,7 +179,7 @@ public class UserSuspendResult
         new() { Success = false, ErrorMessage = errorMessage };
 }
 
-public class UserDeleteResult
+public sealed class UserDeleteResult
 {
     public bool Success { get; set; }
     public string? ErrorMessage { get; set; }

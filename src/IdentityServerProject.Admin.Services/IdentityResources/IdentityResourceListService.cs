@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace IdentityServerProject.Services.IdentityResources;
 
-public class IdentityResourceListService(
+public sealed class IdentityResourceListService(
     ConfigurationDbContext configurationDbContext,
     IScopeUsageService scopeUsageService,
     IAuditWriter auditWriter,

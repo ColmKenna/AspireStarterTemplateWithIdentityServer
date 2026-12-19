@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace IdentityServerProject.Pages.Consent;
 
-public class IndexModel(
+public sealed class IndexModel(
     IIdentityServerInteractionService interaction,
     IEventService events) : PageModel
 {

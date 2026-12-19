@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace IdentityServerProject.Pages.Admin.Users;
 
-public class DetailsModel(IUserDetailsService userDetailsService) : PageModel
+public sealed class DetailsModel(IUserDetailsService userDetailsService) : PageModel
 {
     private readonly IUserDetailsService _userDetailsService = userDetailsService;
 

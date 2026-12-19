@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace IdentityServerProject.Pages.Admin.IdentityResources;
 
-public class CreateInputModel
+public sealed class CreateInputModel
 {
     [Required(ErrorMessage = "Resource name is required")]
     [StringLength(200, ErrorMessage = "Resource name must not exceed 200 characters")]
@@ -32,7 +32,7 @@ public class CreateInputModel
     public List<string> UserClaims { get; set; } = new();
 }
 
-public class CreateModel(IIdentityResourceEditorService identityResourceEditorService) : PageModel
+public sealed class CreateModel(IIdentityResourceEditorService identityResourceEditorService) : PageModel
 {
     private readonly IIdentityResourceEditorService _identityResourceEditorService = identityResourceEditorService;
 

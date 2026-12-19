@@ -5,7 +5,7 @@ using IdentityServerProject.Services.Validation;
 
 namespace IdentityServerProject.Services.Apis;
 
-public partial class ApiResourceEditorService
+public sealed partial class ApiResourceEditorService
 {
     public Task<AdminMutationResult> AddClaimAsync(AddApiResourceClaimCommand command,
         CancellationToken cancellationToken = default) =>

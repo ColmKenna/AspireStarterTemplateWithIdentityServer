@@ -3,7 +3,7 @@ using IdentityServerProject.Services.Validation;
 
 namespace IdentityServerProject.Services.Users;
 
-public partial class UserDetailsService
+public sealed partial class UserDetailsService
 {
     public Task<ClaimChangeResult> AddClaimAsync(UserId userId, UserClaim claim,
         CancellationToken cancellationToken = default) =>

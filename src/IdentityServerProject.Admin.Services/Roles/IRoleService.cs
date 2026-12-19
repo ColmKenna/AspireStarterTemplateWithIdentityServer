@@ -2,7 +2,7 @@ using IdentityServerProject.Services.Validation;
 
 namespace IdentityServerProject.Services.Roles;
 
-public class RoleCreateResult
+public sealed class RoleCreateResult
 {
     public bool Success { get; set; }
     public RoleId? RoleId { get; set; }

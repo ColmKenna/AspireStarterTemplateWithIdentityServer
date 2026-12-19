@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace IdentityServerProject.Pages.Admin.Clients;
 
-public class CreateModel(
+public sealed class CreateModel(
     IClientCreateService clientCreateService,
     IClientPresetService clientPresetService,
     ISecretRevealService secretRevealService) : PageModel

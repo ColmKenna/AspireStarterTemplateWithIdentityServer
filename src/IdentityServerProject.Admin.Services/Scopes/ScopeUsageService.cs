@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IdentityServerProject.Services.Scopes;
 
-public class ScopeUsageService(ConfigurationDbContext configurationDbContext) : IScopeUsageService
+public sealed class ScopeUsageService(ConfigurationDbContext configurationDbContext) : IScopeUsageService
 {
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
 

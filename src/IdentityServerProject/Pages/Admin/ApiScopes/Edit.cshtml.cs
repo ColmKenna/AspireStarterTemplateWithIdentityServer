@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace IdentityServerProject.Pages.Admin.ApiScopes;
 
-public class EditInputModel
+public sealed class EditInputModel
 {
     [StringLength(200)]
     [Display(Name = "Display Name")]
@@ -25,7 +25,7 @@ public class EditInputModel
     public bool ShowInDiscoveryDocument { get; set; } = true;
 }
 
-public class EditModel(IApiScopeEditorService apiScopeEditorService) : PageModel
+public sealed class EditModel(IApiScopeEditorService apiScopeEditorService) : PageModel
 {
     private readonly IApiScopeEditorService _apiScopeEditorService = apiScopeEditorService;
 
@@ -155,7 +155,7 @@ public class EditModel(IApiScopeEditorService apiScopeEditorService) : PageModel
         ShowInDiscoveryDocument = editor.ShowInDiscoveryDocument
     };
 
-    public class ClaimInputModel
+    public sealed class ClaimInputModel
     {
         [StringLength(ValidationConstants.MaxClaimTypeLength)]
         public string? ClaimType { get; set; }

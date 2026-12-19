@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace IdentityServerProject.Pages.Admin.Apis;
 
-public class EditorModel : PageModel
+public sealed class EditorModel : PageModel
 {
     private readonly IApiResourceEditorService _apiResourceEditorService;
     private readonly ISecretRevealService _secretRevealService;
@@ -358,7 +358,7 @@ public class EditorModel : PageModel
         public const string Delete = "DELETE";
     }
 
-    public class BasicsInputModel
+    public sealed class BasicsInputModel
     {
         [StringLength(ValidationConstants.MaxNameLength)]
         public string Name { get; set; } = string.Empty;
@@ -370,7 +370,7 @@ public class EditorModel : PageModel
         public string? Description { get; set; }
     }
 
-    public class SecretInputModel
+    public sealed class SecretInputModel
     {
         [StringLength(ValidationConstants.MaxSecretDescriptionLength)]
         public string? Description { get; set; }
@@ -378,12 +378,12 @@ public class EditorModel : PageModel
         public DateTime? Expiration { get; set; }
     }
 
-    public class AttachScopeInputModel
+    public sealed class AttachScopeInputModel
     {
         public string ScopeName { get; set; } = string.Empty;
     }
 
-    public class CreateScopeInputModel
+    public sealed class CreateScopeInputModel
     {
         [StringLength(ValidationConstants.MaxScopeNameLength)]
         public string ScopeName { get; set; } = string.Empty;
@@ -392,7 +392,7 @@ public class EditorModel : PageModel
         public string? ScopeDisplayName { get; set; }
     }
 
-    public class ClaimInputModel
+    public sealed class ClaimInputModel
     {
         [StringLength(ValidationConstants.MaxClaimTypeLength)]
         public string ClaimType { get; set; } = string.Empty;

@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace IdentityServerProject.Pages.Admin.Keys;
 
-public class IndexModel(IKeyMaterialService keyMaterialService) : PageModel
+public sealed class IndexModel(IKeyMaterialService keyMaterialService) : PageModel
 {
     private readonly IKeyMaterialService _keyMaterialService = keyMaterialService;
 

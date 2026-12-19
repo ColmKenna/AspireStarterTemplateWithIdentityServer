@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 
 namespace IdentityServerProject.Pages.Admin.AuditLogs;
 
-public class IndexModel : PageModel
+public sealed class IndexModel : PageModel
 {
     private readonly IAuditLogListService _auditLogListService;
     private readonly AdminConsoleOptions _options;

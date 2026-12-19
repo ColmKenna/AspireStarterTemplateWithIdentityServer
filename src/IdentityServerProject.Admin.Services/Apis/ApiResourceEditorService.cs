@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IdentityServerProject.Services.Apis;
 
-public partial class ApiResourceEditorService : IApiResourceEditorService
+public sealed partial class ApiResourceEditorService : IApiResourceEditorService
 {
     private readonly CategoryAuditHelper _audit;
     private readonly IAuditWriter _auditWriter;

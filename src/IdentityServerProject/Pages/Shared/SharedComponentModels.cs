@@ -53,14 +53,14 @@ public static class SafeMarkupBody
     }
 }
 
-public class AuthCardHeaderModel(string brandSubtitle, string title, string? description = null)
+public sealed class AuthCardHeaderModel(string brandSubtitle, string title, string? description = null)
 {
     public string BrandSubtitle { get; } = brandSubtitle;
     public string Title { get; } = title;
     public string? Description { get; } = description;
 }
 
-public class SecretRevealBannerModel(
+public sealed class SecretRevealBannerModel(
     string? secretValue,
     string? clientId = null,
     string? description = null,
@@ -76,7 +76,7 @@ public class SecretRevealBannerModel(
     public IReadOnlyList<string> DescriptionArgs { get; } = descriptionArgs ?? [];
 }
 
-public class UriInputSectionModel(
+public sealed class UriInputSectionModel(
     string label,
     string inputName,
     string containerId,
@@ -100,7 +100,7 @@ public class UriInputSectionModel(
 /// </summary>
 public sealed record ModalHiddenField(string Name, string? Id = null, string? Value = null);
 
-public class ConfirmationModalModel
+public sealed class ConfirmationModalModel
 {
     public string DialogId { get; }
     public string Title { get; }
@@ -178,7 +178,7 @@ public class ConfirmationModalModel
     }
 }
 
-public class BackLinkModel(
+public sealed class BackLinkModel(
     string page = "./Index",
     string text = "Back to list",
     IDictionary<string, string>? routeValues = null)
@@ -188,14 +188,14 @@ public class BackLinkModel(
     public IDictionary<string, string>? RouteValues { get; } = routeValues;
 }
 
-public class ScopeChipItem(string text, bool isLocked = false, string? lockReason = null)
+public sealed class ScopeChipItem(string text, bool isLocked = false, string? lockReason = null)
 {
     public string Text { get; } = text;
     public bool IsLocked { get; } = isLocked;
     public string? LockReason { get; } = lockReason;
 }
 
-public class ScopeChipsRowModel(
+public sealed class ScopeChipsRowModel(
     IReadOnlyList<ScopeChipItem> items,
     string emptyStateText,
     string handlerName,
@@ -238,7 +238,7 @@ public class ScopeChipsRowModel(
 ///     plus a hidden input and a required marker, because it cannot be deselected. Folding that
 ///     branch in would make this partial answer a question it should not know about.
 /// </remarks>
-public class ScopeCheckboxGridModel(
+public sealed class ScopeCheckboxGridModel(
     IEnumerable<string> scopes,
     ICollection<string> selected,
     string legend,
@@ -260,7 +260,7 @@ public class ScopeCheckboxGridModel(
 ///     The single-input filter form on a list page. Clear renders only while a filter is
 ///     active, matching the two multi-field filters that already behaved this way.
 /// </summary>
-public class ListFilterModel(
+public sealed class ListFilterModel(
     string inputId,
     string labelText,
     string placeholder,

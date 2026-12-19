@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace IdentityServerProject.Pages.Admin.Clients;
 
-public class BasicsInputModel
+public sealed class BasicsInputModel
 {
     [Required(ErrorMessage = "Client Name is required")]
     [StringLength(ValidationConstants.MaxNameLength)]
@@ -18,7 +18,7 @@ public class BasicsInputModel
     public string? Description { get; set; }
 }
 
-public class BasicsModel(IClientOverviewService clientOverviewService) : PageModel
+public sealed class BasicsModel(IClientOverviewService clientOverviewService) : PageModel
 {
     private readonly IClientOverviewService _clientOverviewService = clientOverviewService;
 

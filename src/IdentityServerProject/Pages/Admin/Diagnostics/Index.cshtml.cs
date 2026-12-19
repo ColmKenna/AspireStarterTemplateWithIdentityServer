@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace IdentityServerProject.Pages.Admin.Diagnostics;
 
-public class IndexModel(IDiagnosticsService diagnosticsService) : PageModel
+public sealed class IndexModel(IDiagnosticsService diagnosticsService) : PageModel
 {
     private readonly IDiagnosticsService _diagnosticsService = diagnosticsService;
 

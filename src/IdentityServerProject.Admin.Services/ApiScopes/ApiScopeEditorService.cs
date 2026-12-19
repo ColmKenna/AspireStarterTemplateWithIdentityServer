@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IdentityServerProject.Services.ApiScopes;
 
-public class ApiScopeEditorService(
+public sealed class ApiScopeEditorService(
     ConfigurationDbContext configurationDbContext,
     IAuditWriter auditWriter,
     IConfigurationStoreCacheInvalidator cacheInvalidator) : IApiScopeEditorService

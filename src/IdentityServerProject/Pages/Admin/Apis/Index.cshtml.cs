@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 
 namespace IdentityServerProject.Pages.Admin.Apis;
 
-public class IndexModel : PageModel
+public sealed class IndexModel : PageModel
 {
     private readonly IApiResourceListService _apiResourceListService;
     private readonly AdminConsoleOptions _options;
