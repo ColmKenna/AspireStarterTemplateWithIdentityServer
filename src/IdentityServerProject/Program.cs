@@ -223,7 +223,6 @@ else
     X509Certificate2 cert = Pkcs12CertificateLoader.LoadFromFile(resolvedCertPath, certPassword);
     isBuilder.AddSigningCredential(cert);
 
-    HostSecurityConfiguration.ValidateAllowedHosts(builder.Configuration[HostSecurityConfiguration.AllowedHostsKey]);
     HostSecurityConfiguration.ValidateIssuerUri(configuredIssuerUri, requireHttps: true);
 }
 

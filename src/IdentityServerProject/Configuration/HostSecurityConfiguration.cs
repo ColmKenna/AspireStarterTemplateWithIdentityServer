@@ -9,7 +9,7 @@ namespace IdentityServerProject.Configuration;
 /// </summary>
 public static class HostSecurityConfiguration
 {
-    public const string AllowedHostsKey = "AllowedHosts";
+    public const string AllowedHostsKey = AllowedHostsValidation.AllowedHostsKey;
     public const string IssuerUriKey = "IdentityServer:IssuerUri";
     private const int MaxIssuerUriLength = 2048;
 
@@ -17,19 +17,8 @@ public static class HostSecurityConfiguration
     ///     Validates that <c>AllowedHosts</c> is configured with at least one explicit host and
     ///     does not contain any wildcard (<c>*</c>) entry.
     /// </summary>
-    public static void ValidateAllowedHosts(string? configuredAllowedHosts)
-    {
-        if (string.IsNullOrWhiteSpace(configuredAllowedHosts))
-            throw new InvalidOperationException(
-                $"{AllowedHostsKey} is required outside Development and Testing and must list one or more explicit hostnames.");
-
-        string[] entries = configuredAllowedHosts.Split(
-            ';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-        if (entries.Length == 0 || entries.Any(entry => entry.Contains('*', StringComparison.Ordinal)))
-            throw new InvalidOperationException(
-                $"{AllowedHostsKey} must contain explicit hostnames without '*' wildcards outside Development and Testing.");
-    }
+    public static void ValidateAllowedHosts(string? configuredAllowedHosts) =>
+        AllowedHostsValidation.Validate(configuredAllowedHosts);
 
     /// <summary>
     ///     Validates <c>IdentityServer:IssuerUri</c>. Outside Development and Testing
