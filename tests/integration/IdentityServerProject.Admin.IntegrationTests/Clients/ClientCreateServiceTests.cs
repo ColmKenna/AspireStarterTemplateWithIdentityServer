@@ -737,4 +737,39 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
             Assert.Equal(clonedAt.UtcDateTime, Assert.Single(clonedEntity.ClientSecrets).Created);
         });
     }
+
+    public static TheoryData<string, string, string?, string, string> BasicFieldValidationCases => new()
+    {
+        { new string('i', ValidationConstants.MaxClientIdLength + 1), "Name", null, "ClientId",
+            $"Client ID cannot exceed {ValidationConstants.MaxClientIdLength} characters." },
+        { "valid-id", "   ", null, "ClientName", "Client Name is required." },
+        { "valid-id", new string('n', ValidationConstants.MaxNameLength + 1), null, "ClientName",
+            $"Client Name cannot exceed {ValidationConstants.MaxNameLength} characters." },
+        { "valid-id", "Name", new string('d', ValidationConstants.MaxDescriptionLength + 1), "Description",
+            $"Description cannot exceed {ValidationConstants.MaxDescriptionLength} characters." }
+    };
+
+    [Theory]
+    [MemberData(nameof(BasicFieldValidationCases))]
+    public async Task CreateClientAsync_InvalidBasicField_ReportsErrorUnderInputPropertyName(
+        string clientId, string clientName, string? description, string expectedKey, string expectedMessage)
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientCreateService service = sp.GetRequiredService<IClientCreateService>();
+            ClientCreateResult result = await service.CreateClientAsync(new ClientCreateInputModel
+            {
+                ClientId = clientId,
+                ClientName = clientName,
+                Description = description,
+                RequireClientSecret = false,
+                GrantTypes = ["client_credentials"]
+            });
+
+            Assert.False(result.Success);
+            Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+            Assert.True(result.Errors.TryGetValue(expectedKey, out string[]? messages));
+            Assert.Contains(expectedMessage, messages!);
+        });
+    }
 }
