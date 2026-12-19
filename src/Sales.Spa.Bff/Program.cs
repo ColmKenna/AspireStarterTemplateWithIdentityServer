@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Sales.Spa.Bff;
 using Yarp.ReverseProxy.Configuration;
 using Yarp.ReverseProxy.Transforms;
 
@@ -227,7 +228,7 @@ app.MapGet("/bff/user", (HttpContext httpContext, IAntiforgery antiforgery) =>
 
 app.MapGet("/bff/login", (string? returnUrl) =>
     {
-        string safeReturnUrl = IsSafeLocalUrl(returnUrl) ? returnUrl! : "/";
+        string safeReturnUrl = LocalUrlValidator.IsSafeLocalUrl(returnUrl) ? returnUrl! : "/";
         return Results.Challenge(
             new AuthenticationProperties { RedirectUri = safeReturnUrl },
             [OpenIdConnectDefaults.AuthenticationScheme]);
@@ -268,12 +269,6 @@ app.Run();
 static bool IsApiOrBffRequest(PathString path) =>
     path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) ||
     path.StartsWithSegments("/bff", StringComparison.OrdinalIgnoreCase);
-
-static bool IsSafeLocalUrl(string? url) =>
-    !string.IsNullOrEmpty(url) &&
-    url.StartsWith('/') &&
-    !url.StartsWith("//", StringComparison.Ordinal) &&
-    !url.StartsWith("/\\", StringComparison.Ordinal);
 
 namespace Sales.Spa.Bff
 {

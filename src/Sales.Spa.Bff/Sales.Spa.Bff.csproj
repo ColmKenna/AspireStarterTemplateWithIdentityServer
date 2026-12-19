@@ -18,4 +18,8 @@
         <ProjectReference Include="..\ServiceDefaults\ServiceDefaults.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+        <InternalsVisibleTo Include="Sales.Platform.IntegrationTests" />
+    </ItemGroup>
+
 </Project>
