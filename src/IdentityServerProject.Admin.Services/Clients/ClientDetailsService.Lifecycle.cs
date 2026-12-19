@@ -239,7 +239,7 @@ public partial class ClientDetailsService
         string clientName = clientId;
         List<string> corsOrigins = [];
         var outcome = ClientDeleteResult.Failed(
-            "Client not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
+            ClientNotFoundMessage, AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
         DateTimeOffset now = _timeProvider.GetUtcNow();
         try
         {
@@ -260,7 +260,7 @@ public partial class ClientDetailsService
                 if (client is null)
                 {
                     outcome = ClientDeleteResult.Failed(
-                        "Client not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
+                        ClientNotFoundMessage, AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
                     await transaction.RollbackAsync(cancellationToken);
                     return;
                 }
@@ -308,9 +308,9 @@ public partial class ClientDetailsService
     private async Task<ClientDeleteResult> DenyDeleteClientNotFoundAsync(string clientId, CancellationToken cancellationToken)
     {
         await _audit.AuditDeniedAsync(AuditAction.Delete, AuditReasonCode.NotFound, clientId, clientId,
-            "Client not found.", cancellationToken);
+            ClientNotFoundMessage, cancellationToken);
         return ClientDeleteResult.Failed(
-            "Client not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
+            ClientNotFoundMessage, AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
     }
 
     private async Task<ClientDeleteResult> DenyDeleteClientFailedAsync(

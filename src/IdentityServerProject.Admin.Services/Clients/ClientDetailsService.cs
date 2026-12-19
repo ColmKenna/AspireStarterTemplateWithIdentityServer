@@ -27,6 +27,8 @@ public partial class ClientDetailsService(
     private const string GrantTypeImplicit = "implicit";
     private const string GrantTypeDeviceCode = "urn:ietf:params:oauth:grant-type:device_code";
 
+    private const string ClientNotFoundMessage = "Client not found.";
+
     public const string DisabledAtPropertyKey = "admin:disabledAt";
     public const int MinimumDisabledDaysBeforeDelete = 90;
     private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.Client);

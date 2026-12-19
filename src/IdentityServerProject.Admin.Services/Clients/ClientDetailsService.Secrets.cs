@@ -69,7 +69,7 @@ public partial class ClientDetailsService
             return await DenySecretExpirationInPastAsync(clientId, cancellationToken);
 
         string targetName = clientId;
-        var outcome = ClientSecretGenerateResult.Failed("Client not found.");
+        var outcome = ClientSecretGenerateResult.Failed(ClientNotFoundMessage);
         try
         {
             IExecutionStrategy strategy = _configurationDbContext.Database.CreateExecutionStrategy();
@@ -86,7 +86,7 @@ public partial class ClientDetailsService
 
                 if (client is null)
                 {
-                    outcome = ClientSecretGenerateResult.Failed("Client not found.");
+                    outcome = ClientSecretGenerateResult.Failed(ClientNotFoundMessage);
                     await transaction.RollbackAsync(cancellationToken);
                     return;
                 }
@@ -129,8 +129,8 @@ public partial class ClientDetailsService
     private async Task<ClientSecretGenerateResult> DenySecretClientNotFoundAsync(string clientId, CancellationToken cancellationToken)
     {
         await _audit.AuditDeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.NotFound, clientId, clientId,
-            "Client not found.", cancellationToken);
-        return ClientSecretGenerateResult.Failed("Client not found.");
+            ClientNotFoundMessage, cancellationToken);
+        return ClientSecretGenerateResult.Failed(ClientNotFoundMessage);
     }
 
     private async Task<ClientSecretGenerateResult> DenySecretDescriptionTooLongAsync(string clientId, CancellationToken cancellationToken)
@@ -154,8 +154,8 @@ public partial class ClientDetailsService
         string clientId, string targetName, CancellationToken cancellationToken)
     {
         await _audit.AuditDeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.NotFound, clientId, targetName,
-            "Client not found.", cancellationToken);
-        return ClientSecretGenerateResult.Failed("Client not found.");
+            ClientNotFoundMessage, cancellationToken);
+        return ClientSecretGenerateResult.Failed(ClientNotFoundMessage);
     }
 
     public Task<ClientSecretRevokeResult> RevokeClientSecretAsync(ClientId clientId, int secretId,
@@ -175,7 +175,7 @@ public partial class ClientDetailsService
 
         string targetName = clientId;
         var outcome = ClientSecretRevokeResult.Failed(
-            "Client not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
+            ClientNotFoundMessage, AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
         DateTimeOffset utcNow = _timeProvider.GetUtcNow();
         try
         {
@@ -194,7 +194,7 @@ public partial class ClientDetailsService
                 if (client is null)
                 {
                     outcome = ClientSecretRevokeResult.Failed(
-                        "Client not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
+                        ClientNotFoundMessage, AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
                     await transaction.RollbackAsync(cancellationToken);
                     return;
                 }
@@ -248,9 +248,9 @@ public partial class ClientDetailsService
     private async Task<ClientSecretRevokeResult> DenyRevokeSecretClientNotFoundAsync(string clientId, CancellationToken cancellationToken)
     {
         await _audit.AuditDeniedAsync(AuditAction.RevokeSecret, AuditReasonCode.NotFound, clientId, clientId,
-            "Client not found.", cancellationToken);
+            ClientNotFoundMessage, cancellationToken);
         return ClientSecretRevokeResult.Failed(
-            "Client not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
+            ClientNotFoundMessage, AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
     }
 
     private async Task<ClientSecretRevokeResult> DenyRevokeSecretFailedAsync(
