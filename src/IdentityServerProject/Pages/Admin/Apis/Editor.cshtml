@@ -56,9 +56,10 @@
         <form method="post" asp-page-handler="SaveBasics" class="editor-form">
             <input type="hidden" name="Name" value="@Model.Editor.Name"/>
             <div asp-validation-summary="ModelOnly" role="alert" class="validation-summary"></div>
+            <partial name="_RequiredFieldsLegend" />
 
             <div class="form-field">
-                <label class="form-label" for="basics-name">Name</label>
+                <label class="form-label" for="basics-name">Name <span class="required" aria-hidden="true">*</span></label>
                 <input class="form-control" id="basics-name" asp-for="Basics.Name" aria-describedby="basics-name-error"/>
                 <span asp-validation-for="Basics.Name" id="basics-name-error" class="field-validation-error"></span>
             </div>
@@ -167,7 +168,7 @@
 
             <form method="post" asp-page-handler="AddSecret" asp-route-name="@Model.Editor.Name"
                   class="editor-form editor-subform">
-                <h3 class="section-title">Generate a new secret</h3>
+                <h2 class="section-title">Generate a new secret</h2>
                 <div class="form-field">
                     <label class="form-label" for="secret-description">Description (optional)</label>
                     <input class="form-control" id="secret-description" asp-for="Secret.Description" aria-describedby="secret-description-error"/>
@@ -191,7 +192,7 @@
             {
                 <form method="post" asp-page-handler="AttachScope" asp-route-name="@Model.Editor.Name"
                       class="editor-form editor-subform">
-                    <h3 class="section-title">Attach an existing scope</h3>
+                    <h2 class="section-title">Attach an existing scope</h2>
                     <div class="form-field">
                         <label class="form-label" for="attach-scope-name">Scope</label>
                         <select class="form-control" id="attach-scope-name" asp-for="AttachScope.ScopeName" aria-describedby="attach-scope-name-error">
@@ -210,9 +211,10 @@
 
             <form method="post" asp-page-handler="CreateScope" asp-route-name="@Model.Editor.Name"
                   class="editor-form editor-subform">
-                <h3 class="section-title">Create a new scope</h3>
+                <h2 class="section-title">Create a new scope</h2>
+                <partial name="_RequiredFieldsLegend" />
                 <div class="form-field">
-                    <label class="form-label" for="new-scope-name">Scope name</label>
+                    <label class="form-label" for="new-scope-name">Scope name <span class="required" aria-hidden="true">*</span></label>
                     <input class="form-control" id="new-scope-name" asp-for="CreateScope.ScopeName" required aria-describedby="new-scope-name-error"/>
                     <span asp-validation-for="CreateScope.ScopeName" id="new-scope-name-error" class="field-validation-error"></span>
                 </div>
@@ -232,9 +234,10 @@
 
             <form method="post" asp-page-handler="AddClaim" asp-route-name="@Model.Editor.Name"
                   class="editor-form editor-subform">
-                <h3 class="section-title">Add a claim type</h3>
+                <h2 class="section-title">Add a claim type</h2>
+                <partial name="_RequiredFieldsLegend" />
                 <div class="form-field">
-                    <label class="form-label" for="new-claim-type">Claim type</label>
+                    <label class="form-label" for="new-claim-type">Claim type <span class="required" aria-hidden="true">*</span></label>
                     <input class="form-control" id="new-claim-type" asp-for="Claim.ClaimType" required aria-describedby="new-claim-type-error"/>
                     <span asp-validation-for="Claim.ClaimType" id="new-claim-type-error" class="field-validation-error"></span>
                 </div>

@@ -17,19 +17,20 @@
 
 <form method="post" id="edit-client-basics-form">
     <div asp-validation-summary="All" role="alert" class="validation-summary alert-panel alert-danger"></div>
+    <partial name="_RequiredFieldsLegend" />
 
     <div class="panel panel-padded">
         <h2 class="panel-title">Client Basics</h2>
 
         <div class="form-field">
             <label class="form-label" for="client-id">Client ID</label>
-            <input type="text" id="client-id" class="form-control" value="@Model.ClientIdDisplay" disabled/>
-            <small class="form-text">The unique identifier for this client. This cannot be changed.</small>
+            <input type="text" id="client-id" class="form-control" value="@Model.ClientIdDisplay" disabled aria-describedby="client-id-help"/>
+            <small id="client-id-help" class="form-text">The unique identifier for this client. This cannot be changed.</small>
         </div>
 
         <div class="form-field">
             <label asp-for="Input.ClientName" class="form-label">Client Display Name <span
-                    class="required">*</span></label>
+                    class="required" aria-hidden="true">*</span></label>
             <input asp-for="Input.ClientName" class="form-control" placeholder="e.g. Customer Portal Web" required aria-describedby="client-name-error"/>
             <span asp-validation-for="Input.ClientName" id="client-name-error" class="text-danger field-validation-error"></span>
         </div>

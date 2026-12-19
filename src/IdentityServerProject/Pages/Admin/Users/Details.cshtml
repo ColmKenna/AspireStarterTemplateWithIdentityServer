@@ -139,16 +139,17 @@
                 </ul>
             }
 
+            <partial name="_RequiredFieldsLegend" />
             <form method="post" asp-page-handler="AddClaim" asp-route-id="@Model.Id" class="claim-entry-form">
                 <div class="claim-entry-field">
-                    <label for="claimTypeInput" class="form-label">Claim type</label>
+                    <label for="claimTypeInput" class="form-label">Claim type <span class="required" aria-hidden="true">*</span></label>
                     <input type="text" id="claimTypeInput" name="claimType" class="form-control form-control-xs" placeholder="e.g. department"
-                           maxlength="@ValidationConstants.MaxClaimTypeLength" aria-describedby="claim-type-help" required/>
+                           maxlength="@ValidationConstants.MaxClaimTypeLength" aria-describedby="claim-type-help" required aria-required="true"/>
                 </div>
                 <div class="claim-entry-field">
-                    <label for="claimValueInput" class="form-label">Claim value</label>
+                    <label for="claimValueInput" class="form-label">Claim value <span class="required" aria-hidden="true">*</span></label>
                     <input type="text" id="claimValueInput" name="claimValue" class="form-control form-control-xs" placeholder="e.g. engineering"
-                           maxlength="@ValidationConstants.MaxClaimValueLength" required/>
+                           maxlength="@ValidationConstants.MaxClaimValueLength" required aria-required="true"/>
                 </div>
                 <button type="submit" class="btn-primary btn-sm">Add Claim</button>
             </form>

@@ -26,6 +26,7 @@
 
 <form method="post" id="edit-client-authentication-form">
     <div asp-validation-summary="All" class="validation-summary alert-panel alert-danger" role="alert"></div>
+    <partial name="_RequiredFieldsLegend" />
 
     <ck-tabs id="client-authentication-tabs" class="client-editor-tabs" aria-label="Client authentication tabs">
         <ck-tab label="Authentication &amp; Grant Types" active="@(Model.ActiveTabIndex == 0 ? "active" : null)">
@@ -45,7 +46,7 @@
             </fieldset>
 
             <fieldset class="fieldset-plain" aria-describedby="grant-types-requirement">
-                <legend class="form-label">Allowed Grant Types <span class="required">*</span></legend>
+                <legend class="form-label">Allowed Grant Types <span class="required" aria-hidden="true">*</span></legend>
                 <p class="form-text" id="grant-types-requirement">Select at least one grant type. Any one of these
                     satisfies the requirement.</p>
                 <div class="checkbox-options">
@@ -84,7 +85,7 @@
             <partial name="_UriInputSection" model='new UriInputSectionModel("Allowed CORS Origins", "Input.CorsOrigins", "cors-origins-container", "https://localhost:5001", "Allowed CORS origin", "+ Add CORS Origin", Model.Input.CorsOrigins)' />
 
             <hr class="section-divider"/>
-            <h3 class="subsection-heading">Logout Channels</h3>
+            <h2 class="subsection-heading">Logout Channels</h2>
 
             <div class="form-group">
                 <label asp-for="Input.FrontChannelLogoutUri" class="form-label">Front-channel Logout URI</label>

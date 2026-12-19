@@ -33,8 +33,8 @@
 
             <div class="form-field">
                 <label class="form-label" for="resource-name">Name</label>
-                <input class="form-control" id="resource-name" value="@Model.Editor.Name" disabled/>
-                <small class="form-text">The unique identifier for this resource. This cannot be changed.</small>
+                <input class="form-control" id="resource-name" value="@Model.Editor.Name" disabled aria-describedby="resource-name-help"/>
+                <small id="resource-name-help" class="form-text">The unique identifier for this resource. This cannot be changed.</small>
             </div>
 
             <div class="form-field">
@@ -91,8 +91,9 @@
         <fieldset class="fieldset-plain" disabled="@isProtected">
             <legend class="visually-hidden">Add a claim type</legend>
             <h3 class="section-title">Add a claim type</h3>
+            <partial name="_RequiredFieldsLegend" />
             <div class="form-field">
-                <label class="form-label" for="new-claim-type">Claim type</label>
+                <label class="form-label" for="new-claim-type">Claim type <span class="required" aria-hidden="true">*</span></label>
                 <input class="form-control" id="new-claim-type" asp-for="Claim.ClaimType" required
                        aria-describedby="new-claim-type-help new-claim-type-error"/>
                 <span asp-validation-for="Claim.ClaimType" id="new-claim-type-error" class="field-validation-error"></span>

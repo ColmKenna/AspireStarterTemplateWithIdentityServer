@@ -261,7 +261,7 @@ def build_checks() -> list[ContrastCheck]:
         ContrastCheck("admin: .responsive-table th text", "SC 1.4.3", 4.5, prop("admin", ".responsive-table th", "color"), prop("admin", ".responsive-table th", "background")),
         ContrastCheck("admin: .empty-state text", "SC 1.4.3", 4.5, prop("admin", ".empty-state", "color"), tok("shared", "--bg")),
         ContrastCheck("admin: .field-label text", "SC 1.4.3", 4.5, prop("admin", ".field-label", "color"), tok("shared", "--bg")),
-        ContrastCheck("admin: .form-text text", "SC 1.4.3", 4.5, prop("admin", ".form-text", "color"), tok("shared", "--bg")),
+        ContrastCheck("shared: .form-text text", "SC 1.4.3", 4.5, prop("shared", ".form-text", "color"), tok("shared", "--bg")),
         ContrastCheck("admin: .btn-tertiary text", "SC 1.4.3", 4.5, prop("admin", ".btn-tertiary", "color"), tok("shared", "--bg")),
         ContrastCheck("admin: .badge-reserved text", "SC 1.4.3", 4.5, prop("admin", ".badge-reserved", "color"), prop("admin", ".badge-reserved", "background")),
         ContrastCheck("admin: .badge-success text", "SC 1.4.3", 4.5, prop("admin", ".badge-success", "color"), prop("admin", ".badge-success", "background")),

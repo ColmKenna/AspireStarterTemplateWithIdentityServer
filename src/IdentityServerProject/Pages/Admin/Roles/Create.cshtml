@@ -18,9 +18,10 @@
     <form method="post">
         <div asp-validation-summary="ModelOnly" role="alert"
              class="text-danger field-validation-error form-error-summary"></div>
+        <partial name="_RequiredFieldsLegend" />
 
         <div class="form-group">
-            <label asp-for="Input.Name" class="form-label">Role Name <span class="required">*</span></label>
+            <label asp-for="Input.Name" class="form-label">Role Name <span class="required" aria-hidden="true">*</span></label>
             <input asp-for="Input.Name" class="form-control" placeholder="e.g. Administrator" required aria-describedby="role-name-error"/>
             <span asp-validation-for="Input.Name" id="role-name-error" class="text-danger field-validation-error"></span>
         </div>

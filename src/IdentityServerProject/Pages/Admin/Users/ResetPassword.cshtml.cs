@@ -12,6 +12,7 @@ public class ResetPasswordInputModel
     [Display(Name = "New Password")]
     public string NewPassword { get; set; } = string.Empty;
 
+    [Required]
     [DataType(DataType.Password)]
     [Display(Name = "Confirm Password")]
     [Compare("NewPassword", ErrorMessage = "The password and confirmation password do not match.")]

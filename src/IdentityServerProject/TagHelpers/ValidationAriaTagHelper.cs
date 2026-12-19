@@ -8,8 +8,9 @@ using Microsoft.AspNetCore.Razor.TagHelpers;
 namespace IdentityServerProject.TagHelpers;
 
 /// <summary>
-///     Applies <c>aria-invalid="true"</c> and non-destructively merges a validation error ID into
-///     <c>aria-describedby</c> whenever <see cref="ViewContext" /> contains model state errors for the
+///     Applies <c>aria-required="true"</c> for required fields, merges <c>asp-help-id</c> tokens into
+///     <c>aria-describedby</c> before any validation error ID, and applies <c>aria-invalid="true"</c>
+///     and a validation error ID whenever <see cref="ViewContext" /> contains model state errors for the
 ///     bound field.
 /// </summary>
 [HtmlTargetElement("input", Attributes = "asp-for")]
@@ -30,6 +31,13 @@ public class ValidationAriaTagHelper : TagHelper
     public ModelExpression? For { get; set; }
 
     /// <summary>
+    ///     Optional space-separated IDs of help text elements to merge into <c>aria-describedby</c>
+    ///     in document order before any validation error ID.
+    /// </summary>
+    [HtmlAttributeName("asp-help-id")]
+    public string? HelpId { get; set; }
+
+    /// <summary>
     ///     Optional explicit ID of the validation message element to merge into <c>aria-describedby</c>
     ///     when the field is invalid.
     /// </summary>
@@ -45,23 +53,16 @@ public class ValidationAriaTagHelper : TagHelper
         if (ViewContext is null)
             return;
 
-        if (output.Attributes.TryGetAttribute("type", out TagHelperAttribute? typeAttribute))
-        {
-            string inputType = GetAttributeString(typeAttribute);
-            if (string.Equals(inputType, "hidden", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(inputType, "submit", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(inputType, "button", StringComparison.OrdinalIgnoreCase))
-                return;
-        }
+        string? inputType = output.Attributes.TryGetAttribute("type", out TagHelperAttribute? typeAttribute)
+            ? GetAttributeString(typeAttribute)
+            : null;
 
-        string? fullName = ResolveModelStateKey(context, output);
-        if (string.IsNullOrEmpty(fullName))
+        if (string.Equals(inputType, "hidden", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(inputType, "submit", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(inputType, "button", StringComparison.OrdinalIgnoreCase))
             return;
 
-        if (!ViewContext.ModelState.TryGetValue(fullName, out ModelStateEntry? entry) || entry.Errors.Count == 0)
-            return;
-
-        output.Attributes.SetAttribute("aria-invalid", "true");
+        ApplyAriaRequired(output, inputType);
 
         string existingDescribedBy = output.Attributes.TryGetAttribute("aria-describedby", out TagHelperAttribute? describedByAttr)
             ? GetAttributeString(describedByAttr)
@@ -71,12 +72,79 @@ public class ValidationAriaTagHelper : TagHelper
             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
             .ToList();
 
-        string? errorId = ResolveErrorId(output, fullName, tokens);
-        if (!string.IsNullOrWhiteSpace(errorId) && !tokens.Contains(errorId, StringComparer.Ordinal))
-            tokens.Add(errorId);
+        bool tokensModified = MergeHelpIds(tokens);
+        bool hasModelError = false;
 
-        if (tokens.Count > 0)
+        string? fullName = ResolveModelStateKey(context, output);
+        if (!string.IsNullOrEmpty(fullName) &&
+            ViewContext.ModelState.TryGetValue(fullName, out ModelStateEntry? entry) &&
+            entry.Errors.Count > 0)
+        {
+            hasModelError = true;
+            output.Attributes.SetAttribute("aria-invalid", "true");
+
+            string? errorId = ResolveErrorId(output, fullName, tokens);
+            if (!string.IsNullOrWhiteSpace(errorId) && !tokens.Contains(errorId, StringComparer.Ordinal))
+            {
+                tokens.Add(errorId);
+                tokensModified = true;
+            }
+        }
+
+        if ((tokensModified || hasModelError) && tokens.Count > 0)
             output.Attributes.SetAttribute("aria-describedby", string.Join(" ", tokens));
+    }
+
+    private void ApplyAriaRequired(TagHelperOutput output, string? inputType)
+    {
+        if (output.Attributes.ContainsName("aria-required"))
+            return;
+
+        bool hasRequiredAttribute = output.Attributes.ContainsName("required");
+        bool isCheckbox = string.Equals(inputType, "checkbox", StringComparison.OrdinalIgnoreCase);
+        bool isMetadataRequired = !isCheckbox && For is not null && For.Metadata.IsRequired;
+
+        if (hasRequiredAttribute || isMetadataRequired)
+            output.Attributes.SetAttribute("aria-required", "true");
+    }
+
+    private bool MergeHelpIds(List<string> tokens)
+    {
+        if (string.IsNullOrWhiteSpace(HelpId))
+            return false;
+
+        string[] helpTokens = HelpId.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (helpTokens.Length == 0)
+            return false;
+
+        string? explicitErrorId = string.IsNullOrWhiteSpace(ValidationErrorId)
+            ? null
+            : ValidationErrorId.Trim();
+
+        int insertIndex = tokens.FindIndex(token =>
+            token.EndsWith("-error", StringComparison.OrdinalIgnoreCase) ||
+            (explicitErrorId is not null && string.Equals(token, explicitErrorId, StringComparison.Ordinal)));
+
+        bool modified = false;
+        foreach (string helpToken in helpTokens)
+        {
+            if (tokens.Contains(helpToken, StringComparer.Ordinal))
+                continue;
+
+            if (insertIndex >= 0)
+            {
+                tokens.Insert(insertIndex, helpToken);
+                insertIndex++;
+            }
+            else
+            {
+                tokens.Add(helpToken);
+            }
+
+            modified = true;
+        }
+
+        return modified;
     }
 
     private string? ResolveModelStateKey(TagHelperContext context, TagHelperOutput output)

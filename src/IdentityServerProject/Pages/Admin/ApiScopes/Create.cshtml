@@ -17,12 +17,13 @@
 <div class="panel editor-panel">
     <form method="post" class="editor-form">
         <div asp-validation-summary="All" role="alert" class="validation-summary"></div>
+        <partial name="_RequiredFieldsLegend" />
 
         <div class="form-field">
-            <label class="form-label" for="scope-name">Scope Name *</label>
-            <input class="form-control" id="scope-name" asp-for="Input.Name" required aria-describedby="scope-name-error"/>
+            <label class="form-label" for="scope-name">Scope Name <span class="required" aria-hidden="true">*</span></label>
+            <input class="form-control" id="scope-name" asp-for="Input.Name" required asp-help-id="scope-name-help" aria-describedby="scope-name-error"/>
             <span asp-validation-for="Input.Name" id="scope-name-error" class="field-validation-error"></span>
-            <small class="form-text">A unique identifier for this scope (e.g., 'api.read', 'api.write'). This cannot be
+            <small id="scope-name-help" class="form-text">A unique identifier for this scope (e.g., 'api.read', 'api.write'). This cannot be
                 changed after creation.</small>
         </div>
 

@@ -99,6 +99,10 @@ body.public-page .public-container {
     gap: 18px;
 }
 
+.auth-form .required-fields-legend {
+    margin-bottom: 0;
+}
+
 .input-with-icon {
     position: relative;
     display: flex;

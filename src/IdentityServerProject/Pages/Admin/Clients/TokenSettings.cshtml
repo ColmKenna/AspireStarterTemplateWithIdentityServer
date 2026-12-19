@@ -23,18 +23,18 @@
         <ck-tab label="Token Lifetimes" active="@(Model.ActiveTabIndex == 0 ? "active" : null)">
             <div class="form-field">
                 <label asp-for="Input.AccessTokenLifetime" class="form-label">Access Token Lifetime (seconds)</label>
-                <input asp-for="Input.AccessTokenLifetime" type="number" min="60" max="86400" class="form-control" aria-describedby="access-token-lifetime-error"/>
+                <input asp-for="Input.AccessTokenLifetime" type="number" min="60" max="86400" class="form-control" asp-help-id="access-token-lifetime-help" aria-describedby="access-token-lifetime-error"/>
                 <span asp-validation-for="Input.AccessTokenLifetime" id="access-token-lifetime-error" class="text-danger field-validation-error"></span>
-                <small class="form-text">Between 60 and 86400 seconds (1 minute to 24 hours).</small>
+                <small id="access-token-lifetime-help" class="form-text">Between 60 and 86400 seconds (1 minute to 24 hours).</small>
             </div>
 
             <div class="form-field">
                 <label asp-for="Input.IdentityTokenLifetime" class="form-label">Identity Token Lifetime
                     (seconds)</label>
-                <input asp-for="Input.IdentityTokenLifetime" type="number" min="60" max="3600" class="form-control" aria-describedby="identity-token-lifetime-error"/>
+                <input asp-for="Input.IdentityTokenLifetime" type="number" min="60" max="3600" class="form-control" asp-help-id="identity-token-lifetime-help" aria-describedby="identity-token-lifetime-error"/>
                 <span asp-validation-for="Input.IdentityTokenLifetime" id="identity-token-lifetime-error"
                       class="text-danger field-validation-error"></span>
-                <small class="form-text">Between 60 and 3600 seconds (1 minute to 1 hour).</small>
+                <small id="identity-token-lifetime-help" class="form-text">Between 60 and 3600 seconds (1 minute to 1 hour).</small>
             </div>
         </ck-tab>
         <ck-tab label="Consent &amp; Offline Access" active="@(Model.ActiveTabIndex == 1 ? "active" : null)">
@@ -54,26 +54,26 @@
             </fieldset>
 
             <div id="refresh-token-settings" class="refresh-token-settings">
-                <h3 class="subsection-heading">Refresh Token Policies</h3>
+                <h2 class="subsection-heading">Refresh Token Policies</h2>
 
                 <div class="form-field">
                     <label asp-for="Input.RefreshTokenUsage" class="form-label">Refresh Token Usage</label>
-                    <select asp-for="Input.RefreshTokenUsage" class="form-control">
+                    <select asp-for="Input.RefreshTokenUsage" class="form-control" asp-help-id="refresh-token-usage-reuse-help refresh-token-usage-onetime-help">
                         <option value="0">ReUse (0)</option>
                         <option value="1">OneTime (1)</option>
                     </select>
-                    <small class="form-text">ReUse: the refresh token handle will stay the same when refreshing tokens.</small>
-                    <small class="form-text">OneTime: the refresh token handle will be updated when refreshing tokens.</small>
+                    <small id="refresh-token-usage-reuse-help" class="form-text">ReUse: the refresh token handle will stay the same when refreshing tokens.</small>
+                    <small id="refresh-token-usage-onetime-help" class="form-text">OneTime: the refresh token handle will be updated when refreshing tokens.</small>
                 </div>
 
                 <div class="form-field">
                     <label asp-for="Input.RefreshTokenExpiration" class="form-label">Refresh Token Expiration</label>
-                    <select asp-for="Input.RefreshTokenExpiration" class="form-control">
+                    <select asp-for="Input.RefreshTokenExpiration" class="form-control" asp-help-id="refresh-token-expiration-absolute-help refresh-token-expiration-sliding-help">
                         <option value="0">Sliding (0)</option>
                         <option value="1">Absolute (1)</option>
                     </select>
-                    <small class="form-text">Absolute: the refresh token will expire on a fixed point in time.</small>
-                    <small class="form-text">Sliding: when refreshing the token, the lifetime of the refresh token will be renewed.</small>
+                    <small id="refresh-token-expiration-absolute-help" class="form-text">Absolute: the refresh token will expire on a fixed point in time.</small>
+                    <small id="refresh-token-expiration-sliding-help" class="form-text">Sliding: when refreshing the token, the lifetime of the refresh token will be renewed.</small>
                 </div>
 
                 <div class="form-field">

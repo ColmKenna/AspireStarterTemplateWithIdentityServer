@@ -16,6 +16,7 @@
 
 <form method="post" id="create-resource-form">
     <div asp-validation-summary="All" role="alert" class="validation-summary"></div>
+    <partial name="_RequiredFieldsLegend" />
 
     <div class="panel editor-panel">
         <h2 class="panel-title">1. Select a Template (Optional)</h2>
@@ -54,10 +55,10 @@
         <h2 class="panel-title">2. Resource Details</h2>
 
         <div class="form-field">
-            <label class="form-label" for="resource-name">Resource Name *</label>
-            <input class="form-control" id="resource-name" asp-for="Input.Name" required aria-describedby="resource-name-error"/>
+            <label class="form-label" for="resource-name">Resource Name <span class="required" aria-hidden="true">*</span></label>
+            <input class="form-control" id="resource-name" asp-for="Input.Name" required asp-help-id="resource-name-help" aria-describedby="resource-name-error"/>
             <span asp-validation-for="Input.Name" id="resource-name-error" class="field-validation-error"></span>
-            <small class="form-text">A unique identifier for this resource (e.g., 'profile', 'email',
+            <small id="resource-name-help" class="form-text">A unique identifier for this resource (e.g., 'profile', 'email',
                 'custom.resource').</small>
         </div>
 

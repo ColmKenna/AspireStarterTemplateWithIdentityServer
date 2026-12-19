@@ -265,6 +265,38 @@ ck-responsive-table {
     color: var(--danger);
 }
 
+.form-text {
+    display: block;
+    margin-top: 6px;
+    font-size: 0.82rem;
+    color: var(--text-muted-light);
+}
+
+.required {
+    color: var(--danger);
+    font-weight: 700;
+    margin-left: 2px;
+}
+
+.required-fields-legend {
+    margin: 0 0 16px;
+    font-size: 0.85rem;
+    color: var(--text-muted-light);
+}
+
+/* Accessible screen-reader-only utility */
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
 .text-danger {
     color: var(--danger);
 }

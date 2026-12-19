@@ -321,6 +321,122 @@ public class FormAccessibilityIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdatedForms_ExposeHelpTextLinksRequiredStateLegendAndValidHeadingHierarchy()
+    {
+        AdminWebFactory factory = CreateFactory();
+        using (IServiceScope scope = factory.Services.CreateScope())
+        {
+            ConfigurationDbContext db = scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>();
+            db.Clients.Add(new Client
+            {
+                ClientId = "forms-a11y-client",
+                ClientName = "Forms A11y Client",
+                Enabled = true
+            });
+            db.ApiResources.Add(new ApiResource
+            {
+                Name = "forms.a11y.api",
+                DisplayName = "Forms A11y API",
+                Enabled = true
+            });
+            db.ApiScopes.Add(new ApiScope
+            {
+                Name = "forms.a11y.scope",
+                DisplayName = "Forms A11y Scope",
+                Enabled = true
+            });
+            db.IdentityResources.Add(new IdentityResource
+            {
+                Name = "forms.a11y.resource",
+                DisplayName = "Forms A11y Resource",
+                Enabled = true
+            });
+            await db.SaveChangesAsync();
+        }
+
+        HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        // 1. Account/Login: novalidate preserved, aria-required="true", required legend, aria-hidden on asterisks
+        IDocument loginDoc = await GetDocumentAsync(await client.GetAsync("/Account/Login"));
+        Assert.NotNull(loginDoc.QuerySelector("form[novalidate]"));
+        Assert.NotNull(loginDoc.QuerySelector(".required-fields-legend"));
+        Assert.Equal("true", loginDoc.QuerySelector("input[name='Input.Username']")?.GetAttribute("aria-required"));
+        Assert.Equal("true", loginDoc.QuerySelector("input[name='Input.Password']")?.GetAttribute("aria-required"));
+        AssertAllRequiredAsterisksHidden(loginDoc);
+
+        // 2. Clients/TokenSettings: help text linked before error IDs, multi-ID help on selects, h2 heading (no h3)
+        IDocument tokenDoc = await GetDocumentAsync(await client.GetAsync("/Admin/Clients/TokenSettings/forms-a11y-client"));
+        Assert.Equal("access-token-lifetime-help access-token-lifetime-error",
+            tokenDoc.QuerySelector("input[name='Input.AccessTokenLifetime']")?.GetAttribute("aria-describedby"));
+        Assert.Equal("identity-token-lifetime-help identity-token-lifetime-error",
+            tokenDoc.QuerySelector("input[name='Input.IdentityTokenLifetime']")?.GetAttribute("aria-describedby"));
+        Assert.Equal("refresh-token-usage-reuse-help refresh-token-usage-onetime-help",
+            tokenDoc.QuerySelector("select[name='Input.RefreshTokenUsage']")?.GetAttribute("aria-describedby"));
+        Assert.Equal("refresh-token-expiration-absolute-help refresh-token-expiration-sliding-help",
+            tokenDoc.QuerySelector("select[name='Input.RefreshTokenExpiration']")?.GetAttribute("aria-describedby"));
+        Assert.Null(tokenDoc.QuerySelector("input[type='checkbox'][aria-required='true']"));
+        Assert.NotNull(tokenDoc.QuerySelector("h2.subsection-heading"));
+        Assert.Empty(tokenDoc.QuerySelectorAll("h3.subsection-heading"));
+
+        // 3. Clients/Authentication: legend, aria-hidden asterisk inside fieldset/legend, h2 heading (no h3)
+        IDocument authDoc = await GetDocumentAsync(await client.GetAsync("/Admin/Clients/Authentication/forms-a11y-client"));
+        Assert.NotNull(authDoc.QuerySelector(".required-fields-legend"));
+        Assert.NotNull(authDoc.QuerySelector("fieldset[aria-describedby='grant-types-requirement'] > legend .required[aria-hidden='true']"));
+        Assert.NotNull(authDoc.QuerySelector("h2.subsection-heading"));
+        Assert.Empty(authDoc.QuerySelectorAll("h3.subsection-heading"));
+        AssertAllRequiredAsterisksHidden(authDoc);
+
+        // 4. Apis/Editor: no skipped h3.section-title headings, required legends and markers present
+        IDocument apiEditorDoc = await GetDocumentAsync(await client.GetAsync("/Admin/Apis/Editor?name=forms.a11y.api&tab=scopes"));
+        Assert.Empty(apiEditorDoc.QuerySelectorAll("h3.section-title"));
+        Assert.True(apiEditorDoc.QuerySelectorAll("h2.section-title").Length >= 4);
+        Assert.NotEmpty(apiEditorDoc.QuerySelectorAll(".required-fields-legend"));
+        Assert.Equal("true", apiEditorDoc.QuerySelector("input#basics-name")?.GetAttribute("aria-required"));
+        Assert.Equal("true", apiEditorDoc.QuerySelector("input#new-scope-name")?.GetAttribute("aria-required"));
+        Assert.Equal("true", apiEditorDoc.QuerySelector("input#new-claim-type")?.GetAttribute("aria-required"));
+        AssertAllRequiredAsterisksHidden(apiEditorDoc);
+
+        // 5. Basics, Clone, ApiScopes/Create, ApiScopes/Edit, IdentityResources/Create, IdentityResources/Edit:
+        //    all <small class="form-text"> linked via aria-describedby and all asterisks hidden.
+        string[] formUrls =
+        [
+            "/Admin/Clients/Basics/forms-a11y-client",
+            "/Admin/Clients/Clone/forms-a11y-client",
+            "/Admin/ApiScopes/Create",
+            "/Admin/ApiScopes/Edit?name=forms.a11y.scope",
+            "/Admin/IdentityResources/Create",
+            "/Admin/IdentityResources/Edit?name=forms.a11y.resource"
+        ];
+
+        foreach (string url in formUrls)
+        {
+            IDocument doc = await GetDocumentAsync(await client.GetAsync(url));
+            Assert.NotEmpty(doc.QuerySelectorAll(".required-fields-legend"));
+            AssertAllRequiredAsterisksHidden(doc);
+
+            foreach (IElement help in doc.QuerySelectorAll("small.form-text"))
+            {
+                Assert.False(string.IsNullOrWhiteSpace(help.Id), $"{url}: <small class='form-text'> is missing an id.");
+                bool referenced = doc.QuerySelectorAll("[aria-describedby]")
+                    .Any(el => el.GetAttribute("aria-describedby")!
+                        .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                        .Contains(help.Id, StringComparer.Ordinal));
+                Assert.True(referenced, $"{url}: help text #{help.Id} is not referenced by any aria-describedby.");
+            }
+        }
+    }
+
+    private static void AssertAllRequiredAsterisksHidden(IDocument document)
+    {
+        IHtmlCollection<IElement> requiredMarkers = document.QuerySelectorAll("span.required");
+        Assert.NotEmpty(requiredMarkers);
+        foreach (IElement marker in requiredMarkers)
+        {
+            Assert.Equal("true", marker.GetAttribute("aria-hidden"));
+        }
+    }
+
+    [Fact]
     public async Task ClientsCreate_AndAuthentication_InvalidUris_RenderGroupErrorAndSetAriaInvalidOnUriInputs()
     {
         AdminWebFactory factory = CreateFactory();

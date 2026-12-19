@@ -19,26 +19,28 @@
 }
 
 <form method="post" asp-route-returnUrl="@Model.ReturnUrl" class="auth-form" novalidate>
+    <partial name="_RequiredFieldsLegend" />
+
     <div class="form-field">
-        <label asp-for="Input.Username" class="form-label">Username</label>
+        <label asp-for="Input.Username" class="form-label">Username <span class="required" aria-hidden="true">*</span></label>
         <div class="input-with-icon">
             <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                 <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
                 <circle cx="12" cy="7" r="4"/>
             </svg>
-            <input asp-for="Input.Username" class="form-control input-has-icon" placeholder="Enter your username" autocomplete="username" autofocus aria-describedby="username-error"/>
+            <input asp-for="Input.Username" class="form-control input-has-icon" placeholder="Enter your username" autocomplete="username" autofocus aria-required="true" aria-describedby="username-error"/>
         </div>
         <span asp-validation-for="Input.Username" id="username-error" class="field-validation-error"></span>
     </div>
 
     <div class="form-field">
-        <label asp-for="Input.Password" class="form-label">Password</label>
+        <label asp-for="Input.Password" class="form-label">Password <span class="required" aria-hidden="true">*</span></label>
         <div class="input-with-icon">
             <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                 <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
                 <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
             </svg>
-            <input asp-for="Input.Password" type="password" class="form-control input-has-icon" placeholder="Enter your password" autocomplete="current-password" aria-describedby="password-error"/>
+            <input asp-for="Input.Password" type="password" class="form-control input-has-icon" placeholder="Enter your password" autocomplete="current-password" aria-required="true" aria-describedby="password-error"/>
         </div>
         <span asp-validation-for="Input.Password" id="password-error" class="field-validation-error"></span>
     </div>

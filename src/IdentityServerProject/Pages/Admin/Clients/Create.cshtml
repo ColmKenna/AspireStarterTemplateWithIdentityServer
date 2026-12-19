@@ -22,6 +22,7 @@
 
 <form method="post" id="create-client-form">
     <div asp-validation-summary="All" role="alert" class="validation-summary alert-panel alert-danger"></div>
+    <partial name="_RequiredFieldsLegend" />
 
     <input type="hidden" asp-for="Input.SelectedPreset" id="selected-preset-input"/>
 
@@ -46,7 +47,7 @@
         <h2 class="panel-title">2. Client Information</h2>
 
         <div class="form-group">
-            <label asp-for="Input.ClientId" class="form-label">Client ID <span class="required">*</span></label>
+            <label asp-for="Input.ClientId" class="form-label">Client ID <span class="required" aria-hidden="true">*</span></label>
             <input asp-for="Input.ClientId" class="form-control" placeholder="e.g. my-web-app" aria-describedby="client-id-help client-id-error" required/>
             <span asp-validation-for="Input.ClientId" id="client-id-error" class="text-danger field-validation-error"></span>
             <small id="client-id-help" class="form-text">Unique alphanumeric identifier used in OAuth requests.</small>
@@ -54,7 +55,7 @@
 
         <div class="form-group">
             <label asp-for="Input.ClientName" class="form-label">Client Display Name <span
-                    class="required">*</span></label>
+                    class="required" aria-hidden="true">*</span></label>
             <input asp-for="Input.ClientName" class="form-control" placeholder="e.g. Customer Portal Web" aria-describedby="client-name-error" required/>
             <span asp-validation-for="Input.ClientName" id="client-name-error" class="text-danger field-validation-error"></span>
         </div>

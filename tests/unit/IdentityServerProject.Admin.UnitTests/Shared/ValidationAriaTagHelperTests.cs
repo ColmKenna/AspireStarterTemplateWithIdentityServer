@@ -1,20 +1,39 @@
+using System.ComponentModel.DataAnnotations;
 using IdentityServerProject.TagHelpers;
 using Microsoft.AspNetCore.Html;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Razor.TagHelpers;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace IdentityServerProject.Admin.UnitTests.Shared;
 
 public class ValidationAriaTagHelperTests
 {
+    private static readonly Lazy<IModelMetadataProvider> DataAnnotationsMetadataProvider = new(() =>
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddMvcCore().AddDataAnnotations();
+        return services.BuildServiceProvider().GetRequiredService<IModelMetadataProvider>();
+    });
+
     private sealed class SampleFormModel
     {
         public string Username { get; set; } = string.Empty;
         public string Role { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
+
+        [Required]
+        public string RequiredField { get; set; } = string.Empty;
+
+        public string? OptionalField { get; set; }
+        public bool IsEnabled { get; set; }
     }
+
+    private static IModelMetadataProvider CreateMetadataProvider(bool useDataAnnotations) =>
+        useDataAnnotations ? DataAnnotationsMetadataProvider.Value : new EmptyModelMetadataProvider();
 
     private static (ValidationAriaTagHelper Helper, TagHelperContext Context, TagHelperOutput Output) CreateTagHelper(
         string tagName,
@@ -23,9 +42,11 @@ public class ValidationAriaTagHelperTests
         string? modelError = null,
         TagHelperAttributeList? initialAttributes = null,
         string? explicitErrorId = null,
-        string? htmlFieldPrefix = null)
+        string? htmlFieldPrefix = null,
+        string? helpId = null,
+        bool useDataAnnotations = false)
     {
-        var metadataProvider = new EmptyModelMetadataProvider();
+        IModelMetadataProvider metadataProvider = CreateMetadataProvider(useDataAnnotations);
         ModelMetadata containerMetadata = metadataProvider.GetMetadataForType(typeof(SampleFormModel));
         ModelMetadata propertyMetadata = metadataProvider.GetMetadataForProperty(typeof(SampleFormModel), propertyName);
         var modelExplorer = new ModelExplorer(metadataProvider, new ModelExplorer(metadataProvider, containerMetadata, new SampleFormModel()), propertyMetadata, string.Empty);
@@ -46,6 +67,7 @@ public class ValidationAriaTagHelperTests
         var helper = new ValidationAriaTagHelper
         {
             For = new ModelExpression(fieldName, modelExplorer),
+            HelpId = helpId,
             ValidationErrorId = explicitErrorId,
             ViewContext = viewContext
         };
@@ -407,5 +429,220 @@ public class ValidationAriaTagHelperTests
             (_, _) => Task.FromResult<TagHelperContent>(new DefaultTagHelperContent()));
         helper.Process(new TagHelperContext("span", new TagHelperAttributeList(), new Dictionary<object, object>(), "id-2"), outputWithExplicitId);
         Assert.Equal("username-error", outputWithExplicitId.Attributes["id"].Value);
+    }
+
+    [Fact]
+    public void Process_ValidFieldWithHelpId_SetsAriaDescribedByOnInitialGet()
+    {
+        var attrs = new TagHelperAttributeList { { "id", "Input_Role" } };
+        var (helper, context, output) = CreateTagHelper(
+            "select",
+            nameof(SampleFormModel.Role),
+            "Input.Role",
+            modelError: null,
+            initialAttributes: attrs,
+            helpId: "refresh-usage-reuse-help refresh-usage-onetime-help");
+
+        helper.Process(context, output);
+
+        Assert.False(output.Attributes.ContainsName("aria-invalid"));
+        Assert.Equal("refresh-usage-reuse-help refresh-usage-onetime-help", output.Attributes["aria-describedby"].Value);
+    }
+
+    [Fact]
+    public void Process_ValidFieldWithHelpIdAndExistingErrorId_InsertsHelpIdBeforeErrorId()
+    {
+        var attrs = new TagHelperAttributeList
+        {
+            { "id", "Input_Username" },
+            { "aria-describedby", "access-token-lifetime-error" }
+        };
+        var (helper, context, output) = CreateTagHelper(
+            "input",
+            nameof(SampleFormModel.Username),
+            "Input.Username",
+            modelError: null,
+            initialAttributes: attrs,
+            helpId: "access-token-lifetime-help");
+
+        helper.Process(context, output);
+
+        Assert.False(output.Attributes.ContainsName("aria-invalid"));
+        Assert.Equal("access-token-lifetime-help access-token-lifetime-error", output.Attributes["aria-describedby"].Value);
+    }
+
+    [Fact]
+    public void Process_InvalidFieldWithMultipleHelpIds_PlacesHelpIdsBeforeAppendedErrorId()
+    {
+        var attrs = new TagHelperAttributeList { { "id", "Input_Role" } };
+        var (helper, context, output) = CreateTagHelper(
+            "select",
+            nameof(SampleFormModel.Role),
+            "Input.Role",
+            modelError: "Invalid selection.",
+            initialAttributes: attrs,
+            helpId: "help-one help-two");
+
+        helper.Process(context, output);
+
+        Assert.Equal("true", output.Attributes["aria-invalid"].Value);
+        Assert.Equal("help-one help-two Input_Role-error", output.Attributes["aria-describedby"].Value);
+    }
+
+    [Fact]
+    public void Process_InvalidFieldWithHelpIdAlreadyPresent_DeduplicatesAndPreservesErrorId()
+    {
+        var attrs = new TagHelperAttributeList
+        {
+            { "id", "Input_Username" },
+            { "aria-describedby", "client-id-help client-id-error" }
+        };
+        var (helper, context, output) = CreateTagHelper(
+            "input",
+            nameof(SampleFormModel.Username),
+            "Input.Username",
+            modelError: "Client ID is required.",
+            initialAttributes: attrs,
+            helpId: "client-id-help");
+
+        helper.Process(context, output);
+
+        Assert.Equal("true", output.Attributes["aria-invalid"].Value);
+        Assert.Equal("client-id-help client-id-error", output.Attributes["aria-describedby"].Value);
+    }
+
+    [Fact]
+    public void Process_RequiredMetadata_EmitsAriaRequiredOnValidGetAndInvalidPost()
+    {
+        var validAttrs = new TagHelperAttributeList { { "id", "Input_RequiredField" } };
+        var (validHelper, validContext, validOutput) = CreateTagHelper(
+            "input",
+            nameof(SampleFormModel.RequiredField),
+            "Input.RequiredField",
+            modelError: null,
+            initialAttributes: validAttrs,
+            useDataAnnotations: true);
+
+        validHelper.Process(validContext, validOutput);
+        Assert.Equal("true", validOutput.Attributes["aria-required"].Value);
+        Assert.False(validOutput.Attributes.ContainsName("aria-invalid"));
+
+        var invalidAttrs = new TagHelperAttributeList { { "id", "Input_RequiredField" } };
+        var (invalidHelper, invalidContext, invalidOutput) = CreateTagHelper(
+            "input",
+            nameof(SampleFormModel.RequiredField),
+            "Input.RequiredField",
+            modelError: "Required",
+            initialAttributes: invalidAttrs,
+            useDataAnnotations: true);
+
+        invalidHelper.Process(invalidContext, invalidOutput);
+        Assert.Equal("true", invalidOutput.Attributes["aria-required"].Value);
+        Assert.Equal("true", invalidOutput.Attributes["aria-invalid"].Value);
+    }
+
+    [Fact]
+    public void Process_RequiredHtmlAttribute_EmitsAriaRequiredWithoutMetadataRequired()
+    {
+        var attrs = new TagHelperAttributeList
+        {
+            { "id", "Input_OptionalField" },
+            { "required", string.Empty }
+        };
+        var (helper, context, output) = CreateTagHelper(
+            "input",
+            nameof(SampleFormModel.OptionalField),
+            "Input.OptionalField",
+            modelError: null,
+            initialAttributes: attrs,
+            useDataAnnotations: true);
+
+        helper.Process(context, output);
+
+        Assert.Equal("true", output.Attributes["aria-required"].Value);
+    }
+
+    [Fact]
+    public void Process_ExplicitAriaRequiredAttribute_IsNotClobbered()
+    {
+        var attrs = new TagHelperAttributeList
+        {
+            { "id", "Input_RequiredField" },
+            { "required", string.Empty },
+            { "aria-required", "false" }
+        };
+        var (helper, context, output) = CreateTagHelper(
+            "input",
+            nameof(SampleFormModel.RequiredField),
+            "Input.RequiredField",
+            modelError: null,
+            initialAttributes: attrs,
+            useDataAnnotations: true);
+
+        helper.Process(context, output);
+
+        Assert.Equal("false", output.Attributes["aria-required"].Value);
+    }
+
+    [Fact]
+    public void Process_BooleanCheckbox_DoesNotEmitAriaRequiredUnlessRequiredAttributeIsPresent()
+    {
+        var optionalCheckboxAttrs = new TagHelperAttributeList
+        {
+            { "type", "checkbox" },
+            { "id", "Input_IsEnabled" }
+        };
+        var (optHelper, optContext, optOutput) = CreateTagHelper(
+            "input",
+            nameof(SampleFormModel.IsEnabled),
+            "Input.IsEnabled",
+            modelError: null,
+            initialAttributes: optionalCheckboxAttrs,
+            useDataAnnotations: true);
+
+        optHelper.Process(optContext, optOutput);
+        Assert.False(optOutput.Attributes.ContainsName("aria-required"));
+
+        var requiredCheckboxAttrs = new TagHelperAttributeList
+        {
+            { "type", "checkbox" },
+            { "id", "Input_IsEnabled" },
+            { "required", string.Empty }
+        };
+        var (reqHelper, reqContext, reqOutput) = CreateTagHelper(
+            "input",
+            nameof(SampleFormModel.IsEnabled),
+            "Input.IsEnabled",
+            modelError: null,
+            initialAttributes: requiredCheckboxAttrs,
+            useDataAnnotations: true);
+
+        reqHelper.Process(reqContext, reqOutput);
+        Assert.Equal("true", reqOutput.Attributes["aria-required"].Value);
+    }
+
+    [Fact]
+    public void Process_HiddenInputWithHelpIdAndRequired_IsSkipped()
+    {
+        var attrs = new TagHelperAttributeList
+        {
+            { "type", "hidden" },
+            { "id", "Input_RequiredField" },
+            { "required", string.Empty }
+        };
+        var (helper, context, output) = CreateTagHelper(
+            "input",
+            nameof(SampleFormModel.RequiredField),
+            "Input.RequiredField",
+            modelError: "Invalid",
+            initialAttributes: attrs,
+            helpId: "some-help",
+            useDataAnnotations: true);
+
+        helper.Process(context, output);
+
+        Assert.False(output.Attributes.ContainsName("aria-required"));
+        Assert.False(output.Attributes.ContainsName("aria-invalid"));
+        Assert.False(output.Attributes.ContainsName("aria-describedby"));
     }
 }
