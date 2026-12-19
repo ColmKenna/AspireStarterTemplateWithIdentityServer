@@ -65,28 +65,18 @@
     }
     else
     {
-        <div class="table-scroll" role="region" aria-labelledby="orders-heading" tabindex="0">
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th>Item</th>
-                        <th>Quantity</th>
-                        <th>Total</th>
-                        <th>Created (UTC)</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (OrderDto order in Model.Orders)
-                    {
-                        <tr>
-                            <td class="cell-wrap">@order.ItemName</td>
-                            <td>@order.Quantity</td>
-                            <td>@order.TotalPrice.ToString("C")</td>
-                            <td>@order.CreatedAtUtc.ToString("u")</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
+        <partial name="_DataTable" model='new DataTableModel(
+            "Your orders",
+            ["Item", "Quantity", "Total", "Created (UTC)"],
+            Model.Orders
+                .Select(order => (IReadOnlyList<string>)[
+                    order.ItemName,
+                    order.Quantity.ToString(),
+                    order.TotalPrice.ToString("C"),
+                    order.CreatedAtUtc.ToString("u")
+                ])
+                .ToArray(),
+            AriaLabelledBy: "orders-heading",
+            WrapColumnIndexes: new HashSet<int> { 0 })' />
     }
 </section>

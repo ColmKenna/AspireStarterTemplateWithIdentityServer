@@ -24,26 +24,13 @@
     }
     else
     {
-        <div class="table-scroll" role="region" aria-labelledby="catalog-heading" tabindex="0">
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th>SKU</th>
-                        <th>Name</th>
-                        <th>Unit Price</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (CatalogItemDto item in Model.Items)
-                    {
-                        <tr>
-                            <td class="cell-wrap">@item.Sku</td>
-                            <td class="cell-wrap">@item.Name</td>
-                            <td>@item.UnitPrice.ToString("C")</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
+        <partial name="_DataTable" model='new DataTableModel(
+            "Public catalog items",
+            ["SKU", "Name", "Unit Price"],
+            Model.Items
+                .Select(item => (IReadOnlyList<string>)[item.Sku, item.Name, item.UnitPrice.ToString("C")])
+                .ToArray(),
+            AriaLabelledBy: "catalog-heading",
+            WrapColumnIndexes: new HashSet<int> { 0, 1 })' />
     }
 </section>

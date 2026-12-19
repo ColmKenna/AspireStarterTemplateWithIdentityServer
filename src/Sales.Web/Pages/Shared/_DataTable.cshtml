@@ -1,0 +1,31 @@
+@model Sales.Web.Pages.Shared.DataTableModel
+
+<div class="table-scroll"
+     role="region"
+     aria-labelledby="@Model.AriaLabelledBy"
+     aria-label="@(Model.AriaLabelledBy is null ? Model.Caption : null)"
+     tabindex="0">
+    <table class="@Model.CssClass">
+        <caption class="@(Model.VisuallyHiddenCaption ? "sr-only" : null)">@Model.Caption</caption>
+        <thead>
+            <tr>
+                @foreach (string header in Model.Headers)
+                {
+                    <th scope="col">@header</th>
+                }
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (IReadOnlyList<string> row in Model.Rows)
+            {
+                <tr>
+                    @for (int i = 0; i < row.Count; i++)
+                    {
+                        bool wrap = Model.WrapColumnIndexes?.Contains(i) == true;
+                        <td class="@(wrap ? "cell-wrap" : null)">@row[i]</td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>

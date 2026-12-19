@@ -1,3 +1,8 @@
+@{
+    string? currentPage = ViewContext.RouteData.Values["page"]?.ToString();
+    string? AriaCurrent(string page) =>
+        string.Equals(currentPage, page, StringComparison.OrdinalIgnoreCase) ? "page" : null;
+}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -7,12 +12,13 @@
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
 <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
     <header class="site-header">
         <div class="container header-row">
             <a class="brand" asp-page="/Index">Sales Web (Razor)</a>
-            <nav class="nav-links">
-                <a asp-page="/Index">Catalog</a>
-                <a asp-page="/Orders/Index">Orders</a>
+            <nav class="nav-links" aria-label="Primary">
+                <a asp-page="/Index" aria-current="@AriaCurrent("/Index")">Catalog</a>
+                <a asp-page="/Orders/Index" aria-current="@AriaCurrent("/Orders/Index")">Orders</a>
             </nav>
             <div class="auth-controls">
                 @if (User.Identity?.IsAuthenticated == true)
@@ -29,7 +35,7 @@
             </div>
         </div>
     </header>
-    <main class="container main-content">
+    <main id="main-content" class="container main-content" tabindex="-1">
         @RenderBody()
     </main>
 </body>

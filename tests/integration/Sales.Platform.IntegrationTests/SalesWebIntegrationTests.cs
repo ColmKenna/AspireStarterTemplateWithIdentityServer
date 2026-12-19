@@ -84,6 +84,58 @@ public sealed class SalesWebIntegrationTests
     }
 
     [Fact]
+    public async Task HomePage_RendersAccessibilityPrimitivesAndTableSemantics()
+    {
+        await using WebApplicationFactory<SalesWebEntryPoint> factory = CreateWebFactory();
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+
+        using HttpResponseMessage response = await client.GetAsync("/");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        string html = await response.Content.ReadAsStringAsync();
+        Assert.Contains("<a class=\"skip-link\" href=\"#main-content\">Skip to main content</a>", html);
+        Assert.Contains("<main id=\"main-content\" class=\"container main-content\" tabindex=\"-1\">", html);
+        Assert.Contains("<nav class=\"nav-links\" aria-label=\"Primary\">", html);
+        Assert.Matches(new Regex("<a[^>]*aria-current=\"page\"[^>]*>Catalog</a>"), html);
+        Assert.DoesNotMatch(new Regex("<a[^>]*aria-current=\"page\"[^>]*>Orders</a>"), html);
+        Assert.Contains("<caption class=\"sr-only\">Public catalog items</caption>", html);
+        Assert.Contains("<th scope=\"col\">SKU</th>", html);
+        Assert.Contains("<th scope=\"col\">Name</th>", html);
+        Assert.Contains("<th scope=\"col\">Unit Price</th>", html);
+    }
+
+    [Fact]
+    public async Task OrdersPage_WhenAuthenticated_RendersAccessibilityPrimitivesAndTableSemantics()
+    {
+        await using WebApplicationFactory<SalesWebEntryPoint> factory = CreateWebFactory(authenticateUser: true);
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+
+        using HttpResponseMessage response = await client.GetAsync("/Orders");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        string html = await response.Content.ReadAsStringAsync();
+        Assert.Contains("<a class=\"skip-link\" href=\"#main-content\">Skip to main content</a>", html);
+        Assert.Contains("<main id=\"main-content\" class=\"container main-content\" tabindex=\"-1\">", html);
+        Assert.Contains("<nav class=\"nav-links\" aria-label=\"Primary\">", html);
+        Assert.Matches(new Regex("<a[^>]*aria-current=\"page\"[^>]*>Orders</a>"), html);
+        Assert.DoesNotMatch(new Regex("<a[^>]*aria-current=\"page\"[^>]*>Catalog</a>"), html);
+        Assert.Contains("<caption class=\"sr-only\">Your orders</caption>", html);
+        Assert.Contains("<th scope=\"col\">Item</th>", html);
+        Assert.Contains("<th scope=\"col\">Quantity</th>", html);
+        Assert.Contains("<th scope=\"col\">Total</th>", html);
+        Assert.Contains("<th scope=\"col\">Created (UTC)</th>", html);
+        Assert.Contains("Sales Starter Pack", html);
+    }
+
+    [Fact]
     public async Task OrdersPage_RequiresAuthentication()
     {
         await using WebApplicationFactory<SalesWebEntryPoint> factory = CreateWebFactory();
@@ -192,7 +244,6 @@ public sealed class SalesWebIntegrationTests
         Assert.Matches(@"<input[^>]*aria-invalid=""true""[^>]*aria-describedby=""Quantity-error""", html);
         Assert.DoesNotContain("aria-describedby=\"SelectedCatalogItemId-error\"", html);
     }
-
     private sealed class TestAuthHandler(
         IOptionsMonitor<AuthenticationSchemeOptions> options,
         ILoggerFactory logger,
@@ -203,7 +254,7 @@ public sealed class SalesWebIntegrationTests
         {
             ClaimsIdentity identity = new(
             [
-                new Claim("sub", "test-user"),
+                new Claim("sub", "user-1"),
                 new Claim("name", "Test User")
             ], TestAuthScheme, "name", "role");
             ClaimsPrincipal principal = new(identity);
@@ -212,21 +263,6 @@ public sealed class SalesWebIntegrationTests
         }
     }
 
-    private sealed class StubOrdersHandler : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            if (request.Method == HttpMethod.Get && request.RequestUri?.AbsolutePath == "/api/v1/orders")
-            {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = JsonContent.Create(Array.Empty<OrderDto>())
-                });
-            }
-
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-        }
-    }
 
     private sealed class StubCatalogHandler : HttpMessageHandler
     {
@@ -255,6 +291,34 @@ public sealed class SalesWebIntegrationTests
                         modules = new[] { "Catalog", "Orders" },
                         serverTimeUtc = DateTimeOffset.UtcNow
                     })
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+    }
+
+    private sealed class StubOrdersHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.AbsolutePath == "/api/v1/orders")
+            {
+                OrderDto[] orders =
+                [
+                    new(
+                        Guid.Parse("22222222-2222-2222-2222-222222222201"),
+                        "user-1",
+                        Guid.Parse("11111111-1111-1111-1111-111111111101"),
+                        "Sales Starter Pack",
+                        2,
+                        49.00m,
+                        98.00m,
+                        new DateTimeOffset(2026, 12, 18, 12, 0, 0, TimeSpan.Zero))
+                ];
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(orders)
                 });
             }
 

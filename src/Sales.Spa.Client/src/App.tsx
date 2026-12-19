@@ -8,6 +8,21 @@ import {
   getCatalogItems,
   getOrders
 } from './api/bffClient';
+import { DataTable, DataTableColumn } from './components/DataTable';
+import { SkipLink } from './components/SkipLink';
+
+const catalogColumns: readonly DataTableColumn<CatalogItem>[] = [
+  { header: 'SKU', cellClassName: 'cell-wrap', render: (item) => item.sku },
+  { header: 'Name', cellClassName: 'cell-wrap', render: (item) => item.name },
+  { header: 'Unit Price', render: (item) => `$${item.unitPrice.toFixed(2)}` }
+];
+
+const orderColumns: readonly DataTableColumn<OrderSummary>[] = [
+  { header: 'Item', cellClassName: 'cell-wrap', render: (order) => order.itemName },
+  { header: 'Quantity', render: (order) => order.quantity },
+  { header: 'Total', render: (order) => `$${order.totalPrice.toFixed(2)}` },
+  { header: 'Created (UTC)', render: (order) => new Date(order.createdAtUtc).toISOString() }
+];
 
 export default function App() {
   const [user, setUser] = useState<BffUser | null>(null);
@@ -107,6 +122,7 @@ export default function App() {
 
   return (
     <>
+      <SkipLink />
       <header className="site-header">
         <div className="container header-row">
           <span className="brand">Sales SPA (React + TypeScript + BFF)</span>
@@ -130,11 +146,10 @@ export default function App() {
         </div>
       </header>
 
-      <main className="container main-content">
+      <main id="main-content" className="container main-content" tabIndex={-1}>
         <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
           {statusMessage}
         </div>
-
         {error && (
           <div className="alert-error" role="alert">
             {error}
@@ -149,26 +164,13 @@ export default function App() {
           ) : catalog.length === 0 ? (
             <p>No catalog items available.</p>
           ) : (
-            <div className="table-scroll" role="region" aria-labelledby="catalog-heading" tabIndex={0}>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>SKU</th>
-                    <th>Name</th>
-                    <th>Unit Price</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {catalog.map((item) => (
-                    <tr key={item.id}>
-                      <td className="cell-wrap">{item.sku}</td>
-                      <td className="cell-wrap">{item.name}</td>
-                      <td>${item.unitPrice.toFixed(2)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              caption="Public catalog items"
+              ariaLabelledBy="catalog-heading"
+              columns={catalogColumns}
+              rows={catalog}
+              getRowKey={(item) => item.id}
+            />
           )}
         </section>
 
@@ -214,28 +216,13 @@ export default function App() {
               {orders.length === 0 ? (
                 <p>No orders placed yet.</p>
               ) : (
-                <div className="table-scroll" role="region" aria-labelledby="orders-heading" tabIndex={0}>
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th>Item</th>
-                        <th>Quantity</th>
-                        <th>Total</th>
-                        <th>Created (UTC)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {orders.map((order) => (
-                        <tr key={order.id}>
-                          <td className="cell-wrap">{order.itemName}</td>
-                          <td>{order.quantity}</td>
-                          <td>${order.totalPrice.toFixed(2)}</td>
-                          <td>{new Date(order.createdAtUtc).toISOString()}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable
+                  caption="Your orders"
+                  ariaLabelledBy="orders-heading"
+                  columns={orderColumns}
+                  rows={orders}
+                  getRowKey={(order) => order.id}
+                />
               )}
             </>
           )}
