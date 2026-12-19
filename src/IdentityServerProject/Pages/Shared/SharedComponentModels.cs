@@ -1,22 +1,10 @@
 using System.Globalization;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Html;
-
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 
 namespace IdentityServerProject.Pages.Shared;
 
-/// <summary>
-///     Renders a body string that is deliberately written as markup by the developer, while
-///     keeping any runtime value out of the unencoded path.
-/// </summary>
-/// <remarks>
-///     The body itself is trusted: it is a literal in a .cshtml file and is emitted through
-///     Html.Raw so its tags render. Values that arrive at runtime are not trusted, so they are
-///     passed separately as composite-format arguments, HTML-encoded here, and substituted in.
-///     Interpolating a runtime value straight into the body string would bypass the encoder,
-///     which is the mistake this shape exists to make hard.
-/// </remarks>
 /// <summary>
 ///     Web component modules a page needs. The shared admin layout loads only what the page
 ///     declares, so a page using neither component requests neither module.
@@ -38,6 +26,17 @@ public static class AdminComponents
         viewData[ViewDataKey] as AdminComponent? ?? AdminComponent.None;
 }
 
+/// <summary>
+///     Renders a body string that is deliberately written as markup by the developer, while
+///     keeping any runtime value out of the unencoded path.
+/// </summary>
+/// <remarks>
+///     The body itself is trusted: it is a literal in a .cshtml file and is emitted through
+///     Html.Raw so its tags render. Values that arrive at runtime are not trusted, so they are
+///     passed separately as composite-format arguments, HTML-encoded here, and substituted in.
+///     Interpolating a runtime value straight into the body string would bypass the encoder,
+///     which is the mistake this shape exists to make hard.
+/// </remarks>
 public static class SafeMarkupBody
 {
     public static IHtmlContent Render(string markup, IReadOnlyList<string> args, HtmlEncoder encoder)
@@ -54,71 +53,45 @@ public static class SafeMarkupBody
     }
 }
 
-public class AuthCardHeaderModel
+public class AuthCardHeaderModel(string brandSubtitle, string title, string? description = null)
 {
-    public string BrandSubtitle { get; }
-    public string Title { get; }
-    public string? Description { get; }
-
-    public AuthCardHeaderModel(string brandSubtitle, string title, string? description = null)
-    {
-        BrandSubtitle = brandSubtitle;
-        Title = title;
-        Description = description;
-    }
+    public string BrandSubtitle { get; } = brandSubtitle;
+    public string Title { get; } = title;
+    public string? Description { get; } = description;
 }
 
-public class SecretRevealBannerModel
+public class SecretRevealBannerModel(
+    string? secretValue,
+    string? clientId = null,
+    string? description = null,
+    IReadOnlyList<string>? descriptionArgs = null)
 {
-    public string? SecretValue { get; }
-    public string? ClientId { get; }
+    public string? SecretValue { get; } = secretValue;
+    public string? ClientId { get; } = clientId;
 
     /// <summary>Literal markup. Use <c>{0}</c> placeholders for runtime values; see <see cref="DescriptionArgs" />.</summary>
-    public string? Description { get; }
+    public string? Description { get; } = description;
 
     /// <summary>Runtime values substituted into <see cref="Description" />, HTML-encoded on render.</summary>
-    public IReadOnlyList<string> DescriptionArgs { get; }
-
-    public SecretRevealBannerModel(
-        string? secretValue,
-        string? clientId = null,
-        string? description = null,
-        IReadOnlyList<string>? descriptionArgs = null)
-    {
-        SecretValue = secretValue;
-        ClientId = clientId;
-        Description = description;
-        DescriptionArgs = descriptionArgs ?? Array.Empty<string>();
-    }
+    public IReadOnlyList<string> DescriptionArgs { get; } = descriptionArgs ?? [];
 }
 
-public class UriInputSectionModel
+public class UriInputSectionModel(
+    string label,
+    string inputName,
+    string containerId,
+    string placeholder,
+    string ariaLabel,
+    string buttonText,
+    ICollection<string> values)
 {
-    public string Label { get; }
-    public string InputName { get; }
-    public string ContainerId { get; }
-    public string Placeholder { get; }
-    public string AriaLabel { get; }
-    public string ButtonText { get; }
-    public ICollection<string> Values { get; }
-
-    public UriInputSectionModel(
-        string label,
-        string inputName,
-        string containerId,
-        string placeholder,
-        string ariaLabel,
-        string buttonText,
-        ICollection<string> values)
-    {
-        Label = label;
-        InputName = inputName;
-        ContainerId = containerId;
-        Placeholder = placeholder;
-        AriaLabel = ariaLabel;
-        ButtonText = buttonText;
-        Values = values;
-    }
+    public string Label { get; } = label;
+    public string InputName { get; } = inputName;
+    public string ContainerId { get; } = containerId;
+    public string Placeholder { get; } = placeholder;
+    public string AriaLabel { get; } = ariaLabel;
+    public string ButtonText { get; } = buttonText;
+    public ICollection<string> Values { get; } = values;
 }
 
 /// <summary>
@@ -191,7 +164,7 @@ public class ConfirmationModalModel
         SubmitId = submitId;
         RouteName = routeName;
         BodyId = bodyId;
-        BodyArgs = bodyArgs ?? Array.Empty<string>();
+        BodyArgs = bodyArgs ?? [];
         BodyState = bodyState;
         BlockedBodyHtml = blockedBodyHtml;
         BlockedBodyId = blockedBodyId;
@@ -205,78 +178,56 @@ public class ConfirmationModalModel
     }
 }
 
-public class BackLinkModel
+public class BackLinkModel(
+    string page = "./Index",
+    string text = "Back to list",
+    IDictionary<string, string>? routeValues = null)
 {
-    public string Page { get; }
-    public string Text { get; }
-    public IDictionary<string, string>? RouteValues { get; }
-
-    public BackLinkModel(string page = "./Index", string text = "Back to list", IDictionary<string, string>? routeValues = null)
-    {
-        Page = page;
-        Text = text;
-        RouteValues = routeValues;
-    }
+    public string Page { get; } = page;
+    public string Text { get; } = text;
+    public IDictionary<string, string>? RouteValues { get; } = routeValues;
 }
 
-public class ScopeChipItem
+public class ScopeChipItem(string text, bool isLocked = false, string? lockReason = null)
 {
-    public string Text { get; }
-    public bool IsLocked { get; }
-    public string? LockReason { get; }
-
-    public ScopeChipItem(string text, bool isLocked = false, string? lockReason = null)
-    {
-        Text = text;
-        IsLocked = isLocked;
-        LockReason = lockReason;
-    }
+    public string Text { get; } = text;
+    public bool IsLocked { get; } = isLocked;
+    public string? LockReason { get; } = lockReason;
 }
 
-public class ScopeChipsRowModel
+public class ScopeChipsRowModel(
+    IReadOnlyList<ScopeChipItem> items,
+    string emptyStateText,
+    string handlerName,
+    string routeNameValue,
+    string routeParamKey = ScopeChipsRowModel.DefaultRouteParamKey,
+    string routeNameKey = ScopeChipsRowModel.DefaultRouteNameKey)
 {
-    public IReadOnlyList<ScopeChipItem> Items { get; }
-    public string EmptyStateText { get; }
-    public string HandlerName { get; }
-    public string RouteNameValue { get; }
-    public string RouteParamKey { get; }
-    public string RouteNameKey { get; }
+    private const string DefaultRouteParamKey = "claimType";
+    private const string DefaultRouteNameKey = "name";
 
-    public ScopeChipsRowModel(
-        IReadOnlyList<ScopeChipItem> items,
-        string emptyStateText,
-        string handlerName,
-        string routeNameValue,
-        string routeParamKey = "claimType",
-        string routeNameKey = "name")
-    {
-        Items = items;
-        EmptyStateText = emptyStateText;
-        HandlerName = handlerName;
-        RouteNameValue = routeNameValue;
-        RouteParamKey = routeParamKey;
-        RouteNameKey = routeNameKey;
-    }
+    public IReadOnlyList<ScopeChipItem> Items { get; } = items;
+    public string EmptyStateText { get; } = emptyStateText;
+    public string HandlerName { get; } = handlerName;
+    public string RouteNameValue { get; } = routeNameValue;
+    public string RouteParamKey { get; } = routeParamKey;
+    public string RouteNameKey { get; } = routeNameKey;
 
     public static ScopeChipsRowModel ForSimpleList(
         IEnumerable<string> items,
         string emptyStateText,
         string handlerName,
         string routeNameValue,
-        string routeParamKey = "claimType",
-        string routeNameKey = "name")
-    {
-        return new ScopeChipsRowModel(
+        string routeParamKey = DefaultRouteParamKey,
+        string routeNameKey = DefaultRouteNameKey) =>
+        new(
             items.Select(i => new ScopeChipItem(i)).ToList(),
             emptyStateText,
             handlerName,
             routeNameValue,
             routeParamKey,
-            routeNameKey
-        );
-    }
+            routeNameKey);
 }
-
 
 /// <summary>
 ///     A grid of scope checkboxes bound to one collection property.
@@ -287,57 +238,40 @@ public class ScopeChipsRowModel
 ///     plus a hidden input and a required marker, because it cannot be deselected. Folding that
 ///     branch in would make this partial answer a question it should not know about.
 /// </remarks>
-public class ScopeCheckboxGridModel
+public class ScopeCheckboxGridModel(
+    IEnumerable<string> scopes,
+    ICollection<string> selected,
+    string legend,
+    string inputName = "Input.AllowedScopes")
 {
-    public IEnumerable<string> Scopes { get; }
-    public ICollection<string> Selected { get; }
+    public IEnumerable<string> Scopes { get; } = scopes;
+    public ICollection<string> Selected { get; } = selected;
 
     /// <summary>
     ///     Names the checkbox group for assistive technology. Every call site already shows a
     ///     heading or tab label, so the legend is rendered visually hidden rather than repeated.
     /// </summary>
-    public string Legend { get; }
+    public string Legend { get; } = legend;
 
-    public string InputName { get; }
-
-    public ScopeCheckboxGridModel(
-        IEnumerable<string> scopes,
-        ICollection<string> selected,
-        string legend,
-        string inputName = "Input.AllowedScopes")
-    {
-        Scopes = scopes;
-        Selected = selected;
-        Legend = legend;
-        InputName = inputName;
-    }
+    public string InputName { get; } = inputName;
 }
 
 /// <summary>
 ///     The single-input filter form on a list page. Clear renders only while a filter is
 ///     active, matching the two multi-field filters that already behaved this way.
 /// </summary>
-public class ListFilterModel
+public class ListFilterModel(
+    string inputId,
+    string labelText,
+    string placeholder,
+    string? value,
+    string inputName = "Filter")
 {
-    public string InputId { get; }
-    public string LabelText { get; }
-    public string Placeholder { get; }
-    public string? Value { get; }
-    public string InputName { get; }
-
-    public ListFilterModel(
-        string inputId,
-        string labelText,
-        string placeholder,
-        string? value,
-        string inputName = "Filter")
-    {
-        InputId = inputId;
-        LabelText = labelText;
-        Placeholder = placeholder;
-        Value = value;
-        InputName = inputName;
-    }
+    public string InputId { get; } = inputId;
+    public string LabelText { get; } = labelText;
+    public string Placeholder { get; } = placeholder;
+    public string? Value { get; } = value;
+    public string InputName { get; } = inputName;
 }
 
 /// <summary>
