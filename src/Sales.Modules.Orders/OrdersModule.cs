@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -17,6 +18,9 @@ public sealed class OrdersModule : ISalesModule
 {
     public const string SysAdminRole = SalesAuthPolicies.SysAdminRole;
     public const int MaxQuantity = 1000;
+    public const int DefaultPageLimit = InMemoryOrderStore.DefaultPageLimit;
+    public const int MaxPageLimit = InMemoryOrderStore.MaxPageLimit;
+    public const string NextCursorHeaderName = "X-Next-Cursor";
 
     public string Name => "Orders";
 
@@ -32,14 +36,44 @@ public sealed class OrdersModule : ISalesModule
             .WithTags("Orders")
             .RequireAuthorization(SalesAuthPolicies.ApiScopePolicy);
 
-        group.MapGet("/", (ClaimsPrincipal user, InMemoryOrderStore store) =>
+        group.MapGet("/", (
+            HttpContext httpContext,
+            string? limit,
+            string? cursor,
+            ClaimsPrincipal user,
+            InMemoryOrderStore store) =>
         {
             string? subjectId = GetSubjectId(user);
             if (subjectId is null)
                 return Results.Unauthorized();
 
+            Dictionary<string, string[]>? validationErrors = null;
+            int effectiveLimit = DefaultPageLimit;
+
+            if (limit is not null &&
+                (!int.TryParse(limit, NumberStyles.Integer, CultureInfo.InvariantCulture, out effectiveLimit) ||
+                 effectiveLimit is < 1 or > MaxPageLimit))
+            {
+                validationErrors ??= new Dictionary<string, string[]>();
+                validationErrors["limit"] = [$"Limit must be an integer between 1 and {MaxPageLimit}."];
+            }
+
+            if (cursor is not null && !InMemoryOrderStore.TryParseCursor(cursor, out _))
+            {
+                validationErrors ??= new Dictionary<string, string[]>();
+                validationErrors["cursor"] = ["Cursor is invalid."];
+            }
+
+            if (validationErrors is not null)
+                return Results.ValidationProblem(validationErrors);
+
             bool isSysAdmin = user.IsInRole(SysAdminRole);
-            return Results.Ok(store.ListForUser(subjectId, isSysAdmin));
+            OrderPage page = store.ListForUser(subjectId, isSysAdmin, effectiveLimit, cursor);
+
+            if (page.NextCursor is not null)
+                httpContext.Response.Headers[NextCursorHeaderName] = page.NextCursor;
+
+            return Results.Ok(page.Items);
         });
 
         group.MapGet("/{id:guid}", (Guid id, ClaimsPrincipal user, InMemoryOrderStore store) =>

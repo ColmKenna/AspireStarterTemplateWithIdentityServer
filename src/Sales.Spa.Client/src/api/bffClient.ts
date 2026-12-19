@@ -66,12 +66,54 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   return (await response.json()) as T;
 }
 
+export interface OrdersPageOptions {
+  limit?: number;
+  cursor?: string | null;
+}
+
+export interface OrdersPage {
+  items: OrderSummary[];
+  nextCursor: string | null;
+}
+
+export const DEFAULT_ORDERS_PAGE_LIMIT = 50;
+
 export function getCatalogItems(): Promise<CatalogItem[]> {
   return apiFetch<CatalogItem[]>('/api/v1/catalog/items');
 }
 
-export function getOrders(): Promise<OrderSummary[]> {
-  return apiFetch<OrderSummary[]>('/api/v1/orders');
+function buildOrdersPath(options?: OrdersPageOptions): string {
+  const params = new URLSearchParams();
+  params.set('limit', String(options?.limit ?? DEFAULT_ORDERS_PAGE_LIMIT));
+  if (options?.cursor) {
+    params.set('cursor', options.cursor);
+  }
+
+  return `/api/v1/orders?${params.toString()}`;
+}
+
+export async function getOrdersPage(options?: OrdersPageOptions): Promise<OrdersPage> {
+  const path = buildOrdersPath(options);
+  const headers = new Headers();
+  headers.set('X-CSRF', '1');
+
+  const response = await fetch(path, {
+    credentials: 'same-origin',
+    headers
+  });
+
+  if (!response.ok) {
+    throw new Error(`API request to ${path} failed (HTTP ${response.status}).`);
+  }
+
+  const items = (await response.json()) as OrderSummary[];
+  const nextCursor = response.headers.get('X-Next-Cursor');
+  return { items, nextCursor };
+}
+
+export async function getOrders(options?: OrdersPageOptions): Promise<OrderSummary[]> {
+  const page = await getOrdersPage(options);
+  return page.items;
 }
 
 export function createOrder(catalogItemId: string, quantity: number): Promise<OrderSummary> {

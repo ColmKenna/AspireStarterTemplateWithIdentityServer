@@ -13,6 +13,7 @@ using Microsoft.Extensions.Options;
 using Sales.Api;
 using Sales.Modules.Catalog.Contracts;
 using Sales.Modules.Orders;
+using Sales.Web.Services;
 
 namespace Sales.Platform.IntegrationTests;
 
@@ -110,6 +111,149 @@ public sealed class SalesApiIntegrationTests
 
         using HttpResponseMessage response = await client.GetAsync("/api/v1/orders");
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task OrdersEndpoint_SupportsCursorPagination_ForCustomerAndSysAdmin()
+    {
+        await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
+        using HttpClient aliceClient = factory.CreateClient();
+        aliceClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName, "alice|api");
+        using HttpClient bobClient = factory.CreateClient();
+        bobClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName, "bob|api");
+        using HttpClient adminClient = factory.CreateClient();
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName, "admin|api|SysAdmin");
+
+        List<CatalogItemSummary>? items = await aliceClient.GetFromJsonAsync<List<CatalogItemSummary>>("/api/v1/catalog/items");
+        Assert.NotNull(items);
+        Guid catalogItemId = items![0].Id;
+
+        List<Guid> aliceIds = [];
+        for (int i = 0; i < 5; i++)
+        {
+            using HttpResponseMessage resp = await aliceClient.PostAsJsonAsync("/api/v1/orders", new CreateOrderRequest(catalogItemId, i + 1));
+            Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
+            OrderSummary? created = await resp.Content.ReadFromJsonAsync<OrderSummary>();
+            aliceIds.Add(created!.Id);
+        }
+
+        List<Guid> bobIds = [];
+        for (int i = 0; i < 3; i++)
+        {
+            using HttpResponseMessage resp = await bobClient.PostAsJsonAsync("/api/v1/orders", new CreateOrderRequest(catalogItemId, i + 1));
+            Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
+            OrderSummary? created = await resp.Content.ReadFromJsonAsync<OrderSummary>();
+            bobIds.Add(created!.Id);
+        }
+
+        // Paginate Alice's orders with limit=2 (wire-compatible JSON array + X-Next-Cursor header)
+        List<OrderSummary> aliceCollected = [];
+        string? cursor = null;
+        int alicePageCount = 0;
+        do
+        {
+            string url = cursor is null
+                ? "/api/v1/orders?limit=2"
+                : $"/api/v1/orders?limit=2&cursor={Uri.EscapeDataString(cursor)}";
+            using HttpResponseMessage pageResponse = await aliceClient.GetAsync(url);
+            Assert.Equal(HttpStatusCode.OK, pageResponse.StatusCode);
+
+            List<OrderSummary>? pageItems = await pageResponse.Content.ReadFromJsonAsync<List<OrderSummary>>();
+            Assert.NotNull(pageItems);
+            Assert.True(pageItems!.Count <= 2);
+            Assert.All(pageItems, o => Assert.Equal("alice", o.CustomerSubjectId));
+            aliceCollected.AddRange(pageItems);
+
+            cursor = pageResponse.Headers.TryGetValues(OrdersModule.NextCursorHeaderName, out IEnumerable<string>? values)
+                ? values.FirstOrDefault()
+                : null;
+            alicePageCount++;
+        } while (cursor is not null);
+
+        Assert.Equal(3, alicePageCount);
+        Assert.Equal(aliceIds.AsEnumerable().Reverse().ToArray(), aliceCollected.Select(o => o.Id).ToArray());
+
+        // Paginate SysAdmin orders with limit=3 across both customers
+        List<OrderSummary> adminCollected = [];
+        string? adminCursor = null;
+        do
+        {
+            string url = adminCursor is null
+                ? "/api/v1/orders?limit=3"
+                : $"/api/v1/orders?limit=3&cursor={Uri.EscapeDataString(adminCursor)}";
+            using HttpResponseMessage pageResponse = await adminClient.GetAsync(url);
+            Assert.Equal(HttpStatusCode.OK, pageResponse.StatusCode);
+
+            List<OrderSummary>? pageItems = await pageResponse.Content.ReadFromJsonAsync<List<OrderSummary>>();
+            Assert.NotNull(pageItems);
+            Assert.True(pageItems!.Count <= 3);
+            adminCollected.AddRange(pageItems);
+
+            adminCursor = pageResponse.Headers.TryGetValues(OrdersModule.NextCursorHeaderName, out IEnumerable<string>? values)
+                ? values.FirstOrDefault()
+                : null;
+        } while (adminCursor is not null);
+
+        Assert.Equal(aliceIds.Count + bobIds.Count, adminCollected.Count);
+        Assert.Equal(
+            aliceIds.Concat(bobIds).Reverse().ToArray(),
+            adminCollected.Select(o => o.Id).ToArray());
+    }
+
+    [Theory]
+    [InlineData("/api/v1/orders?limit=0")]
+    [InlineData("/api/v1/orders?limit=-5")]
+    [InlineData("/api/v1/orders?limit=201")]
+    [InlineData("/api/v1/orders?limit=abc")]
+    [InlineData("/api/v1/orders?limit=")]
+    [InlineData("/api/v1/orders?cursor=not-a-valid-cursor")]
+    [InlineData("/api/v1/orders?cursor=")]
+    public async Task OrdersEndpoint_ReturnsBadRequest_ForInvalidLimitOrCursor(string requestUrl)
+    {
+        await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
+        using HttpClient aliceClient = factory.CreateClient();
+        aliceClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName, "alice|api");
+
+        using HttpResponseMessage response = await aliceClient.GetAsync(requestUrl);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task SalesAuthorizedApiClient_RequestsBoundedPages_AndFollowsNextCursor()
+    {
+        await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
+        using HttpClient httpClient = factory.CreateClient();
+        httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName, "alice|api");
+
+        List<CatalogItemSummary>? items = await httpClient.GetFromJsonAsync<List<CatalogItemSummary>>("/api/v1/catalog/items");
+        Assert.NotNull(items);
+        Guid catalogItemId = items![0].Id;
+
+        var apiClient = new SalesAuthorizedApiClient(httpClient);
+        for (int i = 0; i < 3; i++)
+        {
+            ApiCallResult<OrderDto> created = await apiClient.CreateOrderAsync(
+                new CreateOrderDto(catalogItemId, i + 1),
+                CancellationToken.None);
+            Assert.True(created.Succeeded);
+        }
+
+        ApiCallResult<IReadOnlyList<OrderDto>> defaultPage = await apiClient.GetOrdersAsync(CancellationToken.None);
+        Assert.True(defaultPage.Succeeded);
+        Assert.Equal(3, defaultPage.Value!.Count);
+
+        ApiCallResult<OrderPageDto> page1 = await apiClient.GetOrdersPageAsync(limit: 2, cancellationToken: CancellationToken.None);
+        Assert.True(page1.Succeeded);
+        Assert.Equal(2, page1.Value!.Items.Count);
+        Assert.NotNull(page1.Value.NextCursor);
+
+        ApiCallResult<OrderPageDto> page2 = await apiClient.GetOrdersPageAsync(
+            limit: 2,
+            cursor: page1.Value.NextCursor,
+            cancellationToken: CancellationToken.None);
+        Assert.True(page2.Succeeded);
+        Assert.Single(page2.Value!.Items);
+        Assert.Null(page2.Value.NextCursor);
     }
 
     [Fact]
