@@ -108,8 +108,42 @@ List<RouteConfig> routes =
 [
     new RouteConfig
     {
+        RouteId = "api-public-info-route",
+        ClusterId = "sales-api",
+        Order = 1,
+        Match = new RouteMatch
+        {
+            Path = "/api/v1/info",
+            Methods = ["GET"]
+        }
+    },
+    new RouteConfig
+    {
+        RouteId = "api-public-catalog-items-route",
+        ClusterId = "sales-api",
+        Order = 1,
+        Match = new RouteMatch
+        {
+            Path = "/api/v1/catalog/items",
+            Methods = ["GET"]
+        }
+    },
+    new RouteConfig
+    {
+        RouteId = "api-public-catalog-item-route",
+        ClusterId = "sales-api",
+        Order = 1,
+        Match = new RouteMatch
+        {
+            Path = "/api/v1/catalog/items/{id}",
+            Methods = ["GET"]
+        }
+    },
+    new RouteConfig
+    {
         RouteId = "api-route",
         ClusterId = "sales-api",
+        Order = 10,
         Match = new RouteMatch { Path = "/api/{**catch-all}" }
     }
 ];
@@ -152,8 +186,20 @@ builder.Services
     .AddServiceDiscoveryDestinationResolver()
     .AddTransforms(transformBuilderContext =>
     {
-        if (!string.Equals(transformBuilderContext.Route.RouteId, "api-route", StringComparison.Ordinal))
+        if (!string.Equals(transformBuilderContext.Route.ClusterId, "sales-api", StringComparison.Ordinal))
             return;
+
+        if (!string.Equals(transformBuilderContext.Route.RouteId, "api-route", StringComparison.Ordinal))
+        {
+            transformBuilderContext.AddRequestTransform(transformContext =>
+            {
+                // Never forward the BFF session cookie or any Authorization header on public anonymous routes.
+                transformContext.ProxyRequest.Headers.Remove("Cookie");
+                transformContext.ProxyRequest.Headers.Remove("Authorization");
+                return ValueTask.CompletedTask;
+            });
+            return;
+        }
 
         transformBuilderContext.AddRequestTransform(async transformContext =>
         {
