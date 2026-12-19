@@ -130,7 +130,11 @@ body {
     display: flex;
     gap: 1rem;
     flex-wrap: wrap;
-    align-items: end;
+    align-items: flex-start;
+}
+
+.form-row > .btn {
+    margin-top: 1.85rem;
 }
 
 .field {
@@ -200,4 +204,24 @@ body {
 .alert-success {
     background: var(--success-bg);
     color: var(--success-text);
+}
+
+.field .input-validation-error {
+    border-color: var(--danger-text);
+    background: var(--danger-bg);
+}
+
+.field-validation-error {
+    color: var(--danger-text);
+    font-size: 0.875rem;
+    font-weight: 500;
+}
+
+.field-validation-valid {
+    display: none;
+}
+
+.validation-summary-errors ul {
+    margin: 0;
+    padding-left: 1.25rem;
 }

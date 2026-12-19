@@ -2,6 +2,10 @@
 @model Sales.Web.Pages.Orders.IndexModel
 @{
     ViewData["Title"] = "Orders";
+    bool hasCatalogItemError = ViewData.ModelState.TryGetValue(nameof(Model.SelectedCatalogItemId), out var catalogItemState)
+        && catalogItemState.Errors.Count > 0;
+    bool hasQuantityError = ViewData.ModelState.TryGetValue(nameof(Model.Quantity), out var quantityState)
+        && quantityState.Errors.Count > 0;
 }
 
 @if (!string.IsNullOrWhiteSpace(Model.StatusMessage))
@@ -16,21 +20,40 @@
 
 <section class="card">
     <h1>Place Order</h1>
-    <form method="post" class="form-row">
-        <div class="field">
-            <label asp-for="SelectedCatalogItemId">Catalog Item</label>
-            <select asp-for="SelectedCatalogItemId">
-                @foreach (CatalogItemDto item in Model.CatalogItems)
-                {
-                    <option value="@item.Id">@item.Sku - @item.Name (@item.UnitPrice.ToString("C"))</option>
-                }
-            </select>
+    <form method="post">
+        @if (!ViewData.ModelState.IsValid)
+        {
+            <div asp-validation-summary="All" class="alert alert-error" role="alert"></div>
+        }
+        <div class="form-row">
+            <div class="field">
+                <label asp-for="SelectedCatalogItemId">Catalog Item</label>
+                <select asp-for="SelectedCatalogItemId"
+                        aria-invalid="@(hasCatalogItemError ? "true" : null)"
+                        aria-describedby="@(hasCatalogItemError ? "SelectedCatalogItemId-error" : null)">
+                    @if (hasCatalogItemError && Model.SelectedCatalogItemId == Guid.Empty)
+                    {
+                        <option value="@Guid.Empty">Select a catalog item...</option>
+                    }
+                    @foreach (CatalogItemDto item in Model.CatalogItems)
+                    {
+                        <option value="@item.Id">@item.Sku - @item.Name (@item.UnitPrice.ToString("C"))</option>
+                    }
+                </select>
+                <span asp-validation-for="SelectedCatalogItemId" id="SelectedCatalogItemId-error"></span>
+            </div>
+            <div class="field">
+                <label asp-for="Quantity">Quantity</label>
+                <input asp-for="Quantity"
+                       type="number"
+                       min="1"
+                       max="1000"
+                       aria-invalid="@(hasQuantityError ? "true" : null)"
+                       aria-describedby="@(hasQuantityError ? "Quantity-error" : null)" />
+                <span asp-validation-for="Quantity" id="Quantity-error"></span>
+            </div>
+            <button type="submit" class="btn btn-primary">Create Order</button>
         </div>
-        <div class="field">
-            <label asp-for="Quantity">Quantity</label>
-            <input asp-for="Quantity" type="number" min="1" max="1000" />
-        </div>
-        <button type="submit" class="btn btn-primary">Create Order</button>
     </form>
 </section>
 

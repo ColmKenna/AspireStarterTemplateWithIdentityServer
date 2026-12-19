@@ -71,7 +71,10 @@ public sealed class IndexModel(
         Orders = ordersResult.Value ?? [];
         ErrorMessage ??= ordersResult.ErrorMessage ?? catalogResult.ErrorMessage;
 
-        if (SelectedCatalogItemId == Guid.Empty && CatalogItems.Count > 0)
+        bool hasCatalogItemError = ModelState.TryGetValue(nameof(SelectedCatalogItemId), out var catalogItemState)
+            && catalogItemState.Errors.Count > 0;
+
+        if (!hasCatalogItemError && SelectedCatalogItemId == Guid.Empty && CatalogItems.Count > 0)
             SelectedCatalogItemId = CatalogItems[0].Id;
     }
 }
