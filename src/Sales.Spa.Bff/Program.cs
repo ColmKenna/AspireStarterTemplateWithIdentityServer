@@ -104,12 +104,17 @@ builder.Services.AddOpenIdConnectAccessTokenManagement();
 bool proxySpaDevServer = builder.Environment.IsDevelopment() &&
                          builder.Configuration.GetValue("SpaDevServer:Enabled", true);
 
+const string SalesApiClusterId = "sales-api";
+const string SpaClientClusterId = "spa-client";
+// The one API route that forwards the user's access token; every other sales-api route is anonymous.
+const string AuthenticatedApiRouteId = "api-route";
+
 List<RouteConfig> routes =
 [
     new RouteConfig
     {
         RouteId = "api-public-info-route",
-        ClusterId = "sales-api",
+        ClusterId = SalesApiClusterId,
         Order = 1,
         Match = new RouteMatch
         {
@@ -120,7 +125,7 @@ List<RouteConfig> routes =
     new RouteConfig
     {
         RouteId = "api-public-catalog-items-route",
-        ClusterId = "sales-api",
+        ClusterId = SalesApiClusterId,
         Order = 1,
         Match = new RouteMatch
         {
@@ -131,7 +136,7 @@ List<RouteConfig> routes =
     new RouteConfig
     {
         RouteId = "api-public-catalog-item-route",
-        ClusterId = "sales-api",
+        ClusterId = SalesApiClusterId,
         Order = 1,
         Match = new RouteMatch
         {
@@ -141,8 +146,8 @@ List<RouteConfig> routes =
     },
     new RouteConfig
     {
-        RouteId = "api-route",
-        ClusterId = "sales-api",
+        RouteId = AuthenticatedApiRouteId,
+        ClusterId = SalesApiClusterId,
         Order = 10,
         Match = new RouteMatch { Path = "/api/{**catch-all}" }
     }
@@ -152,7 +157,7 @@ List<ClusterConfig> clusters =
 [
     new ClusterConfig
     {
-        ClusterId = "sales-api",
+        ClusterId = SalesApiClusterId,
         Destinations = new Dictionary<string, DestinationConfig>
         {
             ["default"] = new() { Address = "https+http://sales-api" }
@@ -165,14 +170,14 @@ if (proxySpaDevServer)
     routes.Add(new RouteConfig
     {
         RouteId = "spa-dev-route",
-        ClusterId = "spa-client",
+        ClusterId = SpaClientClusterId,
         Order = int.MaxValue,
         Match = new RouteMatch { Path = "/{**catch-all}" }
     });
 
     clusters.Add(new ClusterConfig
     {
-        ClusterId = "spa-client",
+        ClusterId = SpaClientClusterId,
         Destinations = new Dictionary<string, DestinationConfig>
         {
             ["default"] = new() { Address = "http://sales-spa-client" }
@@ -186,10 +191,10 @@ builder.Services
     .AddServiceDiscoveryDestinationResolver()
     .AddTransforms(transformBuilderContext =>
     {
-        if (!string.Equals(transformBuilderContext.Route.ClusterId, "sales-api", StringComparison.Ordinal))
+        if (!string.Equals(transformBuilderContext.Route.ClusterId, SalesApiClusterId, StringComparison.Ordinal))
             return;
 
-        if (!string.Equals(transformBuilderContext.Route.RouteId, "api-route", StringComparison.Ordinal))
+        if (!string.Equals(transformBuilderContext.Route.RouteId, AuthenticatedApiRouteId, StringComparison.Ordinal))
         {
             transformBuilderContext.AddRequestTransform(transformContext =>
             {
