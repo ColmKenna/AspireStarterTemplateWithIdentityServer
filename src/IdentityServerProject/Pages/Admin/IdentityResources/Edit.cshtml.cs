@@ -34,6 +34,8 @@ public class EditModel(IIdentityResourceEditorService editorService) : PageModel
 
     [BindProperty] public EditInputModel Input { get; set; } = new();
 
+    [BindProperty] public ClaimInputModel Claim { get; set; } = new();
+
     public IdentityResourceEditorModel Editor { get; private set; } = new()
     {
         Name = string.Empty,
@@ -137,12 +139,35 @@ public class EditModel(IIdentityResourceEditorService editorService) : PageModel
         return await RenderOutcomeAsync(result, Name, cancellationToken);
     }
 
-    public async Task<IActionResult> OnPostAddClaimAsync(string name, string claimType,
-        CancellationToken cancellationToken)
+    public async Task<IActionResult> OnPostAddClaimAsync(CancellationToken cancellationToken)
     {
-        IdentityResourceEditResult result = await _editorService.AddClaimAsync(ScopeName.Create(name),
-            ClaimType.Create(claimType), cancellationToken);
-        return await RenderOutcomeAsync(result, name, cancellationToken);
+        if (string.IsNullOrWhiteSpace(Name))
+            return NotFound();
+
+        ClaimType claimType = ClaimType.Create(Claim.ClaimType);
+        if (!claimType.IsValid)
+        {
+            if (ModelState["Claim.ClaimType"]?.Errors.Count is null or 0)
+            {
+                ModelState.AddModelError("Claim.ClaimType",
+                    claimType.IsEmpty
+                        ? "Claim type is required."
+                        : $"Claim type cannot exceed {ValidationConstants.MaxClaimTypeLength} characters.");
+            }
+
+            IdentityResourceEditorModel? editor =
+                await _editorService.GetForEditAsync(ScopeName.Create(Name), cancellationToken);
+            if (editor is null)
+                return NotFound();
+
+            Editor = editor;
+            Input = CreateInputModel(editor);
+            return Page();
+        }
+
+        IdentityResourceEditResult result = await _editorService.AddClaimAsync(ScopeName.Create(Name),
+            claimType, cancellationToken);
+        return await RenderOutcomeAsync(result, Name, cancellationToken);
     }
 
     public async Task<IActionResult> OnPostRemoveClaimAsync(string name, string claimType,
@@ -191,4 +216,10 @@ public class EditModel(IIdentityResourceEditorService editorService) : PageModel
         Emphasize = editor.Emphasize,
         ShowInDiscoveryDocument = editor.ShowInDiscoveryDocument
     };
+
+    public class ClaimInputModel
+    {
+        [StringLength(ValidationConstants.MaxClaimTypeLength)]
+        public string? ClaimType { get; set; }
+    }
 }

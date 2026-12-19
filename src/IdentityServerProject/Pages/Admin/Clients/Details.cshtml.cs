@@ -47,8 +47,15 @@ public class DetailsModel(IClientOverviewService clientOverviewService) : PageMo
 
         if (!string.Equals(DeleteConfirmation?.Trim(), "DELETE", StringComparison.Ordinal))
         {
-            DeleteBlockedMessage = "Type DELETE exactly to confirm permanent deletion.";
-            return RedirectToPage(new { id });
+            ClientDetailsModel? client =
+                await _clientOverviewService.GetClientDetailsAsync(ClientId.Create(id), cancellationToken);
+            if (client is null)
+                return NotFound();
+
+            Client = client;
+            ModelState.AddModelError(nameof(DeleteConfirmation),
+                "Type DELETE exactly to confirm permanent deletion.");
+            return Page();
         }
 
         ClientDeleteResult result =

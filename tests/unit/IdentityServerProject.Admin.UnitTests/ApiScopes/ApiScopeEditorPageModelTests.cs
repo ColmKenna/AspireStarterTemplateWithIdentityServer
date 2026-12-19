@@ -145,9 +145,13 @@ public class ApiScopeEditorPageModelTests
         mock.Setup(s => s.AddClaimAsync(ScopeName.Create("sales.scope"), ClaimType.Create("email"),
             It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
-        var model = new EditModel(mock.Object);
+        var model = new EditModel(mock.Object)
+        {
+            Name = "sales.scope",
+            Claim = new EditModel.ClaimInputModel { ClaimType = "email" }
+        };
 
-        IActionResult result = await model.OnPostAddClaimAsync("sales.scope", "email", CancellationToken.None);
+        IActionResult result = await model.OnPostAddClaimAsync(CancellationToken.None);
 
         RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(result);
         Assert.Equal("sales.scope", redirect.RouteValues!["name"]);
@@ -161,11 +165,69 @@ public class ApiScopeEditorPageModelTests
                 s.AddClaimAsync(ScopeName.Create("missing"), ClaimType.Create("email"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
 
-        var model = new EditModel(mock.Object);
+        var model = new EditModel(mock.Object)
+        {
+            Name = "missing",
+            Claim = new EditModel.ClaimInputModel { ClaimType = "email" }
+        };
 
-        IActionResult result = await model.OnPostAddClaimAsync("missing", "email", CancellationToken.None);
+        IActionResult result = await model.OnPostAddClaimAsync(CancellationToken.None);
 
         Assert.IsType<NotFoundResult>(result);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task OnPostAddClaimAsync_EmptyClaimType_ReturnsPageWithModelStateError(string? claimType)
+    {
+        ApiScopeEditorModel editor = MakeEditor();
+        var mock = new Mock<IApiScopeEditorService>();
+        mock.Setup(s => s.GetForEditAsync(ScopeName.Create("sales.scope"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(editor);
+
+        var model = new EditModel(mock.Object)
+        {
+            Name = "sales.scope",
+            Claim = new EditModel.ClaimInputModel { ClaimType = claimType }
+        };
+
+        IActionResult result = await model.OnPostAddClaimAsync(CancellationToken.None);
+
+        Assert.IsType<PageResult>(result);
+        Assert.Same(editor, model.Editor);
+        Assert.Equal("Sales Scope", model.Input.DisplayName);
+        Assert.True(model.ModelState.ContainsKey("Claim.ClaimType"));
+        Assert.NotEmpty(model.ModelState["Claim.ClaimType"]!.Errors);
+        mock.Verify(
+            s => s.AddClaimAsync(It.IsAny<ScopeName>(), It.IsAny<ClaimType>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task OnPostAddClaimAsync_TooLongClaimType_ReturnsPageWithModelStateError()
+    {
+        ApiScopeEditorModel editor = MakeEditor();
+        var mock = new Mock<IApiScopeEditorService>();
+        mock.Setup(s => s.GetForEditAsync(ScopeName.Create("sales.scope"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(editor);
+
+        var model = new EditModel(mock.Object)
+        {
+            Name = "sales.scope",
+            Claim = new EditModel.ClaimInputModel { ClaimType = new string('c', ValidationConstants.MaxClaimTypeLength + 1) }
+        };
+
+        IActionResult result = await model.OnPostAddClaimAsync(CancellationToken.None);
+
+        Assert.IsType<PageResult>(result);
+        Assert.Same(editor, model.Editor);
+        Assert.True(model.ModelState.ContainsKey("Claim.ClaimType"));
+        Assert.NotEmpty(model.ModelState["Claim.ClaimType"]!.Errors);
+        mock.Verify(
+            s => s.AddClaimAsync(It.IsAny<ScopeName>(), It.IsAny<ClaimType>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     // ---------- OnPostRemoveClaimAsync ----------

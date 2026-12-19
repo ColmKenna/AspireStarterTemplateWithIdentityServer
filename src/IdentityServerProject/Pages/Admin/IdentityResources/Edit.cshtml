@@ -93,8 +93,10 @@
             <h3 class="section-title">Add a claim type</h3>
             <div class="form-field">
                 <label class="form-label" for="new-claim-type">Claim type</label>
-                <input class="form-control" id="new-claim-type" name="claimType" required/>
-                <small class="form-text">Examples: email, phone_number, address, name, given_name, family_name, website,
+                <input class="form-control" id="new-claim-type" asp-for="Claim.ClaimType" required
+                       aria-describedby="new-claim-type-help new-claim-type-error"/>
+                <span asp-validation-for="Claim.ClaimType" id="new-claim-type-error" class="field-validation-error"></span>
+                <small id="new-claim-type-help" class="form-text">Examples: email, phone_number, address, name, given_name, family_name, website,
                     etc.</small>
             </div>
             <div class="form-actions">

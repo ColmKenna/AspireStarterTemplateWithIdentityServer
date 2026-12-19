@@ -165,7 +165,7 @@ public class IdentityResourcesEditIntegrationTests : IDisposable
 
         var content = new FormUrlEncodedContent(new[]
         {
-            new KeyValuePair<string, string>("claimType", "openid"),
+            new KeyValuePair<string, string>("Claim.ClaimType", "openid"),
             new KeyValuePair<string, string>("__RequestVerificationToken", token)
         });
 
@@ -202,7 +202,7 @@ public class IdentityResourcesEditIntegrationTests : IDisposable
 
         var content = new FormUrlEncodedContent(new[]
         {
-            new KeyValuePair<string, string>("claimType", "email"),
+            new KeyValuePair<string, string>("Claim.ClaimType", "email"),
             new KeyValuePair<string, string>("__RequestVerificationToken", token)
         });
 

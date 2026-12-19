@@ -145,11 +145,11 @@ public class ValidationMessageAssociationTests : IDisposable
 
         (string Url, int Expected)[] pages =
         {
-            ("/Admin/ApiScopes/Edit?name=assoc.scope", 2),
-            ("/Admin/IdentityResources/Edit?name=assoc.resource", 2),
-            ("/Admin/Apis/Editor?name=assoc.api", 6),
+            ("/Admin/ApiScopes/Edit?name=assoc.scope", 3),
+            ("/Admin/IdentityResources/Edit?name=assoc.resource", 3),
+            ("/Admin/Apis/Editor?name=assoc.api", 8),
             // The attach-scope form loads its options only on the Scopes tab.
-            ("/Admin/Apis/Editor?name=assoc.api&tab=scopes", 7),
+            ("/Admin/Apis/Editor?name=assoc.api&tab=scopes", 9),
             ("/Admin/Clients/Clone/assoc.client", 3),
             ($"/Admin/Users/ResetPassword/{userId}", 2)
         };

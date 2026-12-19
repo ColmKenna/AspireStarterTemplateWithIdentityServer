@@ -220,6 +220,161 @@ public class ValidationAriaTagHelperTests
         Assert.Equal("Input_Username-error", output.Attributes["aria-describedby"].Value);
     }
 
+    private static (ValidationAriaTagHelper Helper, TagHelperContext Context, TagHelperOutput Output) CreateNameOnlyTagHelper(
+        string tagName,
+        string? nameAttribute,
+        string? explicitErrorId,
+        string? modelErrorKey = null,
+        string? modelError = null,
+        TagHelperAttributeList? additionalAttributes = null,
+        string? htmlFieldPrefix = null)
+    {
+        var metadataProvider = new EmptyModelMetadataProvider();
+        var viewData = new ViewDataDictionary<SampleFormModel>(metadataProvider, new ModelStateDictionary());
+        if (!string.IsNullOrEmpty(htmlFieldPrefix))
+            viewData.TemplateInfo.HtmlFieldPrefix = htmlFieldPrefix;
+
+        var viewContext = new ViewContext { ViewData = viewData };
+        if (modelErrorKey is not null && modelError is not null)
+            viewContext.ModelState.AddModelError(modelErrorKey, modelError);
+
+        var helper = new ValidationAriaTagHelper
+        {
+            For = null,
+            ValidationErrorId = explicitErrorId,
+            ViewContext = viewContext
+        };
+
+        var attributes = new TagHelperAttributeList();
+        if (nameAttribute is not null)
+            attributes.Add("name", nameAttribute);
+        if (additionalAttributes is not null)
+        {
+            foreach (TagHelperAttribute attr in additionalAttributes)
+                attributes.Add(attr);
+        }
+
+        var context = new TagHelperContext(tagName, attributes, new Dictionary<object, object>(), "name-test-id");
+        var output = new TagHelperOutput(
+            tagName,
+            new TagHelperAttributeList(attributes),
+            (_, _) => Task.FromResult<TagHelperContent>(new DefaultTagHelperContent()));
+
+        return (helper, context, output);
+    }
+
+    [Fact]
+    public void Process_NameWithValidationErrorId_ValidField_DoesNotAddAriaInvalid()
+    {
+        var additional = new TagHelperAttributeList { { "aria-describedby", "redirect-uris-container-error" } };
+        var (helper, context, output) = CreateNameOnlyTagHelper(
+            "input",
+            "Input.RedirectUris",
+            "redirect-uris-container-error",
+            additionalAttributes: additional);
+
+        helper.Process(context, output);
+
+        Assert.False(output.Attributes.ContainsName("aria-invalid"));
+        Assert.Equal("redirect-uris-container-error", output.Attributes["aria-describedby"].Value);
+        Assert.Equal("Input.RedirectUris", output.Attributes["name"].Value);
+    }
+
+    [Fact]
+    public void Process_NameWithValidationErrorId_InvalidField_SetsAriaInvalidAndPreservesDescribedByWithoutDuplicates()
+    {
+        var additional = new TagHelperAttributeList { { "aria-describedby", "redirect-uris-container-error" } };
+        var (helper, context, output) = CreateNameOnlyTagHelper(
+            "input",
+            "Input.RedirectUris",
+            "redirect-uris-container-error",
+            modelErrorKey: "Input.RedirectUris",
+            modelError: "Each Redirect URI must be an absolute HTTP or HTTPS URL.",
+            additionalAttributes: additional);
+
+        helper.Process(context, output);
+
+        Assert.Equal("true", output.Attributes["aria-invalid"].Value);
+        Assert.Equal("redirect-uris-container-error", output.Attributes["aria-describedby"].Value);
+        Assert.Equal("Input.RedirectUris", output.Attributes["name"].Value);
+    }
+
+    [Fact]
+    public void Process_NameWithValidationErrorId_InvalidFieldWithoutExistingDescribedBy_AddsErrorId()
+    {
+        var (helper, context, output) = CreateNameOnlyTagHelper(
+            "input",
+            "Input.CorsOrigins",
+            "cors-origins-container-error",
+            modelErrorKey: "Input.CorsOrigins",
+            modelError: "Invalid CORS origin.");
+
+        helper.Process(context, output);
+
+        Assert.Equal("true", output.Attributes["aria-invalid"].Value);
+        Assert.Equal("cors-origins-container-error", output.Attributes["aria-describedby"].Value);
+    }
+
+    [Fact]
+    public void Process_NameWithoutValidationErrorIdAndWithoutAspFor_IsSkipped()
+    {
+        var (helper, context, output) = CreateNameOnlyTagHelper(
+            "input",
+            "Input.RedirectUris",
+            explicitErrorId: null,
+            modelErrorKey: "Input.RedirectUris",
+            modelError: "Invalid URI.");
+
+        helper.Process(context, output);
+
+        Assert.False(output.Attributes.ContainsName("aria-invalid"));
+        Assert.False(output.Attributes.ContainsName("aria-describedby"));
+    }
+
+    [Theory]
+    [InlineData("hidden")]
+    [InlineData("submit")]
+    [InlineData("button")]
+    public void Process_HiddenSubmitAndButtonInputs_AreSkipped(string inputType)
+    {
+        var additional = new TagHelperAttributeList { { "type", inputType } };
+        var (helper, context, output) = CreateNameOnlyTagHelper(
+            "input",
+            "Input.RedirectUris",
+            "redirect-uris-container-error",
+            modelErrorKey: "Input.RedirectUris",
+            modelError: "Invalid",
+            additionalAttributes: additional);
+
+        helper.Process(context, output);
+
+        Assert.False(output.Attributes.ContainsName("aria-invalid"));
+        Assert.False(output.Attributes.ContainsName("aria-describedby"));
+    }
+
+    [Fact]
+    public void Process_AspForAndNameAndValidationErrorIdPresent_DoesNotDuplicateDescribedByTokens()
+    {
+        var attrs = new TagHelperAttributeList
+        {
+            { "id", "delete-confirmation" },
+            { "name", "DeleteConfirmation" },
+            { "aria-describedby", "delete-confirmation-error" }
+        };
+        var (helper, context, output) = CreateTagHelper(
+            "input",
+            nameof(SampleFormModel.Username),
+            "DeleteConfirmation",
+            modelError: "Type DELETE exactly.",
+            initialAttributes: attrs,
+            explicitErrorId: "delete-confirmation-error");
+
+        helper.Process(context, output);
+
+        Assert.Equal("true", output.Attributes["aria-invalid"].Value);
+        Assert.Equal("delete-confirmation-error", output.Attributes["aria-describedby"].Value);
+    }
+
     [Fact]
     public void ValidationMessageIdTagHelper_SetsDefaultIdWhenMissing_AndPreservesExplicitId()
     {

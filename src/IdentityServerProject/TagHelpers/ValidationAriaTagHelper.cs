@@ -15,6 +15,9 @@ namespace IdentityServerProject.TagHelpers;
 [HtmlTargetElement("input", Attributes = "asp-for")]
 [HtmlTargetElement("select", Attributes = "asp-for")]
 [HtmlTargetElement("textarea", Attributes = "asp-for")]
+[HtmlTargetElement("input", Attributes = "name,asp-validation-error-id")]
+[HtmlTargetElement("select", Attributes = "name,asp-validation-error-id")]
+[HtmlTargetElement("textarea", Attributes = "name,asp-validation-error-id")]
 public class ValidationAriaTagHelper : TagHelper
 {
     /// <summary>
@@ -39,14 +42,19 @@ public class ValidationAriaTagHelper : TagHelper
 
     public override void Process(TagHelperContext context, TagHelperOutput output)
     {
-        if (For is null || ViewContext is null)
+        if (ViewContext is null)
             return;
 
-        if (output.Attributes.TryGetAttribute("type", out TagHelperAttribute? typeAttribute) &&
-            string.Equals(GetAttributeString(typeAttribute), "hidden", StringComparison.OrdinalIgnoreCase))
-            return;
+        if (output.Attributes.TryGetAttribute("type", out TagHelperAttribute? typeAttribute))
+        {
+            string inputType = GetAttributeString(typeAttribute);
+            if (string.Equals(inputType, "hidden", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(inputType, "submit", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(inputType, "button", StringComparison.OrdinalIgnoreCase))
+                return;
+        }
 
-        string fullName = ViewContext.ViewData.TemplateInfo.GetFullHtmlFieldName(For.Name);
+        string? fullName = ResolveModelStateKey(context, output);
         if (string.IsNullOrEmpty(fullName))
             return;
 
@@ -69,6 +77,30 @@ public class ValidationAriaTagHelper : TagHelper
 
         if (tokens.Count > 0)
             output.Attributes.SetAttribute("aria-describedby", string.Join(" ", tokens));
+    }
+
+    private string? ResolveModelStateKey(TagHelperContext context, TagHelperOutput output)
+    {
+        if (For is not null)
+            return ViewContext!.ViewData.TemplateInfo.GetFullHtmlFieldName(For.Name);
+
+        if (string.IsNullOrWhiteSpace(ValidationErrorId))
+            return null;
+
+        string rawName = output.Attributes.TryGetAttribute("name", out TagHelperAttribute? nameAttribute)
+            ? GetAttributeString(nameAttribute).Trim()
+            : context.AllAttributes.TryGetAttribute("name", out TagHelperAttribute? contextNameAttribute)
+                ? GetAttributeString(contextNameAttribute).Trim()
+                : string.Empty;
+
+        if (string.IsNullOrEmpty(rawName))
+            return null;
+
+        if (ViewContext!.ModelState.ContainsKey(rawName))
+            return rawName;
+
+        string prefixedName = ViewContext.ViewData.TemplateInfo.GetFullHtmlFieldName(rawName);
+        return ViewContext.ModelState.ContainsKey(prefixedName) ? prefixedName : rawName;
     }
 
     private string? ResolveErrorId(TagHelperOutput output, string fullName, List<string> existingTokens)

@@ -132,4 +132,74 @@ public class IdentityResourceEditorPageModelTests
         Assert.Contains("required by", chip.LockReason);
         Assert.DoesNotContain("cannot be modified", chip.LockReason);
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task OnPostAddClaimAsync_EmptyClaimType_ReturnsPageWithModelStateError(string? claimType)
+    {
+        var service = new Mock<IIdentityResourceEditorService>();
+        service.Setup(s => s.GetForEditAsync(ScopeName.Create("profile"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Editor());
+
+        var model = new EditModel(service.Object)
+        {
+            Name = "profile",
+            Claim = new EditModel.ClaimInputModel { ClaimType = claimType }
+        };
+
+        IActionResult result = await model.OnPostAddClaimAsync(CancellationToken.None);
+
+        Assert.IsType<PageResult>(result);
+        Assert.Equal("Profile", model.Editor.DisplayName);
+        Assert.Equal("Profile", model.Input.DisplayName);
+        Assert.True(model.ModelState.ContainsKey("Claim.ClaimType"));
+        Assert.NotEmpty(model.ModelState["Claim.ClaimType"]!.Errors);
+        service.Verify(
+            s => s.AddClaimAsync(It.IsAny<ScopeName>(), It.IsAny<ClaimType>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task OnPostAddClaimAsync_TooLongClaimType_ReturnsPageWithModelStateError()
+    {
+        var service = new Mock<IIdentityResourceEditorService>();
+        service.Setup(s => s.GetForEditAsync(ScopeName.Create("profile"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Editor());
+
+        var model = new EditModel(service.Object)
+        {
+            Name = "profile",
+            Claim = new EditModel.ClaimInputModel { ClaimType = new string('c', ValidationConstants.MaxClaimTypeLength + 1) }
+        };
+
+        IActionResult result = await model.OnPostAddClaimAsync(CancellationToken.None);
+
+        Assert.IsType<PageResult>(result);
+        Assert.True(model.ModelState.ContainsKey("Claim.ClaimType"));
+        Assert.NotEmpty(model.ModelState["Claim.ClaimType"]!.Errors);
+        service.Verify(
+            s => s.AddClaimAsync(It.IsAny<ScopeName>(), It.IsAny<ClaimType>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task OnPostAddClaimAsync_ValidClaimType_CallsServiceAndRedirects()
+    {
+        var service = new Mock<IIdentityResourceEditorService>();
+        service.Setup(s => s.AddClaimAsync(ScopeName.Create("profile"), ClaimType.Create("email"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(IdentityResourceEditResult.Succeeded);
+
+        var model = new EditModel(service.Object)
+        {
+            Name = "profile",
+            Claim = new EditModel.ClaimInputModel { ClaimType = "email" }
+        };
+
+        IActionResult result = await model.OnPostAddClaimAsync(CancellationToken.None);
+
+        RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(result);
+        Assert.Equal("profile", redirect.RouteValues!["name"]);
+    }
 }

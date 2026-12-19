@@ -174,16 +174,42 @@ public class ClientsDetailsPageModelTests
     [InlineData("")]
     [InlineData("delete")]
     [InlineData("DELETE client")]
-    public async Task OnPostDeleteAsync_InvalidTypedConfirmation_DoesNotCallService(string? confirmation)
+    public async Task OnPostDeleteAsync_InvalidTypedConfirmation_ReturnsPageWithModelStateErrorAndDoesNotCallService(string? confirmation)
     {
         var mockService = new Mock<IClientOverviewService>();
+        mockService
+            .Setup(s => s.GetClientDetailsAsync(ClientId.Create("coop.market.razor"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SampleClientDetails());
         var pageModel = new DetailsModel(mockService.Object) { DeleteConfirmation = confirmation };
 
         IActionResult result = await pageModel.OnPostDeleteAsync("coop.market.razor", CancellationToken.None);
 
-        RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(result);
-        Assert.Equal("coop.market.razor", redirect.RouteValues?["id"]);
-        Assert.Equal("Type DELETE exactly to confirm permanent deletion.", pageModel.DeleteBlockedMessage);
+        Assert.IsType<PageResult>(result);
+        Assert.NotNull(pageModel.Client);
+        Assert.Equal("coop.market.razor", pageModel.Client.ClientId);
+        Assert.Null(pageModel.DeleteBlockedMessage);
+        Assert.True(pageModel.ModelState.ContainsKey(nameof(DetailsModel.DeleteConfirmation)));
+        Assert.Equal(
+            "Type DELETE exactly to confirm permanent deletion.",
+            pageModel.ModelState[nameof(DetailsModel.DeleteConfirmation)]!.Errors.Single().ErrorMessage);
+        Assert.Equal(confirmation, pageModel.DeleteConfirmation);
+        mockService.Verify(
+            s => s.DeleteClientAsync(It.IsAny<ClientId>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task OnPostDeleteAsync_InvalidTypedConfirmationAndClientNotFound_ReturnsNotFound()
+    {
+        var mockService = new Mock<IClientOverviewService>();
+        mockService
+            .Setup(s => s.GetClientDetailsAsync(ClientId.Create("missing"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ClientDetailsModel?)null);
+        var pageModel = new DetailsModel(mockService.Object) { DeleteConfirmation = "wrong" };
+
+        IActionResult result = await pageModel.OnPostDeleteAsync("missing", CancellationToken.None);
+
+        Assert.IsType<NotFoundResult>(result);
         mockService.Verify(
             s => s.DeleteClientAsync(It.IsAny<ClientId>(), It.IsAny<CancellationToken>()),
             Times.Never);

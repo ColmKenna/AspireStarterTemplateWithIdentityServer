@@ -4,18 +4,26 @@
     // One message covers the whole repeatable group, so every row points at it,
     // including rows addUriRow appends later.
     var errorId = $"{Model.ContainerId}-error";
+    var errorMessages = ViewData.ModelState.TryGetValue(Model.InputName, out var modelStateEntry)
+        ? modelStateEntry.Errors
+            .Select(error => error.ErrorMessage)
+            .Where(message => !string.IsNullOrWhiteSpace(message))
+            .ToArray()
+        : Array.Empty<string>();
+    var hasErrors = errorMessages.Length > 0;
 }
 
 <fieldset class="fieldset-plain form-group">
     <legend class="form-label">@Model.Label</legend>
-    <span class="text-danger field-validation-error" id="@errorId" data-valmsg-for="@Model.InputName" data-valmsg-replace="true"></span>
+    <span class="text-danger @(hasErrors ? "field-validation-error" : "field-validation-valid")" id="@errorId" data-valmsg-for="@Model.InputName" data-valmsg-replace="true">@string.Join(" ", errorMessages)</span>
     <div id="@Model.ContainerId">
         @if (Model.Values.Count == 0)
         {
             <div class="uri-input-row">
                 <input type="url" name="@Model.InputName" class="form-control"
                        placeholder="@Model.Placeholder"
-                       aria-label="@Model.AriaLabel" aria-describedby="@errorId"/>
+                       aria-label="@Model.AriaLabel" aria-describedby="@errorId"
+                       asp-validation-error-id="@errorId"/>
                 <button type="button" class="btn-danger btn-sm" onclick="removeUriRow(this)" aria-label="Remove @Model.AriaLabel.ToLowerInvariant()">&times;</button>
             </div>
         }
@@ -26,7 +34,8 @@
                 <div class="uri-input-row">
                     <input type="url" name="@Model.InputName" class="form-control" value="@val"
                            placeholder="@Model.Placeholder"
-                           aria-label="@Model.AriaLabel" aria-describedby="@errorId"/>
+                           aria-label="@Model.AriaLabel" aria-describedby="@errorId"
+                           asp-validation-error-id="@errorId"/>
                     <button type="button" class="btn-danger btn-sm" onclick="removeUriRow(this)" aria-label="Remove @Model.AriaLabel.ToLowerInvariant()">&times;</button>
                 </div>
             }

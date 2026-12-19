@@ -234,7 +234,7 @@ public class ApiScopesEditIntegrationTests : IDisposable
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["__RequestVerificationToken"] = token,
-            ["claimType"] = "sub"
+            ["Claim.ClaimType"] = "sub"
         });
 
         HttpResponseMessage response = await client.SendAsync(request);

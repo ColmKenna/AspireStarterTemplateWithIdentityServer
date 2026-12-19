@@ -65,12 +65,14 @@
 
             <div class="form-field">
                 <label class="form-label" for="basics-display-name">Display name</label>
-                <input class="form-control" id="basics-display-name" asp-for="Basics.DisplayName"/>
+                <input class="form-control" id="basics-display-name" asp-for="Basics.DisplayName" aria-describedby="basics-display-name-error"/>
+                <span asp-validation-for="Basics.DisplayName" id="basics-display-name-error" class="field-validation-error"></span>
             </div>
 
             <div class="form-field">
                 <label class="form-label" for="basics-description">Description</label>
-                <textarea class="form-control" id="basics-description" rows="3" asp-for="Basics.Description"></textarea>
+                <textarea class="form-control" id="basics-description" rows="3" asp-for="Basics.Description" aria-describedby="basics-description-error"></textarea>
+                <span asp-validation-for="Basics.Description" id="basics-description-error" class="field-validation-error"></span>
             </div>
 
             <div class="form-actions">

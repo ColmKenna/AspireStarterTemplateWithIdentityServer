@@ -35,6 +35,8 @@ public class EditModel(IApiScopeEditorService apiScopeEditorService) : PageModel
 
     [BindProperty] public EditInputModel Input { get; set; } = new();
 
+    [BindProperty] public ClaimInputModel Claim { get; set; } = new();
+
     public ApiScopeEditorModel Editor { get; private set; } = new()
     {
         Name = string.Empty,
@@ -98,15 +100,38 @@ public class EditModel(IApiScopeEditorService apiScopeEditorService) : PageModel
         return RedirectToPage(new { name = Name });
     }
 
-    public async Task<IActionResult> OnPostAddClaimAsync(string name, string claimType,
-        CancellationToken cancellationToken)
+    public async Task<IActionResult> OnPostAddClaimAsync(CancellationToken cancellationToken)
     {
-        bool success = await _apiScopeEditorService.AddClaimAsync(ScopeName.Create(name), ClaimType.Create(claimType),
+        if (string.IsNullOrWhiteSpace(Name))
+            return NotFound();
+
+        ClaimType claimType = ClaimType.Create(Claim.ClaimType);
+        if (!claimType.IsValid)
+        {
+            if (ModelState["Claim.ClaimType"]?.Errors.Count is null or 0)
+            {
+                ModelState.AddModelError("Claim.ClaimType",
+                    claimType.IsEmpty
+                        ? "Claim type is required."
+                        : $"Claim type cannot exceed {ValidationConstants.MaxClaimTypeLength} characters.");
+            }
+
+            ApiScopeEditorModel? editor =
+                await _apiScopeEditorService.GetForEditAsync(ScopeName.Create(Name), cancellationToken);
+            if (editor is null)
+                return NotFound();
+
+            Editor = editor;
+            Input = CreateInputModel(editor);
+            return Page();
+        }
+
+        bool success = await _apiScopeEditorService.AddClaimAsync(ScopeName.Create(Name), claimType,
             cancellationToken);
         if (!success)
             return NotFound();
 
-        return RedirectToPage(new { name });
+        return RedirectToPage(new { name = Name });
     }
 
     public async Task<IActionResult> OnPostRemoveClaimAsync(string name, string claimType,
@@ -118,5 +143,21 @@ public class EditModel(IApiScopeEditorService apiScopeEditorService) : PageModel
             return NotFound();
 
         return RedirectToPage(new { name });
+    }
+
+    private static EditInputModel CreateInputModel(ApiScopeEditorModel editor) => new()
+    {
+        DisplayName = editor.DisplayName,
+        Description = editor.Description,
+        Enabled = editor.Enabled,
+        Required = editor.Required,
+        Emphasize = editor.Emphasize,
+        ShowInDiscoveryDocument = editor.ShowInDiscoveryDocument
+    };
+
+    public class ClaimInputModel
+    {
+        [StringLength(ValidationConstants.MaxClaimTypeLength)]
+        public string? ClaimType { get; set; }
     }
 }
