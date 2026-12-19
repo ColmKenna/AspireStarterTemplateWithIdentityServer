@@ -23,6 +23,7 @@ function initializeSidebar() {
     const sidebar = document.getElementById('sidebar');
     const sidebarClose = document.getElementById('sidebarClose');
     const sidebarBackdrop = document.getElementById('sidebarBackdrop');
+    const skipLink = document.querySelector('.skip-link');
     const header = document.querySelector('header.header');
     const main = document.querySelector('main.main');
 
@@ -43,24 +44,53 @@ function initializeSidebar() {
         }
     }
 
+    function setSidebarDialogAttributes(isDialog) {
+        if (!sidebar) {
+            return;
+        }
+
+        if (isDialog) {
+            sidebar.setAttribute('role', 'dialog');
+            sidebar.setAttribute('aria-modal', 'true');
+            sidebar.setAttribute('aria-label', 'Admin navigation');
+        } else {
+            sidebar.removeAttribute('role');
+            sidebar.removeAttribute('aria-modal');
+            sidebar.removeAttribute('aria-label');
+        }
+    }
+
     // One path for every desktop collapse, mobile open/close, and resize
-    // transition so CSS classes, aria-expanded, and inert stay in lockstep.
+    // transition so CSS classes, aria-expanded, dialog ARIA, and inert stay in lockstep.
     function syncSidebarState() {
         if (isMobileViewport()) {
+            if (!sidebar) {
+                document.body.classList.remove('sidebar-open');
+                burger?.setAttribute('aria-expanded', 'false');
+                setInert(header, false);
+                setInert(main, false);
+                setInert(skipLink, false);
+                return;
+            }
+
             const open = document.body.classList.contains('sidebar-open');
             burger?.setAttribute('aria-expanded', String(open));
+            setSidebarDialogAttributes(open);
             setInert(sidebar, !open);
             setInert(header, open);
             setInert(main, open);
+            setInert(skipLink, open);
             return;
         }
 
         document.body.classList.remove('sidebar-open');
         const expanded = !document.body.classList.contains('collapsed');
         burger?.setAttribute('aria-expanded', String(expanded));
+        setSidebarDialogAttributes(false);
         setInert(sidebar, false);
         setInert(header, false);
         setInert(main, false);
+        setInert(skipLink, false);
     }
 
     function setDesktopCollapsed(collapsed) {
@@ -76,6 +106,12 @@ function initializeSidebar() {
     }
 
     function setMobileOpen(open, {returnFocus = false} = {}) {
+        if (!sidebar) {
+            document.body.classList.remove('sidebar-open');
+            syncSidebarState();
+            return;
+        }
+
         document.body.classList.toggle('sidebar-open', open);
         syncSidebarState();
 

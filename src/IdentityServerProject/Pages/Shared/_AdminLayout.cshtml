@@ -1,6 +1,7 @@
 @{
     var nav = new AdminNavigationState(ViewContext.RouteData.Values["page"]?.ToString());
     var components = AdminComponents.Required(ViewData);
+    var showSidebar = User.IsInRole(Config.SysAdminRole);
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -26,7 +27,7 @@
 </script>
 
 <!-- ===== Sidebar ===== -->
-@if (User.IsInRole(Config.SysAdminRole))
+@if (showSidebar)
 {
     <aside class="sidebar" id="sidebar">
         <div class="sidebar-header">
@@ -105,15 +106,18 @@
 
 <!-- ===== Header ===== -->
 <header class="header">
-    <button type="button" class="burger" id="burger" aria-label="Toggle sidebar"
-            aria-expanded="true" aria-controls="sidebar">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-             stroke-linecap="round" aria-hidden="true">
-            <line x1="3" y1="6" x2="21" y2="6"/>
-            <line x1="3" y1="12" x2="21" y2="12"/>
-            <line x1="3" y1="18" x2="21" y2="18"/>
-        </svg>
-    </button>
+    @if (showSidebar)
+    {
+        <button type="button" class="burger" id="burger" aria-label="Toggle sidebar"
+                aria-expanded="true" aria-controls="sidebar">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                 stroke-linecap="round" aria-hidden="true">
+                <line x1="3" y1="6" x2="21" y2="6"/>
+                <line x1="3" y1="12" x2="21" y2="12"/>
+                <line x1="3" y1="18" x2="21" y2="18"/>
+            </svg>
+        </button>
+    }
 
     <nav class="crumbs" id="crumbs" aria-label="Breadcrumb">
         @if (IsSectionDefined("Breadcrumbs"))

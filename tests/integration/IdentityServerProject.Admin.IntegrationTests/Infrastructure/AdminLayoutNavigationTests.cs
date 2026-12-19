@@ -1,5 +1,10 @@
+using System.Net;
 using AngleSharp;
 using AngleSharp.Dom;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 
@@ -10,10 +15,12 @@ namespace IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 /// </summary>
 public class AdminLayoutNavigationTests : IClassFixture<AdminWebFactory>
 {
+    private readonly AdminWebFactory _factory;
     private readonly HttpClient _client;
 
     public AdminLayoutNavigationTests(AdminWebFactory factory)
     {
+        _factory = factory;
         _client = factory.CreateClient();
     }
 
@@ -97,5 +104,47 @@ public class AdminLayoutNavigationTests : IClassFixture<AdminWebFactory>
         IDocument document = await GetDocumentAsync(response);
 
         Assert.Equal("Signing Keys", ActiveNavTip(document));
+    }
+
+    [Fact]
+    public async Task Get_AdminPage_AsSysAdmin_RendersSidebarAndBurgerToggle()
+    {
+        HttpResponseMessage response = await _client.GetAsync("/Admin/Clients");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        IDocument document = await GetDocumentAsync(response);
+        IElement? sidebar = document.GetElementById("sidebar");
+        IElement? burger = document.GetElementById("burger");
+
+        Assert.NotNull(sidebar);
+        Assert.NotNull(burger);
+        Assert.Equal("sidebar", burger.GetAttribute("aria-controls"));
+    }
+
+    [Fact]
+    public async Task Get_AdminPage_AsNonSysAdmin_OmitsSidebarAndBurgerToggle()
+    {
+        using WebApplicationFactory<Program> factory = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.PostConfigure<AuthorizationOptions>(options =>
+                {
+                    options.AddPolicy("SysAdminOnly", policy => policy.RequireAuthenticatedUser());
+                });
+            });
+        });
+
+        using HttpClient client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-Auth", "non-admin");
+
+        HttpResponseMessage response = await client.GetAsync("/Admin/Clients");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        IDocument document = await GetDocumentAsync(response);
+
+        Assert.Null(document.GetElementById("sidebar"));
+        Assert.Null(document.GetElementById("sidebarBackdrop"));
+        Assert.Null(document.GetElementById("burger"));
     }
 }

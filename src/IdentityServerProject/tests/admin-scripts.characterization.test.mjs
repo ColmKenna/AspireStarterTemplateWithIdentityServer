@@ -214,6 +214,106 @@ test('resizing across the 768px breakpoint synchronizes sidebar inert and aria-e
     assert.equal(burger.getAttribute('aria-expanded'), 'true');
 });
 
+test('mobile drawer toggles inert on skip-link and modal dialog ARIA on sidebar across open, close, and resize', async () => {
+    const script = await readProjectFile('wwwroot/js/admin.js');
+    const dom = createDom(sidebarShellMarkup);
+    setViewportWidth(dom, 600);
+
+    await executeDomReadyScript(dom, script);
+
+    const {document, Event, KeyboardEvent} = dom.window;
+    const burger = document.getElementById('burger');
+    const sidebar = document.getElementById('sidebar');
+    const sidebarClose = document.getElementById('sidebarClose');
+    const backdrop = document.getElementById('sidebarBackdrop');
+    const skipLink = document.querySelector('.skip-link');
+
+    // Closed mobile drawer: skip-link is interactive and sidebar has no dialog attributes
+    assert.equal(skipLink.hasAttribute('inert'), false);
+    assert.equal(sidebar.hasAttribute('role'), false);
+    assert.equal(sidebar.hasAttribute('aria-modal'), false);
+    assert.equal(sidebar.hasAttribute('aria-label'), false);
+
+    // Open mobile drawer: skip-link becomes inert and sidebar exposes modal dialog semantics
+    burger.click();
+    assert.equal(skipLink.hasAttribute('inert'), true);
+    assert.equal(skipLink.inert, true);
+    assert.equal(sidebar.getAttribute('role'), 'dialog');
+    assert.equal(sidebar.getAttribute('aria-modal'), 'true');
+    assert.equal(sidebar.getAttribute('aria-label'), 'Admin navigation');
+
+    // Close via Escape: skip-link and sidebar dialog attributes are cleared
+    document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+    assert.equal(skipLink.hasAttribute('inert'), false);
+    assert.equal(skipLink.inert, false);
+    assert.equal(sidebar.hasAttribute('role'), false);
+    assert.equal(sidebar.hasAttribute('aria-modal'), false);
+    assert.equal(sidebar.hasAttribute('aria-label'), false);
+
+    // Re-open and close via close button
+    burger.click();
+    assert.equal(skipLink.hasAttribute('inert'), true);
+    assert.equal(sidebar.getAttribute('role'), 'dialog');
+    sidebarClose.click();
+    assert.equal(skipLink.hasAttribute('inert'), false);
+    assert.equal(sidebar.hasAttribute('role'), false);
+    assert.equal(sidebar.hasAttribute('aria-modal'), false);
+    assert.equal(sidebar.hasAttribute('aria-label'), false);
+
+    // Re-open and close via backdrop click
+    burger.click();
+    assert.equal(skipLink.hasAttribute('inert'), true);
+    assert.equal(sidebar.getAttribute('role'), 'dialog');
+    backdrop.click();
+    assert.equal(skipLink.hasAttribute('inert'), false);
+    assert.equal(sidebar.hasAttribute('role'), false);
+    assert.equal(sidebar.hasAttribute('aria-modal'), false);
+    assert.equal(sidebar.hasAttribute('aria-label'), false);
+
+    // Re-open on mobile and resize to desktop: clears skip-link inert and restores <aside> semantics
+    burger.click();
+    assert.equal(skipLink.hasAttribute('inert'), true);
+    assert.equal(sidebar.getAttribute('role'), 'dialog');
+    assert.equal(sidebar.getAttribute('aria-modal'), 'true');
+    assert.equal(sidebar.getAttribute('aria-label'), 'Admin navigation');
+
+    setViewportWidth(dom, 1280);
+    dom.window.dispatchEvent(new Event('resize'));
+    assert.equal(skipLink.hasAttribute('inert'), false);
+    assert.equal(skipLink.inert, false);
+    assert.equal(sidebar.hasAttribute('role'), false);
+    assert.equal(sidebar.hasAttribute('aria-modal'), false);
+    assert.equal(sidebar.hasAttribute('aria-label'), false);
+});
+
+test('mobile viewport without sidebar never marks skip-link, header, or main inert', async () => {
+    const script = await readProjectFile('wwwroot/js/admin.js');
+    const dom = createDom(`
+        <a href="#main-content" class="skip-link">Skip to main content</a>
+        <header class="header"></header>
+        <main class="main" id="main-content" tabindex="-1">Content</main>
+    `);
+    setViewportWidth(dom, 600);
+    dom.window.document.body.classList.add('sidebar-open');
+
+    await executeDomReadyScript(dom, script);
+
+    const {document, Event} = dom.window;
+    const skipLink = document.querySelector('.skip-link');
+    const header = document.querySelector('header.header');
+    const main = document.querySelector('main.main');
+
+    assert.equal(document.body.classList.contains('sidebar-open'), false);
+    assert.equal(skipLink.hasAttribute('inert'), false);
+    assert.equal(header.hasAttribute('inert'), false);
+    assert.equal(main.hasAttribute('inert'), false);
+
+    dom.window.dispatchEvent(new Event('resize'));
+    assert.equal(skipLink.hasAttribute('inert'), false);
+    assert.equal(header.hasAttribute('inert'), false);
+    assert.equal(main.hasAttribute('inert'), false);
+});
+
 test('collapsed sidebar tooltips expose role=tooltip, aria-describedby, hover persistence, and Escape dismissal', async () => {
     const script = await readProjectFile('wwwroot/js/admin.js');
     const dom = createDom(sidebarShellMarkup);
