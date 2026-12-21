@@ -31,23 +31,11 @@ public readonly record struct TokenLifetime : IComparable<TokenLifetime>
         Seconds >= ValidationConstants.MinIdentityTokenLifetime &&
         Seconds <= ValidationConstants.MaxIdentityTokenLifetime;
 
-    [JsonIgnore]
-    public bool IsValidRefreshToken =>
-        Seconds >= ValidationConstants.MinRefreshTokenLifetime &&
-        Seconds <= ValidationConstants.MaxAbsoluteRefreshTokenLifetime;
-
-    [JsonIgnore]
-    public bool IsValidSlidingRefreshToken =>
-        Seconds >= ValidationConstants.MinRefreshTokenLifetime &&
-        Seconds <= ValidationConstants.MaxSlidingRefreshTokenLifetime;
-
     public int CompareTo(TokenLifetime other) => Seconds.CompareTo(other.Seconds);
 
     public static TokenLifetime FromSeconds(int seconds) => new(seconds);
 
     public static TokenLifetime FromMinutes(int minutes) => new(minutes * 60);
-
-    public static TokenLifetime FromHours(int hours) => new(hours * 3600);
 
     public static TokenLifetime FromDays(int days) => new(days * 86400);
 

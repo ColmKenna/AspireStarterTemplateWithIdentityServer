@@ -28,17 +28,29 @@ public sealed partial class ApiResourceEditorService
         AddIdentifierError(errors, "Name", "API Resource", name);
         AddIdentifierError(errors, "AttachScope.ScopeName", "Scope", scopeNameStr);
         if (errors.HasErrors)
-            return await DenyScopeAttachmentValidationFailureAsync(name, errors, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.AttachScope, AuditReasonCode.ValidationFailed, name, name,
+                "Scope attachment validation failed.",
+                AdminMutationResult.ValidationFailure(errors),
+                cancellationToken);
 
         ApiResource? entity = await LoadTrackedResourceWithScopeAsync(name, scopeNameStr, cancellationToken);
         if (entity is null)
-            return await DenyResourceNotFoundAsync(AuditAction.AttachScope, name, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.AttachScope, AuditReasonCode.NotFound, name, name,
+                $"API Resource '{name}' was not found.",
+                AdminMutationResult.NotFoundResult(),
+                cancellationToken);
 
         bool scopeExists = await _configurationDbContext.ApiScopes
             .AsNoTracking()
             .AnyAsync(s => s.Name == scopeNameStr, cancellationToken);
         if (!scopeExists)
-            return await DenyAttachScopeNotFoundAsync(name, scopeNameStr, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.AttachScope, AuditReasonCode.NotFound, name, name,
+                $"API Scope '{scopeNameStr}' was not found.",
+                AdminMutationResult.NotFoundResult(),
+                cancellationToken);
 
         if (entity.Scopes.All(s => s.Scope != scopeNameStr))
             try
@@ -61,21 +73,6 @@ public sealed partial class ApiResourceEditorService
             }
 
         return AdminMutationResult.Success();
-    }
-
-    private async Task<AdminMutationResult> DenyScopeAttachmentValidationFailureAsync(
-        string name, ValidationErrorDictionary errors, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.AttachScope, AuditReasonCode.ValidationFailed, name, name,
-            "Scope attachment validation failed.", cancellationToken);
-        return AdminMutationResult.ValidationFailure(errors);
-    }
-
-    private async Task<AdminMutationResult> DenyAttachScopeNotFoundAsync(string name, string scopeNameStr, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.AttachScope, AuditReasonCode.NotFound, name, name,
-            $"API Scope '{scopeNameStr}' was not found.", cancellationToken);
-        return AdminMutationResult.NotFoundResult();
     }
 
     public Task<AdminMutationResult> CreateScopeAsync(
@@ -113,7 +110,11 @@ public sealed partial class ApiResourceEditorService
                 $"Display name cannot exceed {ValidationConstants.MaxDisplayNameLength} characters.");
 
         if (errors.HasErrors)
-            return await DenyScopeCreationValidationFailureAsync(name, errors, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.CreateScope, AuditReasonCode.ValidationFailed, name, name,
+                "Scope creation validation failed.",
+                AdminMutationResult.ValidationFailure(errors),
+                cancellationToken);
 
         // Perform creation of global ApiScope and attachment to ApiResource in a single atomic transaction
         return await _configurationDbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
@@ -122,7 +123,11 @@ public sealed partial class ApiResourceEditorService
             if (entity is null)
             {
                 await transaction.RollbackAsync(ct);
-                return await DenyResourceNotFoundAsync(AuditAction.CreateScope, name, ct);
+                return await _audit.AuditDeniedAsync(
+                    AuditAction.CreateScope, AuditReasonCode.NotFound, name, name,
+                    $"API Resource '{name}' was not found.",
+                    AdminMutationResult.NotFoundResult(),
+                    ct);
             }
 
             bool scopeCollision = await _configurationDbContext.ApiScopes.AsNoTracking()
@@ -132,7 +137,12 @@ public sealed partial class ApiResourceEditorService
             if (scopeCollision || identityResourceCollision)
             {
                 await transaction.RollbackAsync(ct);
-                return await DenyScopeNameCollisionAsync(name, scopeName, ct);
+                return await _audit.AuditDeniedAsync(
+                    AuditAction.CreateScope, AuditReasonCode.NameCollision, name, name,
+                    $"A scope or identity resource named '{scopeName}' already exists.",
+                    AdminMutationResult.ConflictResult("CreateScope.ScopeName",
+                        $"A scope or identity resource named '{scopeName}' already exists."),
+                    ct);
             }
 
             try
@@ -177,22 +187,6 @@ public sealed partial class ApiResourceEditorService
         }, cancellationToken: cancellationToken);
     }
 
-    private async Task<AdminMutationResult> DenyScopeCreationValidationFailureAsync(
-        string name, ValidationErrorDictionary errors, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.CreateScope, AuditReasonCode.ValidationFailed, name, name,
-            "Scope creation validation failed.", cancellationToken);
-        return AdminMutationResult.ValidationFailure(errors);
-    }
-
-    private async Task<AdminMutationResult> DenyScopeNameCollisionAsync(string name, string scopeName, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.CreateScope, AuditReasonCode.NameCollision, name, name,
-            $"A scope or identity resource named '{scopeName}' already exists.", cancellationToken);
-        return AdminMutationResult.ConflictResult("CreateScope.ScopeName",
-            $"A scope or identity resource named '{scopeName}' already exists.");
-    }
-
     public Task<AdminMutationResult> DetachScopeAsync(ScopeName name, ScopeName scopeName,
         CancellationToken cancellationToken = default) =>
         _audit.ExecuteAuditedAsync(
@@ -211,7 +205,11 @@ public sealed partial class ApiResourceEditorService
         ApiResource? entity = await LoadTrackedResourceWithScopeAsync(name, scopeNameStr, cancellationToken);
         ApiResourceScope? scope = entity?.Scopes.FirstOrDefault(s => s.Scope == scopeNameStr);
         if (entity is null || scope is null)
-            return await DenyDetachScopeNotFoundAsync(name, scopeNameStr, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.DetachScope, AuditReasonCode.NotFound, name, name,
+                $"API Resource '{name}' or scope '{scopeNameStr}' was not found.",
+                AdminMutationResult.NotFoundResult(),
+                cancellationToken);
 
         try
         {
@@ -232,12 +230,5 @@ public sealed partial class ApiResourceEditorService
             await _audit.AuditFailedAsync(AuditAction.DetachScope, name, name, ex, cancellationToken);
             throw;
         }
-    }
-
-    private async Task<AdminMutationResult> DenyDetachScopeNotFoundAsync(string name, string scopeNameStr, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.DetachScope, AuditReasonCode.NotFound, name, name,
-            $"API Resource '{name}' or scope '{scopeNameStr}' was not found.", cancellationToken);
-        return AdminMutationResult.NotFoundResult();
     }
 }
