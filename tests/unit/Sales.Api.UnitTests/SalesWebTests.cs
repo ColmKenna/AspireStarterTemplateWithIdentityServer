@@ -1,6 +1,9 @@
 using System.Net;
+using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Routing;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Internal;
 using Sales.Web.Pages.Account;
 using Sales.Web.Services;
 
@@ -187,6 +190,197 @@ public class SalesWebTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => catalog.GetCatalogPageAsync(limit: 10, cursor: null, cts.Token));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => orders.GetOrdersPageAsync(limit: 10, cursor: null, cts.Token));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => orders.CreateOrderAsync(new CreateOrderDto(Guid.NewGuid(), 1), cts.Token));
+    }
+
+    [Fact]
+    public async Task Should_CacheApiInfoAcrossClientInstances_When_MemoryCacheIsProvided()
+    {
+        int requestCount = 0;
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        using var http = new HttpClient(new DelegateHandler(_ =>
+        {
+            Interlocked.Increment(ref requestCount);
+            return ApiInfoResponse(["Catalog", "Orders"]);
+        }))
+        {
+            BaseAddress = new Uri("https://sales.test")
+        };
+
+        ApiInfoDto? first = await new SalesPublicApiClient(http, cache).GetApiInfoAsync(CancellationToken.None);
+        ApiInfoDto? second = await new SalesPublicApiClient(http, cache).GetApiInfoAsync(CancellationToken.None);
+
+        Assert.NotNull(first);
+        Assert.Same(first, second);
+        Assert.Equal(["Catalog", "Orders"], first.Modules);
+        Assert.Equal(1, Volatile.Read(ref requestCount));
+    }
+
+    [Fact]
+    public async Task Should_RefreshCachedApiInfo_When_FiveMinuteTtlExpires()
+    {
+        var clock = new FakeSystemClock(new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero));
+        using var cache = new MemoryCache(new MemoryCacheOptions { Clock = clock });
+        int requestCount = 0;
+        using var http = new HttpClient(new DelegateHandler(_ =>
+        {
+            int count = Interlocked.Increment(ref requestCount);
+            return ApiInfoResponse(count == 1 ? ["Catalog", "Orders"] : ["Catalog", "Orders", "Reporting"]);
+        }))
+        {
+            BaseAddress = new Uri("https://sales.test")
+        };
+
+        var client = new SalesPublicApiClient(http, cache);
+
+        ApiInfoDto? initial = await client.GetApiInfoAsync(CancellationToken.None);
+        Assert.NotNull(initial);
+        Assert.Equal(["Catalog", "Orders"], initial.Modules);
+        Assert.Equal(1, Volatile.Read(ref requestCount));
+
+        clock.UtcNow = clock.UtcNow.Add(SalesPublicApiClient.ApiInfoCacheDuration - TimeSpan.FromSeconds(1));
+        ApiInfoDto? beforeExpiry = await client.GetApiInfoAsync(CancellationToken.None);
+        Assert.Same(initial, beforeExpiry);
+        Assert.Equal(1, Volatile.Read(ref requestCount));
+
+        clock.UtcNow = clock.UtcNow.AddSeconds(2);
+        ApiInfoDto? afterExpiry = await client.GetApiInfoAsync(CancellationToken.None);
+        Assert.NotNull(afterExpiry);
+        Assert.Equal(["Catalog", "Orders", "Reporting"], afterExpiry.Modules);
+        Assert.Equal(2, Volatile.Read(ref requestCount));
+
+        ApiInfoDto? cachedAfterRefresh = await client.GetApiInfoAsync(CancellationToken.None);
+        Assert.Same(afterExpiry, cachedAfterRefresh);
+        Assert.Equal(2, Volatile.Read(ref requestCount));
+    }
+
+    [Fact]
+    public async Task Should_CoalesceConcurrentApiInfoMissesIntoSingleRequest_When_SharingMemoryCache()
+    {
+        int requestCount = 0;
+        var requestStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseResponse = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        using var http = new HttpClient(new AsyncDelegateHandler(async (_, cancellationToken) =>
+        {
+            Interlocked.Increment(ref requestCount);
+            requestStarted.TrySetResult();
+            await releaseResponse.Task.WaitAsync(cancellationToken);
+            return ApiInfoResponse(["Catalog", "Orders"]);
+        }))
+        {
+            BaseAddress = new Uri("https://sales.test")
+        };
+
+        Task<ApiInfoDto?>[] calls = Enumerable.Range(0, 8)
+            .Select(_ => new SalesPublicApiClient(http, cache).GetApiInfoAsync(CancellationToken.None))
+            .ToArray();
+
+        await requestStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        releaseResponse.TrySetResult();
+
+        ApiInfoDto?[] results = await Task.WhenAll(calls);
+
+        Assert.Equal(1, Volatile.Read(ref requestCount));
+        Assert.All(results, result =>
+        {
+            Assert.NotNull(result);
+            Assert.Same(results[0], result);
+            Assert.Equal(["Catalog", "Orders"], result.Modules);
+        });
+    }
+
+    [Theory]
+    [InlineData("unreachable")]
+    [InlineData("timeout")]
+    [InlineData("status")]
+    [InlineData("null")]
+    public async Task Should_NotCacheFailedOrNullApiInfoAndRecoverImmediately_When_ApiRecovers(string failure)
+    {
+        int requestCount = 0;
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        using var http = new HttpClient(new DelegateHandler(_ =>
+        {
+            if (Interlocked.Increment(ref requestCount) == 1)
+            {
+                return failure switch
+                {
+                    "unreachable" => throw new HttpRequestException(),
+                    "timeout" => throw new TaskCanceledException(),
+                    "status" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+                    _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("null", Encoding.UTF8, "application/json") }
+                };
+            }
+
+            return ApiInfoResponse(["Catalog", "Orders"]);
+        }))
+        {
+            BaseAddress = new Uri("https://sales.test")
+        };
+
+        var client = new SalesPublicApiClient(http, cache);
+
+        Assert.Null(await client.GetApiInfoAsync(CancellationToken.None));
+        Assert.Equal(1, Volatile.Read(ref requestCount));
+
+        ApiInfoDto? recovered = await client.GetApiInfoAsync(CancellationToken.None);
+        Assert.NotNull(recovered);
+        Assert.Equal(["Catalog", "Orders"], recovered.Modules);
+        Assert.Equal(2, Volatile.Read(ref requestCount));
+
+        ApiInfoDto? cached = await client.GetApiInfoAsync(CancellationToken.None);
+        Assert.Same(recovered, cached);
+        Assert.Equal(2, Volatile.Read(ref requestCount));
+    }
+
+    [Fact]
+    public async Task Should_IsolateApiInfoCachePerMemoryCacheInstance_When_CachesAreDistinct()
+    {
+        int requestCount = 0;
+        using var cacheA = new MemoryCache(new MemoryCacheOptions());
+        using var cacheB = new MemoryCache(new MemoryCacheOptions());
+        using var http = new HttpClient(new DelegateHandler(_ =>
+        {
+            Interlocked.Increment(ref requestCount);
+            return ApiInfoResponse(["Catalog", "Orders"]);
+        }))
+        {
+            BaseAddress = new Uri("https://sales.test")
+        };
+
+        ApiInfoDto? firstA = await new SalesPublicApiClient(http, cacheA).GetApiInfoAsync(CancellationToken.None);
+        ApiInfoDto? firstB = await new SalesPublicApiClient(http, cacheB).GetApiInfoAsync(CancellationToken.None);
+        ApiInfoDto? secondA = await new SalesPublicApiClient(http, cacheA).GetApiInfoAsync(CancellationToken.None);
+        ApiInfoDto? secondB = await new SalesPublicApiClient(http, cacheB).GetApiInfoAsync(CancellationToken.None);
+
+        Assert.NotNull(firstA);
+        Assert.NotNull(firstB);
+        Assert.Same(firstA, secondA);
+        Assert.Same(firstB, secondB);
+        Assert.NotSame(firstA, firstB);
+        Assert.Equal(2, Volatile.Read(ref requestCount));
+    }
+
+    private static HttpResponseMessage ApiInfoResponse(string[] modules)
+    {
+        string modulesJson = string.Join(",", modules.Select(m => $"\"{m}\""));
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                $$"""{"service":"Sales.Api","architecture":"modular-monolith","modules":[{{modulesJson}}],"serverTimeUtc":"2026-12-21T12:00:00Z"}""",
+                Encoding.UTF8,
+                "application/json")
+        };
+    }
+
+    private sealed class FakeSystemClock(DateTimeOffset utcNow) : ISystemClock
+    {
+        public DateTimeOffset UtcNow { get; set; } = utcNow;
+    }
+
+    private sealed class AsyncDelegateHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            responder(request, cancellationToken);
     }
 
     private static HttpClient Client(string failure) => new(new Handler(failure)) { BaseAddress = new Uri("https://sales.test") };
