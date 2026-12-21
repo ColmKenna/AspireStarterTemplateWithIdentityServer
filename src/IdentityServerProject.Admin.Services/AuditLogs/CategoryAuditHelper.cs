@@ -33,7 +33,7 @@ internal readonly struct CategoryAuditHelper(IAuditWriter auditWriter, AuditCate
         AuditAction action,
         string? targetId,
         string? targetName,
-        string details,
+        string? details,
         CancellationToken cancellationToken)
         => AuditSucceededAsync(action, targetId, targetName, details, oldValues: null, newValues: null,
             cancellationToken);
@@ -42,7 +42,7 @@ internal readonly struct CategoryAuditHelper(IAuditWriter auditWriter, AuditCate
         AuditAction action,
         string? targetId,
         string? targetName,
-        string details,
+        string? details,
         object? oldValues,
         object? newValues,
         CancellationToken cancellationToken)

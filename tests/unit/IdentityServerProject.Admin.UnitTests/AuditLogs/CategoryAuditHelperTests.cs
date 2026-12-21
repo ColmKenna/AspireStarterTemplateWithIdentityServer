@@ -231,6 +231,37 @@ public class CategoryAuditHelperTests
     }
 
     [Fact]
+    public async Task AuditSucceededAsync_AcceptsNullDetails()
+    {
+        var recorded = new List<AdminAuditEvent>();
+        var writer = new Mock<IAuditWriter>();
+        writer
+            .Setup(w => w.WriteAsync(It.IsAny<AdminAuditEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<AdminAuditEvent, CancellationToken>((evt, _) => recorded.Add(evt))
+            .Returns(Task.CompletedTask);
+
+        var helper = new CategoryAuditHelper(writer.Object, AuditCategory.ApiScope);
+
+        await helper.AuditSucceededAsync(
+            AuditAction.Delete,
+            "scope-1",
+            "Scope One",
+            null,
+            CancellationToken.None);
+
+        AdminAuditEvent evt = Assert.Single(recorded);
+        Assert.Equal(AuditCategory.ApiScope, evt.Category);
+        Assert.Equal(AuditAction.Delete, evt.Action);
+        Assert.Equal(AuditOutcome.Succeeded, evt.Outcome);
+        Assert.Equal(AuditReasonCode.Succeeded, evt.ReasonCode);
+        Assert.Equal("scope-1", evt.TargetId);
+        Assert.Equal("Scope One", evt.TargetName);
+        Assert.Null(evt.OldValues);
+        Assert.Null(evt.NewValues);
+        Assert.Null(evt.Details);
+    }
+
+    [Fact]
     public async Task AuditFailedAsync_WritesFailedEventAndMarksExceptionData()
     {
         var recorded = new List<AdminAuditEvent>();
