@@ -16,9 +16,6 @@ public readonly record struct Pagination(int PageNumber, int PageSize, int Skip)
         return new Pagination(normalizedPageNumber, normalizedPageSize, skip);
     }
 
-    public static Pagination Normalize(Pagination pagination) =>
-        Normalize(pagination.PageNumber, pagination.PageSize);
-
     public static Pagination From(int pageNumber, int pageSize) =>
         Normalize(pageNumber, pageSize);
 
