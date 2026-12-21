@@ -1,3 +1,13 @@
+export class ApiHttpError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiHttpError';
+    this.status = status;
+  }
+}
+
 export interface BffUser {
   isAuthenticated: boolean;
   sub: string | null;
@@ -106,7 +116,10 @@ export async function getOrdersPage(options?: OrdersPageOptions): Promise<Orders
   });
 
   if (!response.ok) {
-    throw new Error(`API request to ${path} failed (HTTP ${response.status}).`);
+    throw new ApiHttpError(
+      response.status,
+      `API request to ${path} failed (HTTP ${response.status}).`
+    );
   }
 
   const items = (await response.json()) as OrderSummary[];

@@ -1,7 +1,8 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import {
+  ApiHttpError,
   type BffUser,
   type CatalogItem,
   type OrderSummary,
@@ -93,7 +94,7 @@ describe('App startup loading', () => {
 
     render(<App />);
 
-    // Both session and catalog start immediately on mount.
+    // Session, catalog, and orders all start immediately on mount.
     expect(fetchMock).toHaveBeenCalledWith(
       '/bff/user',
       expect.objectContaining({
@@ -109,23 +110,19 @@ describe('App startup loading', () => {
         signal: expect.any(AbortSignal)
       })
     );
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/orders?limit=50',
+      expect.objectContaining({
+        credentials: 'same-origin',
+        signal: expect.any(AbortSignal)
+      })
+    );
 
-    // Resolve /bff/user while catalog is still pending.
+    // Resolve /bff/user and /api/v1/orders while catalog is still pending.
     userDeferred.resolve(jsonResponse(authenticatedUser));
-
-    // Regression assertion: /api/v1/orders MUST start before catalog resolves.
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/api/v1/orders?limit=50',
-        expect.objectContaining({
-          credentials: 'same-origin',
-          signal: expect.any(AbortSignal)
-        })
-      );
-    });
+    ordersDeferred.resolve(jsonResponse(sampleOrders));
 
     // Orders render while catalog is still in flight.
-    ordersDeferred.resolve(jsonResponse(sampleOrders));
     await screen.findByText('$59.98');
     expect(screen.queryByText('SKU-100')).toBeNull();
 
@@ -169,16 +166,81 @@ describe('App startup loading', () => {
     await screen.findByText('SKU-100');
 
     // Orders must start before catalog finishes and finish well before sequential (~500 ms).
-    expect(ordersStartedAt).toBeGreaterThan(0);
+    expect(ordersStartedAt).toBeGreaterThanOrEqual(0);
     expect(ordersStartedAt).toBeLessThan(catalogEndedAt);
     expect(ordersEndedAt).toBeLessThan(350);
   });
 
-  it('never calls /api/v1/orders for anonymous users', async () => {
+  it('fetches /bff/user and /api/v1/orders in parallel under controlled async delays', async () => {
+    const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const startedAt = performance.now();
+    let userEndedAt = 0;
+    let ordersStartedAt = 0;
+
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/bff/user') {
+        await delay(250);
+        userEndedAt = performance.now() - startedAt;
+        return jsonResponse(authenticatedUser);
+      }
+      if (url === '/api/v1/catalog/items') {
+        return jsonResponse(sampleCatalog);
+      }
+      if (url === '/api/v1/orders?limit=50') {
+        ordersStartedAt = performance.now() - startedAt;
+        await delay(200);
+        return jsonResponse(sampleOrders);
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    render(<App />);
+
+    await screen.findByText('$59.98');
+    const totalElapsedMs = performance.now() - startedAt;
+
+    // Orders must start before /bff/user resolves, and total elapsed time must be well below
+    // their ~450 ms sequential sum.
+    expect(ordersStartedAt).toBeLessThan(userEndedAt);
+    expect(totalElapsedMs).toBeLessThan(400);
+  });
+
+  it('keeps orders loading until /bff/user settles when orders resolves first', async () => {
+    const userDeferred = createDeferred<Response>();
+    const ordersDeferred = createDeferred<Response>();
+
+    fetchMock.mockImplementation((input) => {
+      const url = String(input);
+      if (url === '/bff/user') return userDeferred.promise;
+      if (url === '/api/v1/catalog/items') return Promise.resolve(jsonResponse(sampleCatalog));
+      if (url === '/api/v1/orders?limit=50') return ordersDeferred.promise;
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    render(<App />);
+    await screen.findByText('SKU-100');
+
+    // Resolve orders before /bff/user settles.
+    ordersDeferred.resolve(jsonResponse(sampleOrders));
+    await Promise.resolve();
+
+    // Must still show loading state and must not flash the anonymous sign-in message.
+    expect(screen.getByText('Loading orders...')).toBeTruthy();
+    expect(screen.queryByText('Sign in to view your orders or place a new order.')).toBeNull();
+
+    // Once /bff/user settles as authenticated, orders render without error.
+    userDeferred.resolve(jsonResponse(authenticatedUser));
+    await screen.findByText('$59.98');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('ignores 401 from /api/v1/orders for anonymous users', async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/bff/user') return jsonResponse(anonymousUser);
       if (url === '/api/v1/catalog/items') return jsonResponse(sampleCatalog);
+      if (url === '/api/v1/orders?limit=50') return jsonResponse({ error: 'unauthorized' }, 401);
       throw new Error(`Unexpected fetch URL: ${url}`);
     });
 
@@ -189,9 +251,42 @@ describe('App startup loading', () => {
 
     const requestedUrls = fetchMock.mock.calls.map(([input]) => String(input));
     expect(requestedUrls).toEqual(
-      expect.arrayContaining(['/bff/user', '/api/v1/catalog/items'])
+      expect.arrayContaining(['/bff/user', '/api/v1/catalog/items', '/api/v1/orders?limit=50'])
     );
-    expect(requestedUrls.some((url) => url.startsWith('/api/v1/orders'))).toBe(false);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('surfaces error alert when /api/v1/orders returns 401 for an authenticated session', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/bff/user') return jsonResponse(authenticatedUser);
+      if (url === '/api/v1/catalog/items') return jsonResponse(sampleCatalog);
+      if (url === '/api/v1/orders?limit=50') return jsonResponse({ error: 'unauthorized' }, 401);
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    render(<App />);
+
+    await screen.findByText('SKU-100');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('/api/v1/orders');
+    expect(alert.textContent).toContain('401');
+  });
+
+  it('surfaces session error rather than masking it with an orders 401 when /bff/user fails', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/bff/user') return jsonResponse({ error: 'session error' }, 500);
+      if (url === '/api/v1/catalog/items') return jsonResponse(sampleCatalog);
+      if (url === '/api/v1/orders?limit=50') return jsonResponse({ error: 'unauthorized' }, 401);
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    render(<App />);
+
+    await screen.findByText('SKU-100');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Failed to fetch session state (HTTP 500).');
   });
 
   it('renders orders and error alert when catalog request fails', async () => {
@@ -243,7 +338,7 @@ describe('App startup loading', () => {
 
     const { unmount } = render(<App />);
 
-    expect(signals).toHaveLength(2);
+    expect(signals).toHaveLength(3);
     expect(signals.every((s) => !s.aborted)).toBe(true);
 
     unmount();
@@ -295,5 +390,17 @@ describe('bffClient request contracts', () => {
     const ordersInit = fetchMock.mock.calls[2]?.[1];
     expect(ordersInit?.signal).toBe(controller.signal);
     expect(new Headers(ordersInit?.headers).get('X-CSRF')).toBe('1');
+  });
+
+  it('throws ApiHttpError with HTTP status when getOrders receives a non-OK response', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'unauthorized' }, 401));
+
+    await expect(getOrders()).rejects.toSatisfy((err: unknown) => {
+      return (
+        err instanceof ApiHttpError &&
+        err.status === 401 &&
+        err.message === 'API request to /api/v1/orders?limit=50 failed (HTTP 401).'
+      );
+    });
   });
 });
