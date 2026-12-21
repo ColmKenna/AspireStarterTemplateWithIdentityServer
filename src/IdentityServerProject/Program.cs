@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Options;
@@ -35,29 +34,18 @@ IDataProtectionBuilder dataProtection = builder.Services
     .SetApplicationName("IdentityServerProject")
     .PersistKeysToDbContext<ApplicationDbContext>();
 
-if (!builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("Testing"))
-{
-    string? certificatePath = builder.Configuration["DataProtection:CertificatePath"];
-    string? certificatePassword = builder.Configuration["DataProtection:CertificatePassword"];
-    if (string.IsNullOrWhiteSpace(certificatePath) || string.IsNullOrWhiteSpace(certificatePassword))
-        throw new InvalidOperationException(
-            "DataProtection:CertificatePath and DataProtection:CertificatePassword are required outside Development.");
+bool isDevelopmentOrTesting =
+    builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing");
 
-    string resolvedCertificatePath = Path.IsPathRooted(certificatePath)
-        ? certificatePath
-        : Path.Combine(builder.Environment.ContentRootPath, certificatePath);
-    try
-    {
-        X509Certificate2 certificate = Pkcs12CertificateLoader.LoadFromFile(
-            resolvedCertificatePath,
-            certificatePassword);
-        dataProtection.ProtectKeysWithCertificate(certificate);
-    }
-    catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException)
-    {
-        throw new InvalidOperationException(
-            "The configured Data Protection certificate could not be loaded.", ex);
-    }
+if (!isDevelopmentOrTesting)
+{
+    X509Certificate2 certificate = Pkcs12CertificateLoader.LoadFromConfiguration(
+        builder.Configuration,
+        "DataProtection:CertificatePath",
+        "DataProtection:CertificatePassword",
+        builder.Environment.ContentRootPath,
+        "Data Protection certificate");
+    dataProtection.ProtectKeysWithCertificate(certificate);
 }
 
 builder.Services.AddOptions<AdminConsoleOptions>()
@@ -92,8 +80,6 @@ BackChannelLogoutOptions backChannelLogoutOptions = builder.Configuration
     .GetSection(BackChannelLogoutOptions.SectionName)
     .Get<BackChannelLogoutOptions>() ?? new BackChannelLogoutOptions();
 
-bool isDevelopmentOrTesting =
-    builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing");
 BackChannelLogoutPolicy backChannelLogoutPolicy =
     BackChannelLogoutPolicy.Create(isDevelopmentOrTesting, backChannelLogoutOptions);
 builder.Services.AddSingleton(backChannelLogoutPolicy);
@@ -215,16 +201,12 @@ if (isDevelopmentOrTesting)
     isBuilder.AddDeveloperSigningCredential(false);
 else
 {
-    string? certPath = builder.Configuration["IdentityServer:SigningCertificatePath"];
-    string? certPassword = builder.Configuration["IdentityServer:SigningCertificatePassword"];
-    if (string.IsNullOrWhiteSpace(certPath) || string.IsNullOrWhiteSpace(certPassword))
-        throw new InvalidOperationException(
-            "IdentityServer:SigningCertificatePath and IdentityServer:SigningCertificatePassword are required outside Development.");
-
-    string resolvedCertPath = Path.IsPathRooted(certPath)
-        ? certPath
-        : Path.Combine(builder.Environment.ContentRootPath, certPath);
-    X509Certificate2 cert = Pkcs12CertificateLoader.LoadFromFile(resolvedCertPath, certPassword);
+    X509Certificate2 cert = Pkcs12CertificateLoader.LoadFromConfiguration(
+        builder.Configuration,
+        "IdentityServer:SigningCertificatePath",
+        "IdentityServer:SigningCertificatePassword",
+        builder.Environment.ContentRootPath,
+        "signing certificate");
     isBuilder.AddSigningCredential(cert);
 
     HostSecurityConfiguration.ValidateIssuerUri(configuredIssuerUri, requireHttps: true);
