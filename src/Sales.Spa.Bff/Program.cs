@@ -309,7 +309,25 @@ if (!app.Environment.IsDevelopment())
     app.MapFallbackToFile("index.html", staticFileOptions).AllowAnonymous();
 }
 
-app.MapReverseProxy();
+app.MapReverseProxy(proxyPipeline =>
+{
+    proxyPipeline.Use(async (context, next) =>
+    {
+        string routeId = context.GetReverseProxyFeature().Route.Config.RouteId;
+        if (string.Equals(routeId, AuthenticatedApiRouteId, StringComparison.Ordinal) &&
+            context.User.Identity?.IsAuthenticated != true)
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
+
+        await next();
+    });
+
+    proxyPipeline.UseSessionAffinity();
+    proxyPipeline.UseLoadBalancing();
+    proxyPipeline.UsePassiveHealthChecks();
+});
 app.MapDefaultEndpoints();
 
 app.Run();
