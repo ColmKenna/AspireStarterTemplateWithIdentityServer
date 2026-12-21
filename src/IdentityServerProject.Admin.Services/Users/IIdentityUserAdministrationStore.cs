@@ -18,6 +18,15 @@ public sealed record UserAccountDetails(
     IReadOnlyList<string> AllRoles,
     IReadOnlyList<UserClaim> Claims);
 
+/// <summary>
+///     Lightweight user display projection (ID, username, and full name) for views such as
+///     password reset that do not need roles, claims, or operational grant counts.
+/// </summary>
+public sealed record UserDisplaySummary(
+    UserId Id,
+    string UserName,
+    string? FullName);
+
 public enum RoleAdditionStatus
 {
     Added,
@@ -118,6 +127,8 @@ public interface IIdentityUserAdministrationStore
         UserCreateInputModel input, CancellationToken cancellationToken = default);
 
     Task<UserAccountDetails?> FindUserDetailsAsync(UserId userId, CancellationToken cancellationToken = default);
+
+    Task<UserDisplaySummary?> FindUserDisplaySummaryAsync(UserId userId, CancellationToken cancellationToken = default);
 
     Task<RoleAdditionOutcome> AddRoleAsync(UserId userId, string role, CancellationToken cancellationToken = default);
 
