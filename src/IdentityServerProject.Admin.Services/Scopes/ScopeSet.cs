@@ -16,7 +16,7 @@ public sealed class ScopeSet : IReadOnlyCollection<ScopeName>
         _scopes = scopes
             .Where(scope => !scope.IsEmpty)
             .Distinct()
-            .OrderBy(scope => scope)
+            .Order()
             .ToArray();
     }
 

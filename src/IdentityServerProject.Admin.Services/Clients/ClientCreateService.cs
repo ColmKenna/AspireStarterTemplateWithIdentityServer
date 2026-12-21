@@ -47,7 +47,7 @@ public sealed partial class ClientCreateService(
         var availableScopes = identityScopes
             .Concat(apiScopes)
             .Distinct()
-            .OrderBy(s => s)
+            .Order()
             .ToList();
 
         return availableScopes;

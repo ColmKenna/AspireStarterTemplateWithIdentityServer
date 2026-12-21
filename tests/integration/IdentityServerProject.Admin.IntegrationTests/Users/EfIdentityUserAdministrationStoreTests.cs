@@ -1113,7 +1113,7 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
             Assert.Equal(new[] { roleA, roleB }, details.AssignedRoles);
             Assert.Contains(roleA, details.AllRoles);
             Assert.Contains(roleB, details.AllRoles);
-            Assert.Equal(details.AllRoles.OrderBy(r => r).ToList(), details.AllRoles);
+            Assert.Equal(details.AllRoles.Order().ToList(), details.AllRoles);
             Assert.Equal(2, details.Claims.Count);
             Assert.Contains(details.Claims, c => c.Type == "dept" && c.Value == "Engineering");
             Assert.Contains(details.Claims, c => c.Type == "region" && c.Value == "EMEA");

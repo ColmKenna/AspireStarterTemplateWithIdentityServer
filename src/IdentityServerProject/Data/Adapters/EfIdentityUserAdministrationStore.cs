@@ -147,11 +147,11 @@ public sealed class EfIdentityUserAdministrationStore(
             .AsNoTracking()
             .Where(r => r.Name != null)
             .Select(r => r.Name!)
-            .OrderBy(r => r)
+            .Order()
             .ToListAsync(cancellationToken);
 
         List<string> assignedRoles = user.AssignedRoles
-            .OrderBy(r => r)
+            .Order()
             .ToList();
 
         return new UserAccountDetails(

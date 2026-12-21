@@ -296,15 +296,15 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
             Assert.Equal("authorization_code", Assert.Single(clone.AllowedGrantTypes).GrantType);
             Assert.Equal(
                 new[] { "https://source.example/signin", "https://source.example/signin-secondary" },
-                clone.RedirectUris.Select(uri => uri.RedirectUri).OrderBy(uri => uri));
+                clone.RedirectUris.Select(uri => uri.RedirectUri).Order());
             Assert.Equal(
                 new[] { "https://source.example/signout", "https://source.example/signout-secondary" },
-                clone.PostLogoutRedirectUris.Select(uri => uri.PostLogoutRedirectUri).OrderBy(uri => uri));
+                clone.PostLogoutRedirectUris.Select(uri => uri.PostLogoutRedirectUri).Order());
             Assert.Equal(
                 new[] { "https://source-secondary.example", "https://source.example" },
-                clone.AllowedCorsOrigins.Select(origin => origin.Origin).OrderBy(origin => origin));
+                clone.AllowedCorsOrigins.Select(origin => origin.Origin).Order());
             Assert.Equal(new[] { "openid", "profile" },
-                clone.AllowedScopes.Select(scope => scope.Scope).OrderBy(scope => scope));
+                clone.AllowedScopes.Select(scope => scope.Scope).Order());
             Assert.Equal(
                 new[]
                 {

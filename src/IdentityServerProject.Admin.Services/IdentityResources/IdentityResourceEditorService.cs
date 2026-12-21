@@ -332,7 +332,7 @@ public sealed class IdentityResourceEditorService(
             Required = entity.Required,
             Emphasize = entity.Emphasize,
             ShowInDiscoveryDocument = entity.ShowInDiscoveryDocument,
-            UserClaims = entity.UserClaims.Select(c => c.Type).OrderBy(c => c).ToList(),
+            UserClaims = entity.UserClaims.Select(c => c.Type).Order().ToList(),
             IsProtected = BuiltInIdentityResourcePolicy.IsProtected(entity)
         };
     }

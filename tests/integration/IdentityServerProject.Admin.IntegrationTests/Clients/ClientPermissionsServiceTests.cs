@@ -276,8 +276,8 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
                 .AsNoTracking().Include(client => client.AllowedScopes)
                 .SingleAsync(client => client.ClientId == clientId);
             Assert.Equal(
-                new[] { "openid", $"{tag}.read" }.OrderBy(scope => scope),
-                persisted.AllowedScopes.Select(scope => scope.Scope).OrderBy(scope => scope));
+                new[] { "openid", $"{tag}.read" }.Order(),
+                persisted.AllowedScopes.Select(scope => scope.Scope).Order());
         });
     }
 
@@ -535,8 +535,8 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
                 .SingleAsync(c => c.ClientId == clientId);
 
             Assert.Equal(
-                new[] { "openid", $"{tag}.write" }.OrderBy(s => s, StringComparer.Ordinal),
-                persisted.AllowedScopes.Select(s => s.Scope).OrderBy(s => s, StringComparer.Ordinal));
+                new[] { "openid", $"{tag}.write" }.Order(StringComparer.Ordinal),
+                persisted.AllowedScopes.Select(s => s.Scope).Order(StringComparer.Ordinal));
             Assert.Equal(new[] { "https://example.com/signout" },
                 persisted.PostLogoutRedirectUris.Select(u => u.PostLogoutRedirectUri));
             Assert.Equal(new[] { "https://example.com" },
@@ -599,8 +599,8 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
                 .SingleAsync(c => c.ClientId == clientId);
 
             Assert.Equal(
-                new[] { "openid", $"{tag}.read" }.OrderBy(s => s, StringComparer.Ordinal),
-                persisted.AllowedScopes.Select(s => s.Scope).OrderBy(s => s, StringComparer.Ordinal));
+                new[] { "openid", $"{tag}.read" }.Order(StringComparer.Ordinal),
+                persisted.AllowedScopes.Select(s => s.Scope).Order(StringComparer.Ordinal));
         });
     }
 }

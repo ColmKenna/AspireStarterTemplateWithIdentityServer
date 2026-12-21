@@ -28,7 +28,7 @@ public sealed partial class ClientDetailsService
         if (client is null)
             return null;
 
-        var grantTypes = client.AllowedGrantTypes.Select(g => g.GrantType).OrderBy(g => g, StringComparer.Ordinal)
+        var grantTypes = client.AllowedGrantTypes.Select(g => g.GrantType).Order(StringComparer.Ordinal)
             .ToList();
         (bool hasDrifted, string? driftDetails) = EvaluatePresetDrift(client, grantTypes);
 

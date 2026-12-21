@@ -339,7 +339,7 @@ public class ClientAuthenticationServiceTests : IClassFixture<AdminWebFactory>
                 persisted.AllowedCorsOrigins.Select(o => o.Origin));
             Assert.Equal(
                 new[] { "api.read", "openid", "profile" },
-                persisted.AllowedScopes.Select(s => s.Scope).OrderBy(s => s, StringComparer.Ordinal));
+                persisted.AllowedScopes.Select(s => s.Scope).Order(StringComparer.Ordinal));
             Assert.Single(persisted.ClientSecrets);
             Assert.Contains(persisted.Claims, c => c.Type == "tenant" && c.Value == "acme");
             Assert.Equal(new[] { "google" },
