@@ -52,6 +52,28 @@ public sealed partial class ApiResourceEditorService : IApiResourceEditorService
         return await query.FirstOrDefaultAsync(r => r.Name == name, cancellationToken);
     }
 
+    private Task<ApiResource?> LoadTrackedResourceAsync(string name, CancellationToken cancellationToken) =>
+        _configurationDbContext.ApiResources
+            .FirstOrDefaultAsync(r => r.Name == name, cancellationToken);
+
+    private Task<ApiResource?> LoadTrackedResourceWithSecretAsync(string name, int secretId,
+        CancellationToken cancellationToken) =>
+        _configurationDbContext.ApiResources
+            .Include(r => r.Secrets.Where(s => s.Id == secretId))
+            .FirstOrDefaultAsync(r => r.Name == name, cancellationToken);
+
+    private Task<ApiResource?> LoadTrackedResourceWithScopeAsync(string name, string scopeName,
+        CancellationToken cancellationToken) =>
+        _configurationDbContext.ApiResources
+            .Include(r => r.Scopes.Where(s => s.Scope == scopeName))
+            .FirstOrDefaultAsync(r => r.Name == name, cancellationToken);
+
+    private Task<ApiResource?> LoadTrackedResourceWithClaimAsync(string name, string claimType,
+        CancellationToken cancellationToken) =>
+        _configurationDbContext.ApiResources
+            .Include(r => r.UserClaims.Where(c => c.Type == claimType))
+            .FirstOrDefaultAsync(r => r.Name == name, cancellationToken);
+
     private static ApiResourceEditorModel MapToEditorModel(ApiResource entity)
     {
         return new ApiResourceEditorModel
