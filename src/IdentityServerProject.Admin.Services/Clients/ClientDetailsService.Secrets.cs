@@ -1,4 +1,3 @@
-using System.Data;
 using Duende.IdentityModel;
 using Duende.IdentityServer.EntityFramework.Entities;
 using Duende.IdentityServer.Models;
@@ -6,7 +5,6 @@ using IdentityServerProject.Services.AuditLogs;
 using IdentityServerProject.Services.Secrets;
 using IdentityServerProject.Services.Validation;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Client = Duende.IdentityServer.EntityFramework.Entities.Client;
 
 namespace IdentityServerProject.Services.Clients;
@@ -82,10 +80,9 @@ public sealed partial class ClientDetailsService
         }
 
         string targetName = clientId;
-        var outcome = ClientSecretGenerateResult.Failed(ClientNotFoundMessage);
         try
         {
-            await _configurationDbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
+            ClientSecretGenerateResult outcome = await _configurationDbContext.ExecuteSerializableAsync(async ct =>
             {
                 Client? client = await _configurationDbContext.Clients
                     .Include(c => c.ClientSecrets)
@@ -93,9 +90,8 @@ public sealed partial class ClientDetailsService
 
                 if (client is null)
                 {
-                    outcome = ClientSecretGenerateResult.Failed(ClientNotFoundMessage);
-                    await transaction.RollbackAsync(ct);
-                    return;
+                    targetName = clientId;
+                    return TransactionOutcome.Rollback(ClientSecretGenerateResult.Failed(ClientNotFoundMessage));
                 }
 
                 targetName = client.ClientName ?? clientId;
@@ -109,10 +105,8 @@ public sealed partial class ClientDetailsService
                     Created = _timeProvider.GetUtcNow().UtcDateTime
                 });
 
-                await _configurationDbContext.SaveChangesAsync(ct);
-                await transaction.CommitAsync(ct);
-                outcome = ClientSecretGenerateResult.Succeeded(plaintextSecret);
-            }, IsolationLevel.Serializable, cancellationToken);
+                return TransactionOutcome.Commit(ClientSecretGenerateResult.Succeeded(plaintextSecret));
+            }, cancellationToken);
 
             if (!outcome.Success)
                 return await _audit.AuditDeniedAsync(
@@ -155,12 +149,10 @@ public sealed partial class ClientDetailsService
                 cancellationToken);
 
         string targetName = clientId;
-        var outcome = ClientSecretRevokeResult.Failed(
-            ClientNotFoundMessage, AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
         DateTimeOffset utcNow = _timeProvider.GetUtcNow();
         try
         {
-            await _configurationDbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
+            ClientSecretRevokeResult outcome = await _configurationDbContext.ExecuteSerializableAsync(async ct =>
             {
                 Client? client = await _configurationDbContext.Clients
                     .Include(c => c.ClientSecrets)
@@ -168,38 +160,27 @@ public sealed partial class ClientDetailsService
 
                 if (client is null)
                 {
-                    outcome = ClientSecretRevokeResult.Failed(
-                        ClientNotFoundMessage, AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
-                    await transaction.RollbackAsync(ct);
-                    return;
+                    targetName = clientId;
+                    return TransactionOutcome.Rollback(ClientSecretRevokeResult.Failed(
+                        ClientNotFoundMessage, AuditReasonCode.NotFound, AdminMutationStatus.NotFound));
                 }
 
                 targetName = client.ClientName ?? clientId;
                 ClientSecret? secret = client.ClientSecrets.FirstOrDefault(s => s.Id == secretId);
                 if (secret is null)
-                {
-                    outcome = ClientSecretRevokeResult.Failed(
-                        "Secret not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
-                    await transaction.RollbackAsync(ct);
-                    return;
-                }
+                    return TransactionOutcome.Rollback(ClientSecretRevokeResult.Failed(
+                        "Secret not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound));
 
                 bool hasUsableReplacement = client.ClientSecrets.Any(s =>
                     s.Id != secretId && (!s.Expiration.HasValue || s.Expiration.Value > utcNow.UtcDateTime));
                 if (client.RequireClientSecret && !hasUsableReplacement)
-                {
-                    string message =
-                        "This is the last usable secret on a confidential client and cannot be revoked. Generate a usable replacement secret first, or disable the client's secret requirement.";
-                    outcome = ClientSecretRevokeResult.Failed(message, AuditReasonCode.LastUsableSecret);
-                    await transaction.RollbackAsync(ct);
-                    return;
-                }
+                    return TransactionOutcome.Rollback(ClientSecretRevokeResult.Failed(
+                        "This is the last usable secret on a confidential client and cannot be revoked. Generate a usable replacement secret first, or disable the client's secret requirement.",
+                        AuditReasonCode.LastUsableSecret));
 
                 client.ClientSecrets.Remove(secret);
-                await _configurationDbContext.SaveChangesAsync(ct);
-                await transaction.CommitAsync(ct);
-                outcome = ClientSecretRevokeResult.Succeeded();
-            }, IsolationLevel.Serializable, cancellationToken);
+                return TransactionOutcome.Commit(ClientSecretRevokeResult.Succeeded());
+            }, cancellationToken);
 
             if (!outcome.Success)
                 return await _audit.AuditDeniedAsync(

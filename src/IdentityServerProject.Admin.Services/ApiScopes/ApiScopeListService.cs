@@ -1,11 +1,9 @@
-using System.Data;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using IdentityServerProject.Services.AuditLogs;
 using IdentityServerProject.Services.Caching;
 using IdentityServerProject.Services.Scopes;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace IdentityServerProject.Services.ApiScopes;
 
@@ -60,28 +58,28 @@ public sealed class ApiScopeListService(
         };
     }
 
+    private readonly record struct DeleteApiScopeAttempt(
+        ApiScopeDeleteResult Outcome,
+        AuditReasonCode DeniedReason,
+        string? DeniedDetails);
+
     public async Task<ApiScopeDeleteResult> DeleteApiScopeAsync(string name,
         CancellationToken cancellationToken = default)
     {
         string targetName = name;
-        ApiScopeDeleteResult outcome = ApiScopeDeleteResult.NotFound;
-        AuditReasonCode deniedReason = AuditReasonCode.NotFound;
-        string? deniedDetails = null;
-
         try
         {
-            await _configurationDbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
+            DeleteApiScopeAttempt attempt = await _configurationDbContext.ExecuteSerializableAsync(async ct =>
             {
                 ApiScope? scope = await _configurationDbContext.ApiScopes
                     .FirstOrDefaultAsync(s => s.Name == name, ct);
 
                 if (scope is null)
                 {
-                    await transaction.RollbackAsync(ct);
-                    outcome = ApiScopeDeleteResult.NotFound;
-                    deniedReason = AuditReasonCode.NotFound;
-                    deniedDetails = $"API Scope '{name}' was not found.";
-                    return;
+                    targetName = name;
+                    return TransactionOutcome.Rollback(new DeleteApiScopeAttempt(
+                        ApiScopeDeleteResult.NotFound, AuditReasonCode.NotFound,
+                        $"API Scope '{name}' was not found."));
                 }
 
                 targetName = scope.DisplayName ?? name;
@@ -89,27 +87,21 @@ public sealed class ApiScopeListService(
                 ScopeUsageCounts referenceCounts = await _scopeUsageService.GetClientReferenceCountsAsync(
                     ScopeSet.FromStrings(new[] { name }), ct);
                 if (referenceCounts[ScopeName.Create(name)] > 0)
-                {
-                    await transaction.RollbackAsync(ct);
-                    outcome = ApiScopeDeleteResult.Blocked;
-                    deniedReason = AuditReasonCode.ReferencedResource;
-                    deniedDetails = $"API Scope '{name}' is referenced by one or more clients.";
-                    return;
-                }
+                    return TransactionOutcome.Rollback(new DeleteApiScopeAttempt(
+                        ApiScopeDeleteResult.Blocked, AuditReasonCode.ReferencedResource,
+                        $"API Scope '{name}' is referenced by one or more clients."));
 
                 _configurationDbContext.ApiScopes.Remove(scope);
-                await _configurationDbContext.SaveChangesAsync(ct);
+                return TransactionOutcome.Commit(new DeleteApiScopeAttempt(
+                    ApiScopeDeleteResult.Deleted, AuditReasonCode.Succeeded, null));
+            }, cancellationToken);
 
-                await transaction.CommitAsync(ct);
-                outcome = ApiScopeDeleteResult.Deleted;
-            }, IsolationLevel.Serializable, cancellationToken);
-
-            if (outcome != ApiScopeDeleteResult.Deleted)
+            if (attempt.Outcome != ApiScopeDeleteResult.Deleted)
             {
                 await _auditWriter.WriteAsync(new AdminAuditEvent(
-                    AuditCategory.ApiScope, AuditAction.Delete, AuditOutcome.Denied, deniedReason,
-                    name, targetName, Details: deniedDetails), cancellationToken);
-                return outcome;
+                    AuditCategory.ApiScope, AuditAction.Delete, AuditOutcome.Denied, attempt.DeniedReason,
+                    name, targetName, Details: attempt.DeniedDetails), cancellationToken);
+                return attempt.Outcome;
             }
 
             await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);

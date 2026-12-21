@@ -1,11 +1,9 @@
-using System.Data;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using IdentityServerProject.Services.AuditLogs;
 using IdentityServerProject.Services.Caching;
 using IdentityServerProject.Services.Scopes;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace IdentityServerProject.Services.IdentityResources;
 
@@ -68,6 +66,11 @@ public sealed class IdentityResourceListService(
         };
     }
 
+    private readonly record struct DeleteIdentityResourceAttempt(
+        IdentityResourceDeleteResult Outcome,
+        AuditReasonCode DeniedReason,
+        string? DeniedDetails);
+
     public async Task<IdentityResourceDeleteResult> DeleteIdentityResourceAsync(string name,
         CancellationToken cancellationToken = default)
     {
@@ -82,13 +85,9 @@ public sealed class IdentityResourceListService(
                 cancellationToken);
 
         string targetName = name;
-        IdentityResourceDeleteResult outcome = IdentityResourceDeleteResult.NotFound;
-        AuditReasonCode deniedReason = AuditReasonCode.NotFound;
-        string? deniedDetails = null;
-
         try
         {
-            await _configurationDbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
+            DeleteIdentityResourceAttempt attempt = await _configurationDbContext.ExecuteSerializableAsync(async ct =>
             {
                 IdentityResource? resource = await _configurationDbContext.IdentityResources
                     .Include(r => r.UserClaims)
@@ -96,49 +95,38 @@ public sealed class IdentityResourceListService(
 
                 if (resource is null)
                 {
-                    await transaction.RollbackAsync(ct);
-                    outcome = IdentityResourceDeleteResult.NotFound;
-                    deniedReason = AuditReasonCode.NotFound;
-                    deniedDetails = $"Identity Resource '{name}' was not found.";
-                    return;
+                    targetName = name;
+                    return TransactionOutcome.Rollback(new DeleteIdentityResourceAttempt(
+                        IdentityResourceDeleteResult.NotFound, AuditReasonCode.NotFound,
+                        $"Identity Resource '{name}' was not found."));
                 }
 
                 targetName = resource.DisplayName ?? name;
 
                 if (resource.NonEditable)
-                {
-                    await transaction.RollbackAsync(ct);
-                    outcome = IdentityResourceDeleteResult.Blocked;
-                    deniedReason = AuditReasonCode.ProtectedResource;
-                    deniedDetails = $"Identity Resource '{name}' is not editable.";
-                    return;
-                }
+                    return TransactionOutcome.Rollback(new DeleteIdentityResourceAttempt(
+                        IdentityResourceDeleteResult.Blocked, AuditReasonCode.ProtectedResource,
+                        $"Identity Resource '{name}' is not editable."));
 
                 ScopeUsageCounts referenceCounts = await _scopeUsageService.GetClientReferenceCountsAsync(
                     ScopeSet.FromStrings(new[] { name }), ct);
                 if (referenceCounts[ScopeName.Create(name)] > 0)
-                {
-                    await transaction.RollbackAsync(ct);
-                    outcome = IdentityResourceDeleteResult.Blocked;
-                    deniedReason = AuditReasonCode.ReferencedResource;
-                    deniedDetails = $"Identity Resource '{name}' is referenced by one or more clients.";
-                    return;
-                }
+                    return TransactionOutcome.Rollback(new DeleteIdentityResourceAttempt(
+                        IdentityResourceDeleteResult.Blocked, AuditReasonCode.ReferencedResource,
+                        $"Identity Resource '{name}' is referenced by one or more clients."));
 
                 _configurationDbContext.IdentityResources.Remove(resource);
-                await _configurationDbContext.SaveChangesAsync(ct);
+                return TransactionOutcome.Commit(new DeleteIdentityResourceAttempt(
+                    IdentityResourceDeleteResult.Deleted, AuditReasonCode.Succeeded, null));
+            }, cancellationToken);
 
-                await transaction.CommitAsync(ct);
-                outcome = IdentityResourceDeleteResult.Deleted;
-            }, IsolationLevel.Serializable, cancellationToken);
-
-            if (outcome != IdentityResourceDeleteResult.Deleted)
+            if (attempt.Outcome != IdentityResourceDeleteResult.Deleted)
             {
                 await _auditWriter.WriteAsync(new AdminAuditEvent(
                     AuditCategory.IdentityResource, AuditAction.Delete, AuditOutcome.Denied,
-                    deniedReason,
-                    name, targetName, Details: deniedDetails), cancellationToken);
-                return outcome;
+                    attempt.DeniedReason,
+                    name, targetName, Details: attempt.DeniedDetails), cancellationToken);
+                return attempt.Outcome;
             }
 
             await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
