@@ -292,4 +292,104 @@ public sealed class DatabaseSchemaReadinessTests
             await disable.ExecuteNonQueryAsync();
         }
     }
+
+    [Fact]
+    public async Task Should_ContainAdminListDisplayNameAndUniqueIndexes_When_FullyMigratedConfigurationDatabase()
+    {
+        (string Table, string Index, bool ExpectUnique)[] expectedIndexes =
+        {
+            ("dbo.Clients", "IX_Clients_ClientId", true),
+            ("dbo.Clients", "IX_Clients_ClientName", false),
+            ("dbo.ApiResources", "IX_ApiResources_Name", true),
+            ("dbo.ApiResources", "IX_ApiResources_DisplayName", false),
+            ("dbo.ApiScopes", "IX_ApiScopes_Name", true),
+            ("dbo.ApiScopes", "IX_ApiScopes_DisplayName", false),
+            ("dbo.IdentityResources", "IX_IdentityResources_Name", true),
+            ("dbo.IdentityResources", "IX_IdentityResources_DisplayName", false)
+        };
+
+        await using var connection = new SqlConnection(_factory.ConfigurationConnectionString);
+        await connection.OpenAsync();
+
+        foreach ((string table, string index, bool expectUnique) in expectedIndexes)
+        {
+            await using var command = new SqlCommand(
+                """
+                SELECT i.type_desc, i.is_unique
+                FROM sys.indexes AS i
+                WHERE i.object_id = OBJECT_ID(@tableName)
+                  AND i.name = @indexName;
+                """,
+                connection);
+            command.Parameters.AddWithValue("@tableName", table);
+            command.Parameters.AddWithValue("@indexName", index);
+
+            await using SqlDataReader reader = await command.ExecuteReaderAsync();
+            Assert.True(await reader.ReadAsync(), $"Expected index '{index}' to exist on '{table}'.");
+            Assert.Equal("NONCLUSTERED", reader.GetString(0));
+            Assert.Equal(expectUnique, reader.GetBoolean(1));
+        }
+    }
+
+    [Theory]
+    [InlineData("Clients", "ClientId", "IX_Clients_ClientId")]
+    [InlineData("Clients", "ClientName", "IX_Clients_ClientName")]
+    [InlineData("ApiResources", "Name", "IX_ApiResources_Name")]
+    [InlineData("ApiResources", "DisplayName", "IX_ApiResources_DisplayName")]
+    [InlineData("ApiScopes", "Name", "IX_ApiScopes_Name")]
+    [InlineData("ApiScopes", "DisplayName", "IX_ApiScopes_DisplayName")]
+    [InlineData("IdentityResources", "Name", "IX_IdentityResources_Name")]
+    [InlineData("IdentityResources", "DisplayName", "IX_IdentityResources_DisplayName")]
+    public async Task Should_UseExpectedIndex_When_SqlServerWithConfigurationPrefixSearch(
+        string table,
+        string column,
+        string index)
+    {
+        await using var connection = new SqlConnection(_factory.ConfigurationConnectionString);
+        await connection.OpenAsync();
+        await using var enable = new SqlCommand("SET SHOWPLAN_XML ON", connection);
+        await enable.ExecuteNonQueryAsync();
+        try
+        {
+            // Table and column names come exclusively from the fixed theory cases above.
+            await using var query = new SqlCommand(
+                $"SELECT [Id] FROM [dbo].[{table}] WHERE [{column}] IS NOT NULL AND [{column}] LIKE N'PREFIX%'",
+                connection);
+            var xml = System.Xml.Linq.XDocument.Parse(Assert.IsType<string>(await query.ExecuteScalarAsync()));
+            System.Xml.Linq.XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+            Assert.Contains(xml.Descendants(ns + "IndexScan"), access =>
+                access.Element(ns + "SeekPredicates") != null &&
+                access.Element(ns + "Object")?.Attribute("Index")?.Value == $"[{index}]");
+        }
+        finally
+        {
+            await using var disable = new SqlCommand("SET SHOWPLAN_XML OFF", connection);
+            await disable.ExecuteNonQueryAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Should_UseRoleNameIndex_When_SqlServerWithNormalizedRolePrefixSearch()
+    {
+        await using var connection = new SqlConnection(_factory.IdentityConnectionString);
+        await connection.OpenAsync();
+        await using var enable = new SqlCommand("SET SHOWPLAN_XML ON", connection);
+        await enable.ExecuteNonQueryAsync();
+        try
+        {
+            await using var query = new SqlCommand(
+                "SELECT [Id] FROM [dbo].[AspNetRoles] WHERE [NormalizedName] IS NOT NULL AND [NormalizedName] LIKE N'SYSADMIN%'",
+                connection);
+            var xml = System.Xml.Linq.XDocument.Parse(Assert.IsType<string>(await query.ExecuteScalarAsync()));
+            System.Xml.Linq.XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+            Assert.Contains(xml.Descendants(ns + "IndexScan"), access =>
+                access.Element(ns + "SeekPredicates") != null &&
+                access.Element(ns + "Object")?.Attribute("Index")?.Value == "[RoleNameIndex]");
+        }
+        finally
+        {
+            await using var disable = new SqlCommand("SET SHOWPLAN_XML OFF", connection);
+            await disable.ExecuteNonQueryAsync();
+        }
+    }
 }

@@ -1,7 +1,9 @@
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
+using Duende.IdentityServer.EntityFramework.Options;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Services.Apis;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Apis;
@@ -213,6 +215,73 @@ public class ApiResourceListServiceTests : IClassFixture<AdminWebFactory>
 
             Assert.Empty(result.Items);
             Assert.Equal(0, result.TotalCount);
+        });
+    }
+
+    [Fact]
+    public async Task Should_MatchPrefixOnNameAndDisplayNameAndExcludeMidString_When_GetApiResourcesWithFilter()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        ApiResource nameMatch = MakeApiResource(tag, "name-only");
+        nameMatch.Name = $"{tag}-prefix-api";
+        nameMatch.DisplayName = "Unrelated API";
+
+        ApiResource displayMatch = MakeApiResource(tag, "display-only");
+        displayMatch.Name = $"unrelated-{tag}-mid";
+        displayMatch.DisplayName = $"{tag} Prefix Display";
+
+        ApiResource midStringOnly = MakeApiResource(tag, "mid-only");
+        midStringOnly.Name = $"other-{tag}-suffix";
+        midStringOnly.DisplayName = $"Other {tag} Suffix";
+
+        await SeedAsync(nameMatch, displayMatch, midStringOnly);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceListService service = sp.GetRequiredService<IApiResourceListService>();
+
+            ListResult<ApiResourceListItem> nameResult =
+                await service.GetApiResourcesAsync(new ListQuery($"  {tag.ToUpperInvariant()}-PREFIX  ", Pagination.From(1, 10)));
+            Assert.Equal(nameMatch.Name, Assert.Single(nameResult.Items).Name);
+
+            ListResult<ApiResourceListItem> displayResult =
+                await service.GetApiResourcesAsync(new ListQuery($"  {tag.ToUpperInvariant()} PREFIX  ", Pagination.From(1, 10)));
+            Assert.Equal(displayMatch.Name, Assert.Single(displayResult.Items).Name);
+
+            ListResult<ApiResourceListItem> midResult =
+                await service.GetApiResourcesAsync(new ListQuery(tag, Pagination.From(1, 10)));
+            Assert.Equal(2, midResult.TotalCount);
+            Assert.DoesNotContain(midResult.Items, item => item.Name == midStringOnly.Name);
+        });
+    }
+
+    [Fact]
+    public async Task Should_EmitPrefixLikeWithoutLeadingWildcardAndEscapeWildcards_When_GetApiResourcesWithFilter()
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext db = sp.GetRequiredService<ConfigurationDbContext>();
+            await using var connection = SqlitePlanDatabase.Snapshot(db.Database.GetDbConnection());
+            using ServiceProvider storeProvider = new ServiceCollection()
+                .AddSingleton(new ConfigurationStoreOptions())
+                .BuildServiceProvider();
+
+            var capture = new ListQuerySqlCaptureInterceptor();
+            DbContextOptions<ConfigurationDbContext> options = new DbContextOptionsBuilder<ConfigurationDbContext>()
+                .UseApplicationServiceProvider(storeProvider)
+                .UseSqlite(connection)
+                .AddInterceptors(capture)
+                .Options;
+
+            await using var interceptedDb = new ConfigurationDbContext(options);
+            var service = new ApiResourceListService(interceptedDb);
+
+            await service.GetApiResourcesAsync(new ListQuery("  api%_[]  ", Pagination.From(1, 20)));
+
+            Assert.Equal(2, capture.Commands.Count);
+            ListQuerySqlCaptureInterceptor.AssertAllLikePatternsArePrefixOnly(
+                capture.Commands,
+                expectedPattern: "api[%][_][[][]]%");
         });
     }
 }

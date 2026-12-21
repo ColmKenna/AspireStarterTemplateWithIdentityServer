@@ -1,7 +1,9 @@
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
+using Duende.IdentityServer.EntityFramework.Options;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Services.Clients;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Clients;
@@ -216,6 +218,73 @@ public class ClientListServiceTests : IClassFixture<AdminWebFactory>
 
             Assert.Empty(result.Items);
             Assert.Equal(0, result.TotalCount);
+        });
+    }
+
+    [Fact]
+    public async Task Should_MatchPrefixOnClientIdAndClientNameAndExcludeMidString_When_GetClientsWithFilter()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        Client idMatch = MakeClient(tag, "id-only");
+        idMatch.ClientId = $"{tag}-prefix-client";
+        idMatch.ClientName = "Unrelated Display";
+
+        Client nameMatch = MakeClient(tag, "name-only");
+        nameMatch.ClientId = $"unrelated-{tag}-mid";
+        nameMatch.ClientName = $"{tag} Prefix Display";
+
+        Client midStringOnly = MakeClient(tag, "mid-only");
+        midStringOnly.ClientId = $"other-{tag}-suffix";
+        midStringOnly.ClientName = $"Other {tag} Suffix";
+
+        await SeedAsync(idMatch, nameMatch, midStringOnly);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientListService service = sp.GetRequiredService<IClientListService>();
+
+            ListResult<ClientListItem> idResult =
+                await service.GetClientsAsync(new ListQuery($"  {tag.ToUpperInvariant()}-PREFIX  ", Pagination.From(1, 10)));
+            Assert.Equal(idMatch.ClientId, Assert.Single(idResult.Items).ClientId);
+
+            ListResult<ClientListItem> nameResult =
+                await service.GetClientsAsync(new ListQuery($"  {tag.ToUpperInvariant()} PREFIX  ", Pagination.From(1, 10)));
+            Assert.Equal(nameMatch.ClientId, Assert.Single(nameResult.Items).ClientId);
+
+            ListResult<ClientListItem> midResult =
+                await service.GetClientsAsync(new ListQuery(tag, Pagination.From(1, 10)));
+            Assert.Equal(2, midResult.TotalCount);
+            Assert.DoesNotContain(midResult.Items, item => item.ClientId == midStringOnly.ClientId);
+        });
+    }
+
+    [Fact]
+    public async Task Should_EmitPrefixLikeWithoutLeadingWildcardAndEscapeWildcards_When_GetClientsWithFilter()
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext db = sp.GetRequiredService<ConfigurationDbContext>();
+            await using var connection = SqlitePlanDatabase.Snapshot(db.Database.GetDbConnection());
+            using ServiceProvider storeProvider = new ServiceCollection()
+                .AddSingleton(new ConfigurationStoreOptions())
+                .BuildServiceProvider();
+
+            var capture = new ListQuerySqlCaptureInterceptor();
+            DbContextOptions<ConfigurationDbContext> options = new DbContextOptionsBuilder<ConfigurationDbContext>()
+                .UseApplicationServiceProvider(storeProvider)
+                .UseSqlite(connection)
+                .AddInterceptors(capture)
+                .Options;
+
+            await using var interceptedDb = new ConfigurationDbContext(options);
+            var service = new ClientListService(interceptedDb);
+
+            await service.GetClientsAsync(new ListQuery("  app%_[]  ", Pagination.From(1, 20)));
+
+            Assert.Equal(2, capture.Commands.Count);
+            ListQuerySqlCaptureInterceptor.AssertAllLikePatternsArePrefixOnly(
+                capture.Commands,
+                expectedPattern: "app[%][_][[][]]%");
         });
     }
 }

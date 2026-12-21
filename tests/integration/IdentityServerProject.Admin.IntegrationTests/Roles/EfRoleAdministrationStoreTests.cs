@@ -67,6 +67,63 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
     });
 
     [Fact]
+    public Task Should_MatchNormalizedPrefixIgnoringCaseAndExcludeMidString_When_List() => factory.RunInScopeAsync(async sp =>
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        var store = sp.GetRequiredService<IRoleAdministrationStore>();
+        Assert.Equal(RoleCreateOutcome.Succeeded, (await store.CreateRoleAsync(new() { Name = $"{tag}-PrefixRole" })).Status);
+        Assert.Equal(RoleCreateOutcome.Succeeded, (await store.CreateRoleAsync(new() { Name = $"Other-{tag}-MidRole" })).Status);
+
+        ListResult<RoleListItem> result =
+            await store.GetRolesAsync(new ListQuery($"  {tag.ToLowerInvariant()}-prefix  ", Pagination.From(1, 10)));
+
+        RoleListItem item = Assert.Single(result.Items);
+        Assert.Equal($"{tag}-PrefixRole", item.Name);
+
+        ListResult<RoleListItem> midResult =
+            await store.GetRolesAsync(new ListQuery("midrole", Pagination.From(1, 10)));
+        Assert.DoesNotContain(midResult.Items, r => r.Name == $"Other-{tag}-MidRole");
+    });
+
+    [Fact]
+    public Task Should_UseRoleNameIndexPrefixSeekWithoutLeadingWildcard_When_GetRolesWithFilter() => factory.RunInScopeAsync(async sp =>
+    {
+        ApplicationDbContext db = sp.GetRequiredService<ApplicationDbContext>();
+        await using var connection = SqlitePlanDatabase.Snapshot(db.Database.GetDbConnection());
+
+        var capture = new ListQuerySqlCaptureInterceptor();
+        DbContextOptions<ApplicationDbContext> options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlite(connection)
+            .AddInterceptors(capture)
+            .Options;
+
+        await using var interceptedDb = new ApplicationDbContext(options);
+        var store = new EfRoleAdministrationStore(
+            interceptedDb,
+            sp.GetRequiredService<RoleManager<IdentityRole>>(),
+            sp.GetRequiredService<UserManager<ApplicationUser>>());
+
+        await store.GetRolesAsync(new ListQuery("  role%_[]  ", Pagination.From(1, 20)));
+
+        Assert.Equal(2, capture.Commands.Count);
+        ListQuerySqlCaptureInterceptor.AssertAllLikePatternsArePrefixOnly(
+            capture.Commands,
+            expectedPattern: "ROLE[%][_][[][]]%");
+
+        foreach ((string sql, IReadOnlyList<(string Name, object? Value)> parameters) in capture.Commands)
+        {
+            Assert.DoesNotContain("UPPER(", sql, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("NormalizedName", sql, StringComparison.Ordinal);
+
+            List<string> planLines =
+                await ListQuerySqlCaptureInterceptor.ExplainQueryPlanWithLiteralLikeAsync(connection, sql, parameters);
+            Assert.Contains(planLines, line => line.Contains("RoleNameIndex", StringComparison.Ordinal));
+            Assert.DoesNotContain(planLines, line =>
+                line.StartsWith("SCAN ", StringComparison.OrdinalIgnoreCase));
+        }
+    });
+
+    [Fact]
     public Task Should_RotateSecurityStampsAndEvictCacheAfterCommit_When_DeleteRoleWithAssignedUsers() =>
         factory.RunInScopeAsync(async sp =>
         {
