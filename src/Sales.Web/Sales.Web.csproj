@@ -13,6 +13,10 @@
     </ItemGroup>
 
     <ItemGroup>
+        <Compile Include="..\Shared\OidcClientAuthenticationExtensions.cs" Link="Shared\OidcClientAuthenticationExtensions.cs" />
+    </ItemGroup>
+
+    <ItemGroup>
         <ProjectReference Include="..\ServiceDefaults\ServiceDefaults.csproj" />
     </ItemGroup>
 
