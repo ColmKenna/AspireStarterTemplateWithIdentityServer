@@ -355,32 +355,39 @@ test('collapsed sidebar tooltips expose role=tooltip, aria-describedby, hover pe
     assert.equal(clientsLink.hasAttribute('aria-describedby'), false);
 });
 
-test('collapsed sidebar user button triggers tooltip on focus and stays hidden when expanded', async () => {
+test('sidebar user status container is focusable only when desktop sidebar is collapsed and supports tooltip focus and Escape dismissal', async () => {
     const script = await readProjectFile('wwwroot/js/admin.js');
     const dom = createDom(`
         ${sidebarShellMarkup}
-        <button type="button" class="side-user" data-tip="sysadmin" data-tip-scope="collapsed-sidebar" aria-label="Signed in as sysadmin">
+        <div class="side-user" data-tip="sysadmin" data-tip-scope="collapsed-sidebar">
             <span class="side-avatar" aria-hidden="true">S</span>
+            <span class="visually-hidden">Signed in as </span>
             <span class="name label">sysadmin</span>
-        </button>
+        </div>
     `);
     setViewportWidth(dom, 1280);
 
     await executeDomReadyScript(dom, script);
 
-    const {document, KeyboardEvent} = dom.window;
+    const {document, Event, KeyboardEvent} = dom.window;
+    const burger = document.getElementById('burger');
     const sideUser = document.querySelector('.side-user');
     const tooltip = document.querySelector('#sidebar-tooltip');
 
-    // Expanded sidebar: collapsed-sidebar tooltip does not open
+    // Expanded desktop sidebar: not focusable and tooltip does not open
+    assert.equal(sideUser.hasAttribute('tabindex'), false);
     sideUser.focus();
+    assert.notEqual(document.activeElement, sideUser);
     assert.equal(tooltip.classList.contains('show'), false);
     assert.equal(sideUser.hasAttribute('aria-describedby'), false);
 
-    // Collapsed sidebar: focus opens tooltip, Escape dismisses without moving focus
-    document.body.classList.add('collapsed');
-    sideUser.blur();
+    // Collapsed desktop sidebar: tabindex="0" applied, focus opens tooltip, Escape dismisses without moving focus
+    burger.click();
+    assert.equal(document.body.classList.contains('collapsed'), true);
+    assert.equal(sideUser.getAttribute('tabindex'), '0');
+
     sideUser.focus();
+    assert.equal(document.activeElement, sideUser);
     assert.equal(tooltip.classList.contains('show'), true);
     assert.equal(tooltip.textContent, 'sysadmin');
     assert.equal(tooltip.dataset.placement, 'right');
@@ -390,6 +397,50 @@ test('collapsed sidebar user button triggers tooltip on focus and stays hidden w
     assert.equal(tooltip.classList.contains('show'), false);
     assert.equal(sideUser.hasAttribute('aria-describedby'), false);
     assert.equal(document.activeElement, sideUser);
+
+    // Resizing to mobile while focused removes tabindex and blurs .side-user
+    setViewportWidth(dom, 600);
+    dom.window.dispatchEvent(new Event('resize'));
+    assert.equal(sideUser.hasAttribute('tabindex'), false);
+    assert.notEqual(document.activeElement, sideUser);
+
+    // Resizing back to desktop with body.collapsed restores tabindex="0"
+    setViewportWidth(dom, 1280);
+    dom.window.dispatchEvent(new Event('resize'));
+    assert.equal(sideUser.getAttribute('tabindex'), '0');
+
+    // Expanding desktop sidebar while focused blurs .side-user and removes tabindex
+    sideUser.focus();
+    assert.equal(document.activeElement, sideUser);
+    burger.click();
+    assert.equal(document.body.classList.contains('collapsed'), false);
+    assert.equal(sideUser.hasAttribute('tabindex'), false);
+    assert.notEqual(document.activeElement, sideUser);
+    assert.equal(tooltip.classList.contains('show'), false);
+});
+
+test('preloaded collapsed sidebar applies tabindex="0" to .side-user on desktop only', async () => {
+    const script = await readProjectFile('wwwroot/js/admin.js');
+    const markup = `
+        ${sidebarShellMarkup}
+        <div class="side-user" data-tip="sysadmin" data-tip-scope="collapsed-sidebar">
+            <span class="side-avatar" aria-hidden="true">S</span>
+            <span class="visually-hidden">Signed in as </span>
+            <span class="name label">sysadmin</span>
+        </div>
+    `;
+
+    const desktopDom = createDom(markup);
+    setViewportWidth(desktopDom, 1280);
+    desktopDom.window.localStorage.setItem('admin_sidebar_collapsed', 'true');
+    await executeDomReadyScript(desktopDom, script);
+    assert.equal(desktopDom.window.document.querySelector('.side-user').getAttribute('tabindex'), '0');
+
+    const mobileDom = createDom(markup);
+    setViewportWidth(mobileDom, 600);
+    mobileDom.window.localStorage.setItem('admin_sidebar_collapsed', 'true');
+    await executeDomReadyScript(mobileDom, script);
+    assert.equal(mobileDom.window.document.querySelector('.side-user').hasAttribute('tabindex'), false);
 });
 
 test('inline data-tip buttons open regardless of sidebar state, toggle on tap/click, dismiss on outside click or Escape, and clamp within viewport', async () => {

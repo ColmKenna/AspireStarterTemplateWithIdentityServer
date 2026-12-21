@@ -101,16 +101,28 @@ public class AdminLayoutNavigationTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task Should_RenderFocusableSidebarUserWithCollapsedSidebarTooltipScope_When_GetWithAdminPage()
+    public async Task Should_RenderNonInteractiveSidebarUserWithCollapsedSidebarTooltipScope_When_GetWithAdminPage()
     {
         using HttpResponseMessage response = await _client.GetAsync("/Admin/Clients");
         IDocument document = await GetDocumentAsync(response);
 
-        IElement? sideUser = document.QuerySelector("button.side-user[type='button']");
+        Assert.Null(document.QuerySelector("button.side-user"));
+
+        IElement? sideUser = document.QuerySelector("div.side-user");
         Assert.NotNull(sideUser);
         Assert.Equal("collapsed-sidebar", sideUser!.GetAttribute("data-tip-scope"));
-        Assert.False(string.IsNullOrWhiteSpace(sideUser.GetAttribute("data-tip")));
-        Assert.False(string.IsNullOrWhiteSpace(sideUser.GetAttribute("aria-label")));
+        string? tip = sideUser.GetAttribute("data-tip");
+        Assert.False(string.IsNullOrWhiteSpace(tip));
+        Assert.Null(sideUser.GetAttribute("aria-label"));
+        Assert.Null(sideUser.GetAttribute("tabindex"));
+
+        IElement? srPrefix = sideUser.QuerySelector(".visually-hidden");
+        Assert.NotNull(srPrefix);
+        Assert.Equal("Signed in as", srPrefix!.TextContent.Trim());
+
+        IElement? nameLabel = sideUser.QuerySelector(".name.label");
+        Assert.NotNull(nameLabel);
+        Assert.Equal(tip, nameLabel!.TextContent.Trim());
 
         IHtmlCollection<IElement> navItems = document.QuerySelectorAll("aside.sidebar nav a.nav-item[data-tip]");
         Assert.NotEmpty(navItems);
