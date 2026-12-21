@@ -1,4 +1,4 @@
-import { ReactElement, ReactNode, memo } from 'react';
+import { ReactElement, ReactNode, RefObject, memo } from 'react';
 
 export interface DataTableColumn<T> {
   header: string;
@@ -15,6 +15,7 @@ export interface DataTableProps<T> {
   ariaLabelledBy?: string;
   className?: string;
   visuallyHiddenCaption?: boolean;
+  regionRef?: RefObject<HTMLDivElement | null>;
 }
 
 function DataTableComponent<T>({
@@ -24,10 +25,12 @@ function DataTableComponent<T>({
   getRowKey,
   ariaLabelledBy,
   className = 'table',
-  visuallyHiddenCaption = true
+  visuallyHiddenCaption = true,
+  regionRef
 }: DataTableProps<T>) {
   return (
     <div
+      ref={regionRef}
       className="table-scroll"
       role="region"
       aria-labelledby={ariaLabelledBy}
@@ -46,15 +49,18 @@ function DataTableComponent<T>({
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
-            <tr key={getRowKey(row)}>
-              {columns.map((column) => (
-                <td key={column.key ?? column.header} className={column.cellClassName}>
-                  {column.render(row)}
-                </td>
-              ))}
-            </tr>
-          ))}
+          {rows.map((row) => {
+            const rowKey = getRowKey(row);
+            return (
+              <tr key={rowKey} data-row-key={rowKey} tabIndex={-1}>
+                {columns.map((column) => (
+                  <td key={column.key ?? column.header} className={column.cellClassName}>
+                    {column.render(row)}
+                  </td>
+                ))}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

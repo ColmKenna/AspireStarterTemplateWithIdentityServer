@@ -9,6 +9,7 @@ import {
   getCatalogPage,
   getOrders
 } from './api/bffClient';
+import { AsyncActionButton } from './components/AsyncActionButton';
 import { DataTable, DataTableColumn } from './components/DataTable';
 import { OrderForm } from './components/OrderForm';
 import { SkipLink } from './components/SkipLink';
@@ -48,6 +49,34 @@ export default function App() {
   const [ordersLoading, setOrdersLoading] = useState<boolean>(true);
   const statusAnnouncerRef = useRef<StatusAnnouncerHandle | null>(null);
   const loadMoreAbortRef = useRef<AbortController | null>(null);
+  const catalogTableRegionRef = useRef<HTMLDivElement | null>(null);
+  const catalogRef = useRef<CatalogItem[]>(catalog);
+  const lastAppendedCatalogItemIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    catalogRef.current = catalog;
+  }, [catalog]);
+
+  const handleCatalogLoadMoreUnmountFocus = useCallback(() => {
+    const region = catalogTableRegionRef.current;
+    if (!region || !region.isConnected) return;
+
+    const targetRowKey = lastAppendedCatalogItemIdRef.current;
+    let targetRow: HTMLTableRowElement | null = null;
+    if (targetRowKey !== null) {
+      const rows = region.querySelectorAll<HTMLTableRowElement>('tbody tr');
+      for (const row of rows) {
+        if (row.getAttribute('data-row-key') === targetRowKey) {
+          targetRow = row;
+          break;
+        }
+      }
+    }
+
+    const focusTarget = targetRow ?? region;
+    focusTarget.focus();
+    focusTarget.scrollIntoView?.({ block: 'nearest' });
+  }, []);
 
   const announceStatus = useCallback((message: string) => {
     statusAnnouncerRef.current?.announce(message);
@@ -174,9 +203,14 @@ export default function App() {
       });
       if (controller.signal.aborted) return;
 
+      const currentExistingIds = new Set(catalogRef.current.map((item) => item.id));
+      const initialNextItems = page.items.filter((item) => !currentExistingIds.has(item.id));
+      lastAppendedCatalogItemIdRef.current = initialNextItems[0]?.id ?? null;
+
       setCatalog((prev) => {
         const existingIds = new Set(prev.map((item) => item.id));
         const nextItems = page.items.filter((item) => !existingIds.has(item.id));
+        lastAppendedCatalogItemIdRef.current = nextItems[0]?.id ?? null;
         return nextItems.length === 0 ? prev : [...prev, ...nextItems];
       });
       setCatalogNextCursor(page.nextCursor);
@@ -246,17 +280,20 @@ export default function App() {
                 columns={catalogColumns}
                 rows={catalog}
                 getRowKey={getCatalogRowKey}
+                regionRef={catalogTableRegionRef}
               />
               {catalogNextCursor && (
                 <div className="pagination">
-                  <button
+                  <AsyncActionButton
                     type="button"
                     className="btn btn-secondary"
                     onClick={() => void handleLoadMoreCatalog()}
-                    disabled={loadingMoreCatalog}
+                    pending={loadingMoreCatalog}
+                    pendingLabel="Loading more..."
+                    onUnmountFocusHandoff={handleCatalogLoadMoreUnmountFocus}
                   >
-                    {loadingMoreCatalog ? 'Loading more...' : 'Load more catalog items'}
-                  </button>
+                    Load more catalog items
+                  </AsyncActionButton>
                 </div>
               )}
             </>
