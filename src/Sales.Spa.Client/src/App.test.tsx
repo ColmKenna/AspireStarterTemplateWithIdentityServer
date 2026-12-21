@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createElement, memo, type ComponentType } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import {
@@ -10,6 +11,30 @@ import {
   getCatalogPage,
   getOrders
 } from './api/bffClient';
+import type { DataTableProps } from './components/DataTable';
+
+const dataTableRenderCounts = new Map<string, number>();
+
+vi.mock('./components/DataTable', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./components/DataTable')>();
+  const Original = actual.DataTable as unknown as {
+    $$typeof?: symbol;
+    type?: ComponentType<DataTableProps<unknown>>;
+  } & ComponentType<DataTableProps<unknown>>;
+
+  const isMemo = Original.$$typeof === Symbol.for('react.memo') && typeof Original.type === 'function';
+  const Inner = isMemo ? Original.type! : Original;
+
+  const TrackedInner = (props: DataTableProps<unknown>) => {
+    dataTableRenderCounts.set(props.caption, (dataTableRenderCounts.get(props.caption) ?? 0) + 1);
+    return createElement(Inner, props);
+  };
+
+  return {
+    ...actual,
+    DataTable: isMemo ? memo(TrackedInner) : TrackedInner
+  };
+});
 
 function createDeferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -340,5 +365,128 @@ describe('bffClient request contracts', () => {
     const ordersInit = fetchMock.mock.calls[3]?.[1];
     expect(ordersInit?.signal).toBe(controller.signal);
     expect(new Headers(ordersInit?.headers).get('X-CSRF')).toBe('1');
+  });
+});
+
+describe('App render isolation and DataTable memoization', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    dataTableRenderCounts.clear();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('causes zero DataTable re-renders on form input and status announcements, and only re-renders orders table on order creation', async () => {
+    const createOrderDeferred = createDeferred<Response>();
+    const pendingFrames = new Map<number, FrameRequestCallback>();
+    let nextFrameId = 1;
+
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      const id = nextFrameId++;
+      pendingFrames.set(id, cb);
+      return id;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      pendingFrames.delete(id);
+    });
+
+    const flushAnimationFrames = () => {
+      const callbacks = Array.from(pendingFrames.values());
+      pendingFrames.clear();
+      act(() => {
+        for (const cb of callbacks) {
+          cb(performance.now());
+        }
+      });
+    };
+
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/bff/user') return jsonResponse(authenticatedUser);
+      if (url === '/api/v1/catalog/items?limit=50') return jsonResponse(sampleCatalog);
+      if (url === '/api/v1/orders?limit=50') return jsonResponse(sampleOrders);
+      if (url === '/api/v1/orders' && init?.method === 'POST') {
+        return createOrderDeferred.promise;
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    render(<App />);
+
+    await screen.findByText('SKU-100');
+    await screen.findByText('$59.98');
+    flushAnimationFrames();
+
+    const catalogBefore = dataTableRenderCounts.get('Public catalog items') ?? 0;
+    const ordersBefore = dataTableRenderCounts.get('Your orders') ?? 0;
+
+    expect(catalogBefore).toBeGreaterThan(0);
+    expect(ordersBefore).toBeGreaterThan(0);
+
+    // 1. Changing #catalog-select should not re-render either DataTable.
+    const select = screen.getByLabelText('Catalog Item') as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: 'item-2' } });
+    expect(select.value).toBe('item-2');
+
+    // 2. Editing #qty-input multiple times should not re-render either DataTable.
+    const qtyInput = screen.getByLabelText('Quantity') as HTMLInputElement;
+    fireEvent.change(qtyInput, { target: { value: '3' } });
+    fireEvent.change(qtyInput, { target: { value: '5' } });
+    expect(qtyInput.value).toBe('5');
+
+    expect(dataTableRenderCounts.get('Public catalog items')).toBe(catalogBefore);
+    expect(dataTableRenderCounts.get('Your orders')).toBe(ordersBefore);
+
+    // 3. Submitting starts order creation and announces status without re-rendering either DataTable.
+    const submitButton = screen.getByRole('button', { name: 'Create Order' }) as HTMLButtonElement;
+    fireEvent.click(submitButton);
+    expect(submitButton.disabled).toBe(true);
+    expect(submitButton.textContent).toBe('Placing...');
+
+    flushAnimationFrames();
+    expect(screen.getByRole('status').textContent).toBe('Placing order...');
+    expect(dataTableRenderCounts.get('Public catalog items')).toBe(catalogBefore);
+    expect(dataTableRenderCounts.get('Your orders')).toBe(ordersBefore);
+
+    // 4. Completing order creation re-renders ONLY the orders DataTable, not the catalog DataTable.
+    const createdOrder: OrderSummary = {
+      id: 'order-2',
+      customerSubjectId: 'user-1',
+      catalogItemId: 'item-2',
+      itemName: 'Gadget Plus',
+      quantity: 5,
+      unitPrice: 49.5,
+      totalPrice: 247.5,
+      createdAtUtc: '2026-12-21T10:00:00.000Z'
+    };
+
+    createOrderDeferred.resolve(jsonResponse(createdOrder, 201));
+
+    await screen.findByText('$247.50');
+    flushAnimationFrames();
+
+    expect(screen.getByRole('status').textContent).toBe('Order placed for 5 Gadget Plus.');
+    expect(dataTableRenderCounts.get('Public catalog items')).toBe(catalogBefore);
+    expect(dataTableRenderCounts.get('Your orders')).toBe(ordersBefore + 1);
+  });
+
+  it('cancels pending requestAnimationFrame when unmounted during status announcement', () => {
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(42);
+    const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+
+    const { unmount } = render(<App />);
+    expect(rafSpy).toHaveBeenCalled();
+
+    unmount();
+    expect(cancelSpy).toHaveBeenCalledWith(42);
   });
 });

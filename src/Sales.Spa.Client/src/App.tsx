@@ -1,16 +1,17 @@
-import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BffUser,
   CatalogItem,
   DEFAULT_CATALOG_PAGE_LIMIT,
   OrderSummary,
-  createOrder,
   fetchBffUser,
   getCatalogPage,
   getOrders
 } from './api/bffClient';
 import { DataTable, DataTableColumn } from './components/DataTable';
+import { OrderForm } from './components/OrderForm';
 import { SkipLink } from './components/SkipLink';
+import { StatusAnnouncer, StatusAnnouncerHandle } from './components/StatusAnnouncer';
 
 const catalogColumns: readonly DataTableColumn<CatalogItem>[] = [
   { header: 'SKU', cellClassName: 'cell-wrap', render: (item) => item.sku },
@@ -25,6 +26,9 @@ const orderColumns: readonly DataTableColumn<OrderSummary>[] = [
   { header: 'Created (UTC)', render: (order) => new Date(order.createdAtUtc).toISOString() }
 ];
 
+const getCatalogRowKey = (item: CatalogItem) => item.id;
+const getOrderRowKey = (order: OrderSummary) => order.id;
+
 function isAbortError(err: unknown): boolean {
   return (
     (err instanceof DOMException || err instanceof Error) &&
@@ -38,42 +42,25 @@ export default function App() {
   const [catalogNextCursor, setCatalogNextCursor] = useState<string | null>(null);
   const [loadingMoreCatalog, setLoadingMoreCatalog] = useState<boolean>(false);
   const [orders, setOrders] = useState<OrderSummary[]>([]);
-  const [selectedItemId, setSelectedItemId] = useState<string>('');
-  const [quantity, setQuantity] = useState<number>(1);
   const [error, setError] = useState<string | null>(null);
   const [catalogLoading, setCatalogLoading] = useState<boolean>(true);
   const [ordersLoading, setOrdersLoading] = useState<boolean>(true);
-  const [submitting, setSubmitting] = useState<boolean>(false);
-  const [statusMessage, setStatusMessage] = useState<string>('');
-  const statusFrameRef = useRef<number | null>(null);
+  const statusAnnouncerRef = useRef<StatusAnnouncerHandle | null>(null);
   const loadMoreAbortRef = useRef<AbortController | null>(null);
 
   const announceStatus = useCallback((message: string) => {
-    if (statusFrameRef.current !== null) {
-      window.cancelAnimationFrame(statusFrameRef.current);
-      statusFrameRef.current = null;
-    }
-
-    setStatusMessage('');
-    if (!message) {
-      return;
-    }
-
-    statusFrameRef.current = window.requestAnimationFrame(() => {
-      statusFrameRef.current = null;
-      setStatusMessage(message);
-    });
+    statusAnnouncerRef.current?.announce(message);
   }, []);
 
   useEffect(() => {
     return () => {
-      if (statusFrameRef.current !== null) {
-        window.cancelAnimationFrame(statusFrameRef.current);
-        statusFrameRef.current = null;
-      }
       loadMoreAbortRef.current?.abort();
       loadMoreAbortRef.current = null;
     };
+  }, []);
+
+  const handleOrderCreated = useCallback((created: OrderSummary) => {
+    setOrders((prev) => [created, ...prev]);
   }, []);
 
   useEffect(() => {
@@ -97,9 +84,6 @@ export default function App() {
 
         setCatalog(page.items);
         setCatalogNextCursor(page.nextCursor);
-        if (page.items.length > 0) {
-          setSelectedItemId((current) => current || page.items[0].id);
-        }
       } catch (err) {
         if (!signal.aborted && !isAbortError(err)) {
           setError(err instanceof Error ? err.message : 'Unable to load application data.');
@@ -145,7 +129,7 @@ export default function App() {
     };
   }, [announceStatus]);
 
-  async function handleLoadMoreCatalog() {
+  const handleLoadMoreCatalog = useCallback(async () => {
     if (!catalogNextCursor || loadingMoreCatalog) return;
 
     loadMoreAbortRef.current?.abort();
@@ -183,27 +167,7 @@ export default function App() {
         setLoadingMoreCatalog(false);
       }
     }
-  }
-
-  async function handleOrderSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selectedItemId) return;
-
-    setSubmitting(true);
-    setError(null);
-    announceStatus('Placing order...');
-    try {
-      const created = await createOrder(selectedItemId, quantity);
-      setOrders((prev) => [created, ...prev]);
-      announceStatus(`Order placed for ${created.quantity} ${created.itemName}.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Order creation failed.');
-      announceStatus('');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
+  }, [announceStatus, catalogNextCursor, loadingMoreCatalog]);
   return (
     <>
       <SkipLink />
@@ -231,9 +195,7 @@ export default function App() {
       </header>
 
       <main id="main-content" className="container main-content" tabIndex={-1}>
-        <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
-          {statusMessage}
-        </div>
+        <StatusAnnouncer ref={statusAnnouncerRef} />
         {error && (
           <div className="alert-error" role="alert">
             {error}
@@ -254,7 +216,7 @@ export default function App() {
                 ariaLabelledBy="catalog-heading"
                 columns={catalogColumns}
                 rows={catalog}
-                getRowKey={(item) => item.id}
+                getRowKey={getCatalogRowKey}
               />
               {catalogNextCursor && (
                 <div className="pagination">
@@ -280,46 +242,15 @@ export default function App() {
             <p>Sign in to view your orders or place a new order.</p>
           ) : (
             <>
-              <form onSubmit={handleOrderSubmit} className="form-row">
-                <div className="field">
-                  <label htmlFor="catalog-select">Catalog Item</label>
-                  <select
-                    id="catalog-select"
-                    value={selectedItemId}
-                    onChange={(e) => setSelectedItemId(e.target.value)}
-                  >
-                    {catalog.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.sku} - {item.name} (${item.unitPrice.toFixed(2)})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="field">
-                  <label htmlFor="qty-input">Quantity</label>
-                  <input
-                    id="qty-input"
-                    type="number"
-                    min={1}
-                    max={1000}
-                    value={quantity}
-                    onChange={(e) => setQuantity(Number(e.target.value))}
-                  />
-                </div>
-                <button type="submit" className="btn btn-primary" disabled={submitting}>
-                  {submitting ? 'Placing...' : 'Create Order'}
-                </button>
-                {catalogNextCursor && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => void handleLoadMoreCatalog()}
-                    disabled={loadingMoreCatalog}
-                  >
-                    {loadingMoreCatalog ? 'Loading more...' : 'Load more items'}
-                  </button>
-                )}
-              </form>
+              <OrderForm
+                catalog={catalog}
+                hasMoreCatalog={Boolean(catalogNextCursor)}
+                loadingMoreCatalog={loadingMoreCatalog}
+                onLoadMoreCatalog={handleLoadMoreCatalog}
+                onOrderCreated={handleOrderCreated}
+                onError={setError}
+                onStatus={announceStatus}
+              />
 
               {orders.length === 0 ? (
                 <p>No orders placed yet.</p>
@@ -329,7 +260,7 @@ export default function App() {
                   ariaLabelledBy="orders-heading"
                   columns={orderColumns}
                   rows={orders}
-                  getRowKey={(order) => order.id}
+                  getRowKey={getOrderRowKey}
                 />
               )}
             </>
