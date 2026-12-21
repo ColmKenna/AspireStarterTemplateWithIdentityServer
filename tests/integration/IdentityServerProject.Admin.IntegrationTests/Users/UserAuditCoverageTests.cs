@@ -164,6 +164,41 @@ public class UserAuditCoverageTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
+    public async Task DetailsService_UnlockUserAsync_UserNotFound_WritesDeniedAuditEvent()
+    {
+        string missingId = $"user-details-audit-unlock-missing-{Guid.NewGuid():N}";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
+            UserUnlockResult result = await service.UnlockUserAsync(UserId.Create(missingId));
+            Assert.Equal(UserUnlockStatus.NotFound, result.Status);
+        });
+
+        AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditCategory.User, AuditAction.Unlock, missingId);
+        Assert.Equal(AuditOutcome.Denied, entry.Outcome);
+        Assert.Equal(AuditReasonCode.NotFound, entry.ReasonCode);
+    }
+
+    [Fact]
+    public async Task DetailsService_UnlockUserAsync_ExistingUser_WritesSucceededAuditEvent()
+    {
+        string tag = $"user-details-audit-unlock-{Guid.NewGuid():N}";
+        ApplicationUser user = await CreateUserAsync(tag, "locked");
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
+            UserUnlockResult result = await service.UnlockUserAsync(UserId.Create(user.Id));
+            Assert.Equal(UserUnlockStatus.Succeeded, result.Status);
+        });
+
+        AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditCategory.User, AuditAction.Unlock, user.Id);
+        Assert.Equal(AuditOutcome.Succeeded, entry.Outcome);
+        Assert.Equal(AuditReasonCode.Succeeded, entry.ReasonCode);
+    }
+
+    [Fact]
     public async Task RemoveRoleAsync_SoleHolderOfOrdinaryRole_WritesSucceededAuditEvent()
     {
         // Uses a custom (non-SysAdmin) role: the seeded default SysAdmin account (created at
@@ -257,6 +292,23 @@ public class UserAuditCoverageTests : IClassFixture<AdminWebFactory>
         await Assert.ThrowsAnyAsync<Exception>(() => _factory.RunInScopeAsync(async sp =>
         {
             IUserListService service = sp.GetRequiredService<IUserListService>();
+            await sp.GetRequiredService<ApplicationDbContext>().DisposeAsync();
+            await service.UnlockUserAsync(UserId.Create(targetId));
+        }));
+
+        AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditCategory.User, AuditAction.Unlock, targetId);
+        Assert.Equal(AuditOutcome.Failed, entry.Outcome);
+        Assert.Equal(AuditReasonCode.PersistenceFailure, entry.ReasonCode);
+    }
+
+    [Fact]
+    public async Task DetailsService_UnlockUserAsync_UnexpectedPersistenceFailure_WritesFailedAuditEventAndRethrows()
+    {
+        string targetId = $"user-details-audit-failure-{Guid.NewGuid():N}";
+
+        await Assert.ThrowsAnyAsync<Exception>(() => _factory.RunInScopeAsync(async sp =>
+        {
+            IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
             await sp.GetRequiredService<ApplicationDbContext>().DisposeAsync();
             await service.UnlockUserAsync(UserId.Create(targetId));
         }));
