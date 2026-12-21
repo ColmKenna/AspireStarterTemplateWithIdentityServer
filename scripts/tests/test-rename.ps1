@@ -102,6 +102,42 @@ function Get-UserSecretsId {
     return $null
 }
 
+function Assert-ApplicationProjects {
+    param([string]$Root, [string]$Prefix, [string]$PackagePrefix)
+    $solution = [xml](Get-Content -LiteralPath (Join-Path $Root "$Prefix.slnx") -Raw)
+    $paths = $solution.SelectNodes('//Project/@Path').Value
+    foreach ($project in @('src/Api', 'src/Web', 'src/Spa.Bff', 'tests/unit/Api.UnitTests', 'tests/integration/Platform.IntegrationTests')) {
+        $parent = (Split-Path $project -Parent).Replace('\', '/')
+        $suffix = Split-Path $project -Leaf
+        $path = "$parent/$Prefix.$suffix/$Prefix.$suffix.csproj"
+        Assert-That ($paths -ccontains $path -and (Test-Path -LiteralPath (Join-Path $Root $path))) "$path is in the solution and on disk"
+        Assert-That (-not (Test-Path -LiteralPath (Join-Path $Root "$parent/Sales.$suffix"))) "old Sales.$suffix folder is gone"
+    }
+
+    $client = "src/$Prefix.Spa.Client"
+    Assert-That (-not (Test-Path -LiteralPath (Join-Path $Root 'src/Sales.Spa.Client'))) 'old SPA client folder is gone'
+    foreach ($manifest in @('package.json', 'package-lock.json')) {
+        $package = Get-Content -LiteralPath (Join-Path $Root "$client/$manifest") -Raw | ConvertFrom-Json -AsHashtable
+        Assert-That ($package.name -ceq "$PackagePrefix-spa-client") "$manifest uses the new SPA package name"
+        if ($manifest -eq 'package-lock.json') {
+            Assert-That ($package.packages[''].name -ceq $package.name) 'lockfile root package matches its manifest'
+        }
+    }
+    $references = @{
+        'src/AppHost/AppHost.cs' = @("../$Prefix.Spa.Client", "../$Prefix.Api/$Prefix.Api.csproj", "../$Prefix.Web/$Prefix.Web.csproj", "../$Prefix.Spa.Bff/$Prefix.Spa.Bff.csproj")
+        "$client/vite.config.ts" = @("../$Prefix.Spa.Bff/wwwroot")
+        '.gitignore' = @("$client/node_modules/", "src/$Prefix.Spa.Bff/wwwroot/")
+        'scripts/tests/check-contrast.py' = @("$Prefix.Web", "$Prefix.Spa.Client")
+        "src/$Prefix.Web/Pages/_ViewImports.cshtml" = @("@namespace $Prefix.Web.Pages")
+    }
+    foreach ($file in $references.Keys) {
+        $content = Get-Content -LiteralPath (Join-Path $Root $file) -Raw
+        foreach ($reference in $references[$file]) {
+            Assert-That ($content.Contains($reference)) "$file references $reference"
+        }
+    }
+}
+
 $copies = @()
 
 try {
@@ -110,7 +146,8 @@ try {
     $copy = New-TemplateCopy -Name 'invalid'
     $copies += $copy
 
-    foreach ($bad in @('9Bad.Start', 'Has-Hyphen', 'Trailing.', 'Contoso..Identity', 'Contoso.static', "Some.$OldPrefix.Thing")) {
+    $originalSolution = (Get-FileHash -LiteralPath (Join-Path $copy 'Sales.slnx')).Hash
+    foreach ($bad in @('9Bad.Start', 'Has-Hyphen', 'Trailing.', 'Contoso..Identity', 'Contoso.static', "Some.$OldPrefix.Thing", 'Sales.Api')) {
         $exit = Invoke-Rename -Root $copy -ScriptArguments @('-NewPrefix', $bad, '-Force')
         Assert-That -Condition ($exit -ne 0) -Because "'$bad' is rejected"
     }
@@ -121,6 +158,8 @@ try {
     Write-Case 'Case 2: -Preview writes nothing'
     $exit = Invoke-Rename -Root $copy -ScriptArguments @('-NewPrefix', $PrefixA, '-Preview', '-Force')
     Assert-That -Condition ($exit -eq 0) -Because 'preview succeeds'
+    Assert-That ((Get-FileHash -LiteralPath (Join-Path $copy 'Sales.slnx')).Hash -eq $originalSolution) 'rejection and preview preserve solution contents'
+    Assert-That (Test-Path -LiteralPath (Join-Path $copy 'src/Sales.Api/Sales.Api.csproj')) 'preview leaves Sales projects in place'
     Assert-That -Condition (Test-HostProjectPresent -Root $copy -Prefix $OldPrefix) `
         -Because 'preview left the original project in place'
     Assert-That -Condition (-not (Test-HostProjectPresent -Root $copy -Prefix $PrefixA)) `
@@ -134,6 +173,7 @@ try {
     $exit = Invoke-Rename -Root $copyA -ScriptArguments @('-NewPrefix', $PrefixA, '-Force')
     Assert-That -Condition ($exit -eq 0) -Because 'rename succeeds'
     Assert-That -Condition (Test-HostProjectPresent -Root $copyA -Prefix $PrefixA) -Because 'host project moved to the new prefix'
+    Assert-ApplicationProjects $copyA $PrefixA 'contoso-identity'
     Assert-That -Condition (-not (Test-Path -LiteralPath (Join-Path $copyA "src/$OldPrefix"))) -Because 'no directory keeps the old prefix'
     Assert-That -Condition (Test-Path -LiteralPath (Join-Path $copyA "$PrefixA.slnx")) -Because 'the solution file is renamed'
     Assert-That -Condition (Test-Path -LiteralPath (Join-Path $copyA "tests/integration/$PrefixA.Admin.IntegrationTests/$PrefixA.Admin.IntegrationTests.csproj")) `
@@ -205,6 +245,7 @@ try {
 
     $exit = Invoke-Rename -Root $copyB -ScriptArguments @('-NewPrefix', $PrefixB, '-HttpsPort', '5101', '-Force')
     Assert-That -Condition ($exit -eq 0) -Because 'rename succeeds'
+    Assert-ApplicationProjects $copyB $PrefixB 'acmeauth'
 
     Assert-That -Condition (Select-String -LiteralPath (Join-Path $copyB 'src/AppHost/AppHost.cs') `
             -Pattern 'WithHttpsEndpoint(5101,' -SimpleMatch -Quiet) `

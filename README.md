@@ -183,8 +183,15 @@ pwsh -File ./scripts/rename-template.ps1 -NewPrefix "MyCompany.Identity" -Previe
 pwsh -File ./scripts/rename-template.ps1 -NewPrefix "MyCompany.Identity"
 ```
 
-The script renames every project, namespace, folder, and the solution file from
-`IdentityServerProject` to your prefix, and gives the new instance its own identity — a fresh
+The script applies one prefix to the identity host, its admin services, the public applications,
+the React client, and their test projects. For example, `MyCompany.Identity` produces
+`MyCompany.Identity.slnx`, `MyCompany.Identity.Api`, `MyCompany.Identity.Web`,
+`MyCompany.Identity.Spa.Bff`, and `MyCompany.Identity.Spa.Client`. The SPA package becomes
+`mycompany-identity-spa-client`. The script updates project references, Razor namespaces,
+Vite output, and CI paths. It preserves `AppHost`, `ServiceDefaults`, Aspire resource names,
+and OAuth client IDs so existing registrations keep working.
+
+Each instance gets a fresh
 `UserSecretsId` in every project and its own named SQL Server data volume — so it can run
 side by side with another instance generated from the same template without sharing secrets or
 data. EF Core migration history is preserved rather than regenerated. See the script's own

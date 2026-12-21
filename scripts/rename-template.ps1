@@ -4,7 +4,7 @@
     Re-brands this template to a new namespace/project prefix.
 
 .DESCRIPTION
-    Renames the IdentityServerProject family of projects — namespaces, folders, project files,
+    Renames the IdentityServerProject and Sales application and test projects — namespaces, folders, project files,
     the solution file, and every textual reference — to a prefix you choose, and gives the
     generated instance its own identity so two instances generated from this template can run
     side by side: fresh UserSecretsId values, its own Data Protection application name, and its
@@ -64,6 +64,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $OldPrefix = 'IdentityServerProject'
+# Match project roots only. Preserve sample data, type names and runtime service/client IDs.
+$ProjectPattern = 'IdentityServerProject|(?<!\w)Sales(?=\.(?:Api|Web|Spa\.(?:Bff|Client)|Platform\.IntegrationTests)\b)'
 $DefaultHttpsPort = 7201
 
 # Directory names that never hold source worth rewriting. Matched per path segment at any depth,
@@ -82,7 +84,7 @@ $ExcludedSegments = @(
 $TextExtensions = @(
     '.cs', '.cshtml', '.razor', '.csproj', '.slnx', '.sln', '.props', '.targets',
     '.json', '.md', '.yml', '.yaml', '.ps1', '.sh', '.js', '.mjs', '.css', '.scss',
-    '.html', '.xml', '.config', '.txt', '.sql', '.http', '.editorconfig'
+    '.html', '.xml', '.config', '.txt', '.sql', '.http', '.editorconfig', '.ts', '.tsx', '.py'
 )
 
 # Files that must not be rewritten even though their extension says otherwise. This script holds
@@ -169,7 +171,9 @@ rename lands as a reviewable diff, or pass -Force to proceed anyway.
 }
 
 # Docker volume names allow [a-zA-Z0-9][a-zA-Z0-9_.-]*; lowercase-with-hyphens is always safe.
-$VolumeName = ($NewPrefix -replace '[^A-Za-z0-9]', '-').ToLowerInvariant() + '-sqlserver-data'
+$slug = ($NewPrefix -replace '[^A-Za-z0-9]+', '-').Trim('-').ToLowerInvariant()
+if (-not $slug) { $slug = 'app' }
+$VolumeName = "$slug-sqlserver-data"
 
 # The solution file is named for the original sample domain, not for $OldPrefix, so the general
 # replace below never touches it. Its name is captured here because the file is renamed in step 5
@@ -182,7 +186,20 @@ $SolutionFile = Get-ChildItem -LiteralPath $Root -File -Force -Filter '*.slnx' |
 $OldSolutionName = if ($null -ne $SolutionFile) { $SolutionFile.Name } else { $null }
 
 $mode = if ($Preview) { 'PREVIEW — no files will be written' } else { 'applying changes' }
-Write-Step "Renaming '$OldPrefix' to '$NewPrefix' in $Root ($mode)"
+Write-Step "Renaming '$OldPrefix' and Sales projects to '$NewPrefix' in $Root ($mode)"
+
+# Plan moves before writing any content. A target such as Sales.Api could otherwise
+# overwrite or collide with a project that has yet to move.
+$moves = foreach ($item in Get-ChildItem -LiteralPath $Root -Recurse -Force) {
+    if ($item.Name -notmatch $ProjectPattern) { continue }
+    $relative = [IO.Path]::GetRelativePath($Root, $item.FullName)
+    if (($relative -split '[\\/]') | Where-Object { $_ -in $ExcludedSegments }) { continue }
+    $newName = $item.Name -replace $ProjectPattern, $NewPrefix
+    if ($newName -ceq $item.Name) { continue }
+    $target = Join-Path (Split-Path -Parent $item.FullName) $newName
+    if (Test-Path -LiteralPath $target) { Fail "Rename target already exists: $target" }
+    [pscustomobject]@{ Path = $item.FullName; Relative = $relative; Name = $newName }
+}
 
 # --------------------------------------------------------------------------------------------
 # 3. Rewrite file contents.
@@ -192,7 +209,7 @@ function Test-ShouldProcess {
     param([System.IO.FileInfo]$File)
 
     if ($ExcludedFileNames -contains $File.Name) { return $false }
-    if ($TextExtensions -notcontains $File.Extension.ToLowerInvariant()) { return $false }
+    if ($File.Name -ne '.gitignore' -and $TextExtensions -notcontains $File.Extension.ToLowerInvariant()) { return $false }
 
     $relative = $File.FullName.Substring($Root.Length).TrimStart([char]'/', [char]'\')
     foreach ($segment in $relative -split '[\\/]') {
@@ -211,14 +228,17 @@ foreach ($file in Get-ChildItem -LiteralPath $Root -Recurse -File -Force) {
     $original = [System.IO.File]::ReadAllText($file.FullName)
     $content = $original
 
-    $content = $content -replace [regex]::Escape($OldPrefix), $NewPrefix
+    if ($file.Name -in @('package.json', 'package-lock.json')) {
+        $content = $content.Replace('identityserverproject-admin', "$slug-admin").Replace('sales-spa-client', "$slug-spa-client")
+    }
+    $content = $content -replace $ProjectPattern, $NewPrefix
 
     # Every reference to the solution by filename, so they still resolve after step 5 renames it.
     if ($null -ne $OldSolutionName) {
         $content = $content -replace [regex]::Escape($OldSolutionName), "$NewPrefix.slnx"
     }
 
-    if ($content -ne $original) {
+    if ($content -cne $original) {
         $rewritten++
         $relative = $file.FullName.Substring($Root.Length).TrimStart([char]'/', [char]'\')
         Write-Verbose "  $relative"
@@ -227,7 +247,7 @@ foreach ($file in Get-ChildItem -LiteralPath $Root -Recurse -File -Force) {
         }
     }
 }
-Write-Change "$rewritten file(s) contained '$OldPrefix'"
+Write-Change "$rewritten file(s) contain template references"
 
 # --------------------------------------------------------------------------------------------
 # 4. Give this instance its own identity.
@@ -300,43 +320,10 @@ if ($HttpsPort -ne 0) {
 
 Write-Step 'Renaming files and directories'
 
-function Get-Depth { param([string]$Path) ($Path -split '[\\/]').Count }
-
-$fileRenames = Get-ChildItem -LiteralPath $Root -Recurse -File -Force |
-    Where-Object {
-        $_.Name -like "*$OldPrefix*" -and
-        ($ExcludedSegments -notcontains ($_.FullName.Substring($Root.Length).TrimStart([char]'/', [char]'\') -split '[\\/]')[0])
-    } |
-    Sort-Object { Get-Depth $_.FullName } -Descending
-
-foreach ($file in $fileRenames) {
-    $relative = $file.FullName.Substring($Root.Length).TrimStart([char]'/', [char]'\')
-    foreach ($segment in $relative -split '[\\/]') {
-        if ($ExcludedSegments -contains $segment) { $file = $null; break }
-    }
-    if ($null -eq $file) { continue }
-
-    $newName = $file.Name.Replace($OldPrefix, $NewPrefix)
-    Write-Change "$relative -> $newName"
+foreach ($move in $moves | Sort-Object { $_.Path.Length } -Descending) {
+    Write-Change "$($move.Relative) -> $($move.Name)"
     if (-not $Preview) {
-        Rename-Item -LiteralPath $file.FullName -NewName $newName
-    }
-}
-
-$directoryRenames = Get-ChildItem -LiteralPath $Root -Recurse -Directory -Force |
-    Where-Object {
-        $_.Name -like "*$OldPrefix*" -and
-        ($ExcludedSegments -notcontains $_.Name)
-    } |
-    Sort-Object { Get-Depth $_.FullName } -Descending
-
-foreach ($directory in $directoryRenames) {
-    if (-not (Test-Path -LiteralPath $directory.FullName)) { continue }
-    $relative = $directory.FullName.Substring($Root.Length).TrimStart([char]'/', [char]'\')
-    $newName = $directory.Name.Replace($OldPrefix, $NewPrefix)
-    Write-Change "$relative/ -> $newName/"
-    if (-not $Preview) {
-        Rename-Item -LiteralPath $directory.FullName -NewName $newName
+        Rename-Item -LiteralPath $move.Path -NewName $move.Name
     }
 }
 
