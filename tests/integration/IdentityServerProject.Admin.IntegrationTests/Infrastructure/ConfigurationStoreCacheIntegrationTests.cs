@@ -221,9 +221,9 @@ public class ConfigurationStoreCacheIntegrationTests(AdminWebFactory factory) : 
         await factory.RunInScopeAsync(async sp =>
         {
             IApiScopeEditorService scopeEditor = sp.GetRequiredService<IApiScopeEditorService>();
-            bool updated = await scopeEditor.UpdateBasicsAsync(
-                "orders.read", "Orders Read", null,
-                enabled: false, required: false, emphasize: false, showInDiscoveryDocument: true);
+            bool updated = await scopeEditor.UpdateBasicsAsync(new UpdateApiScopeBasicsCommand(
+                ScopeName.Create("orders.read"), "Orders Read", null,
+                Enabled: false, Required: false, Emphasize: false, ShowInDiscoveryDocument: true));
             Assert.True(updated);
         });
 
@@ -246,7 +246,8 @@ public class ConfigurationStoreCacheIntegrationTests(AdminWebFactory factory) : 
         await factory.RunInScopeAsync(async sp =>
         {
             IApiScopeEditorService scopeEditor = sp.GetRequiredService<IApiScopeEditorService>();
-            AdminMutationResult created = await scopeEditor.CreateAsync("orders.write", "Orders Write", null);
+            AdminMutationResult created = await scopeEditor.CreateAsync(new CreateApiScopeCommand(
+                ScopeName.Create("orders.write"), "Orders Write", null));
             Assert.True(created.Succeeded);
         });
         Assert.Contains("orders.write", await GetDiscoveryScopesAsync(http));
@@ -274,10 +275,10 @@ public class ConfigurationStoreCacheIntegrationTests(AdminWebFactory factory) : 
         await factory.RunInScopeAsync(async sp =>
         {
             IIdentityResourceEditorService idEditor = sp.GetRequiredService<IIdentityResourceEditorService>();
-            AdminMutationResult created = await idEditor.CreateAsync(
-                "custom_org", "Custom Org", null,
-                enabled: true, required: false, emphasize: false, showInDiscoveryDocument: true,
-                userClaims: ["org_id"]);
+            AdminMutationResult created = await idEditor.CreateAsync(new CreateIdentityResourceCommand(
+                ScopeName.Create("custom_org"), "Custom Org", null,
+                Enabled: true, Required: false, Emphasize: false, ShowInDiscoveryDocument: true,
+                UserClaims: ["org_id"]));
             Assert.True(created.Succeeded);
         });
         Assert.Contains("custom_org", await GetDiscoveryScopesAsync(http));

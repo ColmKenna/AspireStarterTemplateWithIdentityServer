@@ -4,6 +4,7 @@ using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Data;
 using IdentityServerProject.Services.AuditLogs;
 using IdentityServerProject.Services.IdentityResources;
+using IdentityServerProject.Services.Scopes;
 using IdentityServerProject.Services.Validation;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -134,10 +135,10 @@ public class IdentityResourceAuditCoverageTests : IClassFixture<AdminWebFactory>
         await _factory.RunInScopeAsync(async sp =>
         {
             IIdentityResourceEditorService service = sp.GetRequiredService<IIdentityResourceEditorService>();
-            AdminMutationResult result = await service.CreateAsync(
-                BuiltInIdentityResourcePolicy.OpenIdResourceName, "OpenId", null,
+            AdminMutationResult result = await service.CreateAsync(new CreateIdentityResourceCommand(
+                ScopeName.Create(BuiltInIdentityResourcePolicy.OpenIdResourceName), "OpenId", null,
                 true, true, false, true,
-                new List<string>());
+                new List<string>()));
             Assert.False(result.Succeeded);
         });
 
@@ -155,10 +156,10 @@ public class IdentityResourceAuditCoverageTests : IClassFixture<AdminWebFactory>
         await _factory.RunInScopeAsync(async sp =>
         {
             IIdentityResourceEditorService service = sp.GetRequiredService<IIdentityResourceEditorService>();
-            AdminMutationResult result = await service.CreateAsync(
-                name, "New Resource", null,
+            AdminMutationResult result = await service.CreateAsync(new CreateIdentityResourceCommand(
+                ScopeName.Create(name), "New Resource", null,
                 true, false, false, true,
-                new List<string>());
+                new List<string>()));
             Assert.True(result.Succeeded);
         });
 
@@ -174,9 +175,9 @@ public class IdentityResourceAuditCoverageTests : IClassFixture<AdminWebFactory>
         await _factory.RunInScopeAsync(async sp =>
         {
             IIdentityResourceEditorService service = sp.GetRequiredService<IIdentityResourceEditorService>();
-            IdentityResourceEditResult result = await service.UpdateBasicsAsync(
-                name, "New Display", null,
-                true, false, false, true);
+            IdentityResourceEditResult result = await service.UpdateBasicsAsync(new UpdateIdentityResourceBasicsCommand(
+                ScopeName.Create(name), "New Display", null,
+                true, false, false, true));
             Assert.Equal(IdentityResourceEditOutcome.NotFound, result.Outcome);
         });
 
@@ -194,9 +195,9 @@ public class IdentityResourceAuditCoverageTests : IClassFixture<AdminWebFactory>
         {
             IIdentityResourceEditorService service = sp.GetRequiredService<IIdentityResourceEditorService>();
             await sp.GetRequiredService<ConfigurationDbContext>().DisposeAsync();
-            await service.UpdateBasicsAsync(
-                name, "Display", null,
-                true, false, false, true);
+            await service.UpdateBasicsAsync(new UpdateIdentityResourceBasicsCommand(
+                ScopeName.Create(name), "Display", null,
+                true, false, false, true));
         }));
 
         AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditAction.Update, name);
