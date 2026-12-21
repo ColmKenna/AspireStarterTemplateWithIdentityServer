@@ -20,17 +20,30 @@ public sealed class SecretSecurityContextTests
         Assert.Equal("client-app", context.TargetId);
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Should_ThrowArgumentException_When_CreateWithInvalidTargetId(string? invalidTargetId)
+    [Fact]
+    public void Should_ThrowArgumentNullException_When_CreateWithNullTargetId()
     {
-        Assert.Throws<ArgumentException>(() =>
+        ArgumentNullException ex = Assert.Throws<ArgumentNullException>(() =>
             SecretSecurityContext.Create(
                 new UserId("user-123"),
                 SecretRevealPurpose.ClientCreated,
-                invalidTargetId!));
+                null!));
+
+        Assert.Equal("targetId", ex.ParamName);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Should_ThrowArgumentException_When_CreateWithInvalidTargetId(string invalidTargetId)
+    {
+        ArgumentException ex = Assert.Throws<ArgumentException>(() =>
+            SecretSecurityContext.Create(
+                new UserId("user-123"),
+                SecretRevealPurpose.ClientCreated,
+                invalidTargetId));
+
+        Assert.Equal("targetId", ex.ParamName);
     }
 
     [Fact]
