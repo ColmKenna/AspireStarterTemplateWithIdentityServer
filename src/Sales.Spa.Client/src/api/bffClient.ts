@@ -226,15 +226,6 @@ export function getCatalogPage(options?: CatalogPageOptions): Promise<CatalogPag
   return fetchCursorPage<CatalogItem>('/api/v1/catalog/items', DEFAULT_CATALOG_PAGE_LIMIT, options);
 }
 
-export async function getCatalogItems(
-  optionsOrSignal?: CatalogPageOptions | AbortSignal
-): Promise<CatalogItem[]> {
-  const options =
-    optionsOrSignal instanceof AbortSignal ? { signal: optionsOrSignal } : optionsOrSignal;
-  const page = await getCatalogPage(options);
-  return page.items;
-}
-
 export function getOrdersPage(options?: OrdersPageOptions): Promise<OrdersPage> {
   return fetchCursorPage<OrderSummary>('/api/v1/orders', DEFAULT_ORDERS_PAGE_LIMIT, options);
 }

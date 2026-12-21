@@ -42,10 +42,11 @@ public class SalesWebTests
         var catalog = new SalesPublicApiClient(http);
         var orders = new SalesAuthorizedApiClient(http);
         Assert.Null(await catalog.GetApiInfoAsync(default));
-        var items = await catalog.GetCatalogItemsAsync(default);
-        Assert.False(items.Succeeded);
-        Assert.Empty(items.Value!);
-        Assert.Contains(message, items.ErrorMessage);
+        var page = await catalog.GetCatalogPageAsync(cancellationToken: default);
+        Assert.False(page.Succeeded);
+        Assert.Empty(page.Value!.Items);
+        Assert.Null(page.Value.NextCursor);
+        Assert.Contains(message, page.ErrorMessage);
         var list = await orders.GetOrdersAsync(CancellationToken.None);
         Assert.False(list.Succeeded);
         Assert.Empty(list.Value!);
@@ -61,7 +62,7 @@ public class SalesWebTests
     {
         using var http = Client("null");
         var orders = new SalesAuthorizedApiClient(http);
-        Assert.Empty((await new SalesPublicApiClient(http).GetCatalogItemsAsync(default)).Value!);
+        Assert.Empty((await new SalesPublicApiClient(http).GetCatalogPageAsync(cancellationToken: default)).Value!.Items);
         Assert.Empty((await orders.GetOrdersAsync(CancellationToken.None)).Value!);
         var created = await orders.CreateOrderAsync(new CreateOrderDto(Guid.NewGuid(), 1), default);
         Assert.False(created.Succeeded);

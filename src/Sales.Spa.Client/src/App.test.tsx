@@ -10,7 +10,6 @@ import {
   type OrderSummary,
   createOrder,
   fetchBffUser,
-  getCatalogItems,
   getCatalogPage,
   getOrders,
   getOrdersPage,
@@ -454,7 +453,7 @@ describe('bffClient request contracts', () => {
     });
 
     await fetchBffUser(controller.signal);
-    await getCatalogItems(controller.signal);
+    await getCatalogPage({ signal: controller.signal });
     const secondPage = await getCatalogPage({ limit: 25, cursor: 'next-token', signal: controller.signal });
     await getOrders({ signal: controller.signal });
 
