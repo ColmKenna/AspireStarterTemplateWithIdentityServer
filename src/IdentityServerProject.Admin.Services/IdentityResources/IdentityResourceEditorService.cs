@@ -15,7 +15,6 @@ public sealed class IdentityResourceEditorService(
 {
     private const string OpenIdClaimType = "openid";
     private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.IdentityResource);
-    private readonly IAuditWriter _auditWriter = auditWriter;
     private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator = cacheInvalidator;
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
 
@@ -123,10 +122,9 @@ public sealed class IdentityResourceEditorService(
 
             await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.IdentityResource, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                name, displayName ?? name,
-                Details: $"Created Identity Resource '{name}'"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.Create, name, displayName ?? name,
+                $"Created Identity Resource '{name}'", cancellationToken);
 
             return AdminMutationResult.Success();
         }
@@ -191,10 +189,9 @@ public sealed class IdentityResourceEditorService(
 
             await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.IdentityResource, AuditAction.Update, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                name, displayName ?? name,
-                Details: $"Updated basic settings for Identity Resource '{name}'"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.Update, name, displayName ?? name,
+                $"Updated basic settings for Identity Resource '{name}'", cancellationToken);
 
             return IdentityResourceEditResult.Succeeded;
         }
@@ -251,11 +248,9 @@ public sealed class IdentityResourceEditorService(
 
                 await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-                await _auditWriter.WriteAsync(new AdminAuditEvent(
-                    AuditCategory.IdentityResource, AuditAction.AddClaim, AuditOutcome.Succeeded,
-                    AuditReasonCode.Succeeded,
-                    name, name,
-                    Details: $"Added claim '{claimType}' to Identity Resource"), cancellationToken);
+                await _audit.AuditSucceededAsync(
+                    AuditAction.AddClaim, name, name,
+                    $"Added claim '{claimType}' to Identity Resource", cancellationToken);
             }
             catch (Exception ex)
             {
@@ -320,11 +315,9 @@ public sealed class IdentityResourceEditorService(
 
             await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.IdentityResource, AuditAction.RemoveClaim, AuditOutcome.Succeeded,
-                AuditReasonCode.Succeeded,
-                name, name,
-                Details: $"Removed claim '{claimType}' from Identity Resource"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.RemoveClaim, name, name,
+                $"Removed claim '{claimType}' from Identity Resource", cancellationToken);
 
             return IdentityResourceEditResult.Succeeded;
         }

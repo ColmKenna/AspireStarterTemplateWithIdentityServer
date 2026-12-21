@@ -52,10 +52,9 @@ public sealed class RoleService(
                         return RoleCreateResult.Failed(outcome.ErrorMessage ?? "Validation failed.");
                 }
 
-                await _auditWriter.WriteAsync(new AdminAuditEvent(
-                    AuditCategory.Role, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                    outcome.RoleId, input.Name,
-                    Details: "Role created"), cancellationToken);
+                await _audit.AuditSucceededAsync(
+                    AuditAction.Create, outcome.RoleId, input.Name,
+                    "Role created", cancellationToken);
 
                 return RoleCreateResult.Succeeded(outcome.RoleId!.Value);
             },
@@ -101,10 +100,9 @@ public sealed class RoleService(
                     ? await DeletePersistedGrantsAsync(affectedSubjectIds, cancellationToken)
                     : new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
-                await _auditWriter.WriteAsync(new AdminAuditEvent(
-                    AuditCategory.Role, AuditAction.Delete, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                    roleId, outcome.TargetName,
-                    Details: "Role deleted manually by administrator"), cancellationToken);
+                await _audit.AuditSucceededAsync(
+                    AuditAction.Delete, roleId, outcome.TargetName,
+                    "Role deleted manually by administrator", cancellationToken);
 
                 // External I/O is deliberately outside both database transactions. A failed client
                 // notification cannot roll back the committed role deletion, security-stamp rotations,

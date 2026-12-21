@@ -32,7 +32,6 @@ public sealed partial class ClientDetailsService(
     public const string DisabledAtPropertyKey = "admin:disabledAt";
     public const int MinimumDisabledDaysBeforeDelete = 90;
     private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.Client);
-    private readonly IAuditWriter _auditWriter = auditWriter;
     private readonly BackChannelLogoutPolicy _backChannelLogoutPolicy =
         backChannelLogoutPolicy ?? BackChannelLogoutPolicy.Strict;
     private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator = cacheInvalidator;

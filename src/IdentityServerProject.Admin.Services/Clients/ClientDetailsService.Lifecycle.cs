@@ -190,10 +190,9 @@ public sealed partial class ClientDetailsService
             if (attempt.CorsOrigins.Count > 0)
                 await _cacheInvalidator.InvalidateCorsOriginsAsync(attempt.CorsOrigins, cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.Client, AuditAction.SetEnabled, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                clientId, targetName,
-                Details: $"Client status changed to {(attempt.Enabled ? "Enabled" : "Disabled")}"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.SetEnabled, clientId, targetName,
+                $"Client status changed to {(attempt.Enabled ? "Enabled" : "Disabled")}", cancellationToken);
 
             return true;
         }
@@ -269,10 +268,9 @@ public sealed partial class ClientDetailsService
             if (attempt.CorsOrigins.Count > 0)
                 await _cacheInvalidator.InvalidateCorsOriginsAsync(attempt.CorsOrigins, cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.Client, AuditAction.Delete, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                clientId, clientName,
-                Details: $"Deleted client '{clientName}'"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.Delete, clientId, clientName,
+                $"Deleted client '{clientName}'", cancellationToken);
 
             return attempt.Outcome;
         }
@@ -346,10 +344,9 @@ public sealed partial class ClientDetailsService
 
             await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.Client, AuditAction.UpdateBasics, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                clientId, trimmedName,
-                Details: $"Updated basic settings for client '{trimmedName}'"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.UpdateBasics, clientId, trimmedName,
+                $"Updated basic settings for client '{trimmedName}'", cancellationToken);
 
             return AdminMutationResult.Success();
         }

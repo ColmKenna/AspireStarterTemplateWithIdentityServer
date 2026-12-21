@@ -26,7 +26,6 @@ public sealed partial class ClientCreateService(
     private const int DefaultIdentityTokenLifetimeSeconds = 300;
 
     private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.Client);
-    private readonly IAuditWriter _auditWriter = auditWriter;
     private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator = cacheInvalidator;
     private readonly IClientConfigurationValidator _clientConfigurationValidator = clientConfigurationValidator;
 
@@ -389,10 +388,8 @@ public sealed partial class ClientCreateService(
                 await _cacheInvalidator.InvalidateCorsOriginsAsync(
                     client.AllowedCorsOrigins.Select(o => o.Origin), cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.Client, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                clientId, clientName,
-                Details: auditDetails), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.Create, clientId, clientName, auditDetails, cancellationToken);
 
             return ClientCreateResult.Succeeded(clientId, plaintextSecret);
         }

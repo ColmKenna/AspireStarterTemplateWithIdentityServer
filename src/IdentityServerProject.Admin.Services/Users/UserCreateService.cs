@@ -6,7 +6,7 @@ public sealed class UserCreateService(
     IIdentityUserAdministrationStore store,
     IAuditWriter auditWriter) : IUserCreateService
 {
-    private readonly IAuditWriter _auditWriter = auditWriter;
+    private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.User);
     private readonly IIdentityUserAdministrationStore _store = store;
 
     public async Task<UserCreateResult> CreateUserAsync(UserCreateInputModel input,
@@ -21,28 +21,19 @@ public sealed class UserCreateService(
             AuditReasonCode reasonCode = outcome.ReasonCode;
 
             if (!result.Success)
-            {
-                await _auditWriter.WriteAsync(new AdminAuditEvent(
-                    AuditCategory.User, AuditAction.Create, AuditOutcome.Denied, reasonCode,
-                    userName, userName,
-                    Details: "User creation validation failed."), cancellationToken);
+                return await _audit.AuditDeniedAsync(
+                    AuditAction.Create, reasonCode, userName, userName,
+                    "User creation validation failed.", result, cancellationToken);
 
-                return result;
-            }
-
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.User, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                result.UserId, userName,
-                Details: $"Created user '{userName}'"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.Create, result.UserId, userName,
+                $"Created user '{userName}'", cancellationToken);
 
             return result;
         }
         catch (Exception ex)
         {
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.User, AuditAction.Create, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
-                userName, userName,
-                Details: $"Unexpected error ({ex.GetType().Name})"), cancellationToken);
+            await _audit.AuditFailedAsync(AuditAction.Create, userName, userName, ex, cancellationToken);
             throw;
         }
     }

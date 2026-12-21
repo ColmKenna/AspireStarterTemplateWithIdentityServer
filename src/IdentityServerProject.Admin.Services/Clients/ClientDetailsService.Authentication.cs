@@ -182,9 +182,9 @@ public sealed partial class ClientDetailsService
         if (affectedCorsOrigins.Count > 0)
             await _cacheInvalidator.InvalidateCorsOriginsAsync(affectedCorsOrigins, cancellationToken);
 
-        await _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.Client, AuditAction.UpdateAuthentication, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-            clientId, targetName, Details: "Updated authentication settings"), cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.UpdateAuthentication, clientId, targetName,
+            "Updated authentication settings", cancellationToken);
         return outcome;
     }
 }

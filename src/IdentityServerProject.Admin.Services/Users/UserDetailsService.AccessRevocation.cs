@@ -46,10 +46,9 @@ public sealed partial class UserDetailsService
 
             (revokedCount, clientIds) = await DeletePersistedGrantsAsync(userId, cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                    AuditCategory.User, AuditAction.RevokeUserAccess, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                    userId, targetName,
-                    Details: $"Rotated the security stamp and revoked {revokedCount} persisted grant(s)"),
+            await _audit.AuditSucceededAsync(
+                AuditAction.RevokeUserAccess, userId, targetName,
+                $"Rotated the security stamp and revoked {revokedCount} persisted grant(s)",
                 cancellationToken);
         }
         catch (Exception ex)

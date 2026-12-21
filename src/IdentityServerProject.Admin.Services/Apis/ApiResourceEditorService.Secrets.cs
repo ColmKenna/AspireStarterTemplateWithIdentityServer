@@ -79,11 +79,9 @@ public sealed partial class ApiResourceEditorService
 
             await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.ApiResource, AuditAction.GenerateSecret, AuditOutcome.Succeeded,
-                AuditReasonCode.Succeeded,
-                name, name,
-                Details: "Added secret to API Resource"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.GenerateSecret, name, name,
+                "Added secret to API Resource", cancellationToken);
 
             return ApiResourceAddSecretResult.Succeeded(plaintextSecret);
         }
@@ -123,10 +121,9 @@ public sealed partial class ApiResourceEditorService
 
             await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.ApiResource, AuditAction.RevokeSecret, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                name, name,
-                Details: "Revoked secret from API Resource"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.RevokeSecret, name, name,
+                "Revoked secret from API Resource", cancellationToken);
 
             return AdminMutationResult.Success();
         }

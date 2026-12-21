@@ -38,10 +38,9 @@ public sealed partial class UserDetailsService
                 return PasswordResetResult.Failed(outcome.ErrorMessage!);
         }
 
-        await _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.User, AuditAction.ResetPassword, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-            userId, outcome.TargetName,
-            Details: "Password was reset by administrator"), cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.ResetPassword, userId, outcome.TargetName,
+            "Password was reset by administrator", cancellationToken);
 
         (_, List<string> clientIds) = await DeletePersistedGrantsAsync(userId, cancellationToken);
 
@@ -90,10 +89,9 @@ public sealed partial class UserDetailsService
                 return UserSuspendResult.Failed("Failed to suspend user.");
         }
 
-        await _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.User, AuditAction.SuspendUser, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-            userId, outcome.TargetName,
-            Details: "User suspended manually by administrator"), cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.SuspendUser, userId, outcome.TargetName,
+            "User suspended manually by administrator", cancellationToken);
 
         return UserSuspendResult.Succeeded();
     }
@@ -112,32 +110,25 @@ public sealed partial class UserDetailsService
             switch (result.Status)
             {
                 case UserUnlockStatus.NotFound:
-                    await _auditWriter.WriteAsync(new AdminAuditEvent(
-                        AuditCategory.User, AuditAction.Unlock, AuditOutcome.Denied, AuditReasonCode.NotFound,
-                        userId, targetName, Details: "User not found."), cancellationToken);
-                    return result;
+                    return await _audit.AuditDeniedAsync(
+                        AuditAction.Unlock, AuditReasonCode.NotFound, userId, targetName,
+                        "User not found.", result, cancellationToken);
 
                 case UserUnlockStatus.Failed:
-                    await _auditWriter.WriteAsync(new AdminAuditEvent(
-                        AuditCategory.User, AuditAction.Unlock, AuditOutcome.Denied, AuditReasonCode.ValidationFailed,
-                        userId, targetName,
-                        Details: string.Join(" ", result.Errors)), cancellationToken);
-                    return result;
+                    return await _audit.AuditDeniedAsync(
+                        AuditAction.Unlock, AuditReasonCode.ValidationFailed, userId, targetName,
+                        string.Join(" ", result.Errors), result, cancellationToken);
             }
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.User, AuditAction.Unlock, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                userId, targetName,
-                Details: $"Unlocked user '{targetName}'"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.Unlock, userId, targetName,
+                $"Unlocked user '{targetName}'", cancellationToken);
 
             return result;
         }
         catch (Exception ex)
         {
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.User, AuditAction.Unlock, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
-                userId, userId,
-                Details: $"Unexpected error ({ex.GetType().Name})"), cancellationToken);
+            await _audit.AuditFailedAsync(AuditAction.Unlock, userId, userId, ex, cancellationToken);
             throw;
         }
     }
@@ -193,10 +184,9 @@ public sealed partial class UserDetailsService
                 cancellationToken);
         }
 
-        await _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.User, AuditAction.DeleteUser, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-            userId, outcome.TargetName,
-            Details: "User deleted manually by administrator"), cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.DeleteUser, userId, outcome.TargetName,
+            "User deleted manually by administrator", cancellationToken);
 
         return UserDeleteResult.Succeeded();
     }

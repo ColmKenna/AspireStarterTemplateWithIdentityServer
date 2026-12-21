@@ -37,10 +37,9 @@ public sealed partial class ApiResourceEditorService
 
             await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.ApiResource, AuditAction.SetEnabled, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                name, name,
-                Details: $"Set API Resource enabled status to {enabled}"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.SetEnabled, name, name,
+                $"Set API Resource enabled status to {enabled}", cancellationToken);
 
             return AdminMutationResult.Success();
         }
@@ -78,10 +77,9 @@ public sealed partial class ApiResourceEditorService
 
             await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.ApiResource, AuditAction.Delete, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                name, name,
-                Details: $"Deleted API Resource '{name}'"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.Delete, name, name,
+                $"Deleted API Resource '{name}'", cancellationToken);
 
             return AdminMutationResult.Success();
         }

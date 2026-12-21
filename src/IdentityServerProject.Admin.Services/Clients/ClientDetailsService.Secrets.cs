@@ -115,10 +115,9 @@ public sealed partial class ClientDetailsService
 
             await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.Client, AuditAction.GenerateSecret, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                clientId, targetName,
-                Details: "Generated new client secret"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.GenerateSecret, clientId, targetName,
+                "Generated new client secret", cancellationToken);
 
             return outcome;
         }
@@ -189,10 +188,9 @@ public sealed partial class ClientDetailsService
 
             await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.Client, AuditAction.RevokeSecret, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                clientId, targetName,
-                Details: "Revoked client secret"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.RevokeSecret, clientId, targetName,
+                "Revoked client secret", cancellationToken);
 
             return outcome;
         }

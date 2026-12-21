@@ -83,10 +83,9 @@ public sealed partial class UserDetailsService
                 return ClaimChangeResult.Failed(outcome.ErrorMessage!);
         }
 
-        await _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.User, AuditAction.AddClaim, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-            userId, outcome.TargetName,
-            Details: $"Added claim type '{type}'"), cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.AddClaim, userId, outcome.TargetName,
+            $"Added claim type '{type}'", cancellationToken);
 
         return ClaimChangeResult.Succeeded();
     }
@@ -128,10 +127,9 @@ public sealed partial class UserDetailsService
                 return ClaimChangeResult.Failed(outcome.ErrorMessage!);
         }
 
-        await _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.User, AuditAction.RemoveClaim, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-            userId, outcome.TargetName,
-            Details: $"Removed claim type '{type}'"), cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.RemoveClaim, userId, outcome.TargetName,
+            $"Removed claim type '{type}'", cancellationToken);
 
         return ClaimChangeResult.Succeeded();
     }
