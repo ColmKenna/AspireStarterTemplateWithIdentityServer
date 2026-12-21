@@ -163,7 +163,7 @@ The solution separates operational, configuration, and identity data across thre
 - [.NET 11 SDK](https://dotnet.microsoft.com/download) (feature band `11.0.100` or later, per `global.json`)
 - [Docker Desktop](https://www.docker.com/) or a compatible container runtime — required both for the .NET Aspire SQL Server container and for the SQL Server integration tests
 - [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell) (`pwsh`) — required to run `scripts/rename-template.ps1` and `scripts/Create-MigrationBundles.ps1`. Pre-installed on GitHub Actions' `ubuntu-latest` runners; install locally with `dotnet tool install --global PowerShell` if `pwsh` is not already on your `PATH`.
-- Node.js (v22+) *needed for the React/Vite SPA (`src/Sales.Spa.Client`) and the front-end component tests in `IdentityServerProject`*
+- Node.js 24.24.0 is the tested version for the React SPA and admin UI tests. The SPA test dependencies require Node 22.22.2+ on 22.x, 24.15.0+ on 24.x, or 26+.
 
 ---
 
@@ -389,7 +389,19 @@ Testcontainers to cover migration adoption, concurrency, and cross-instance beha
 in-memory provider cannot represent. Without a container runtime those tests fail to connect
 rather than skipping.
 
-Front-end component tests for the admin console pages are run separately with Node:
+Run both front-end suites separately from the .NET tests. Use the Node version in
+`src/Sales.Spa.Client/.nvmrc` and start each block at the repository root.
+
+**React SPA**
+
+```pwsh
+cd src/Sales.Spa.Client
+npm ci
+npm exec -- tsc -p tsconfig.app.json --noEmit
+npm test
+```
+
+**Admin console**
 
 ```pwsh
 cd src/IdentityServerProject

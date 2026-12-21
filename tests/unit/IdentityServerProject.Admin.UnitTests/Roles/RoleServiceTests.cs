@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Net;
 using System.Security.Claims;
 using Duende.IdentityServer.EntityFramework.DbContexts;
@@ -420,80 +419,65 @@ public class RoleServiceTests : IDisposable
             notifiedSubjects.Order());
     }
 
-    [Fact]
-    public async Task Should_CompleteFasterThanSerialDispatch_When_BackChannelLogoutHasSimulatedLatency()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public async Task Should_DispatchAllLogoutsInBoundedWaves_When_ConcurrencyIsConfigured(int concurrency)
     {
-        const int maxConcurrency = 4;
         const int userCount = 8;
-        const int simulatedLatencyMs = 100;
         UserId[] affectedUsers = Enumerable.Range(1, userCount)
-            .Select(i => UserId.Create($"timed-user-{i}"))
+            .Select(i => UserId.Create($"user-{i}"))
             .ToArray();
+        var roleId = RoleId.Create("role-bounded");
+        _storeMock.Setup(s => s.DeleteRoleAsync(roleId, "SysAdmin", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((RoleDeleteOutcome.Succeeded, "BoundedRole", affectedUsers));
 
-        _storeMock.Setup(s => s.DeleteRoleAsync(RoleId.Create("role-warmup"), "SysAdmin", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((RoleDeleteOutcome.Succeeded, "WarmupRole", new[] { UserId.Create("warmup-user") }));
-        _storeMock.Setup(s => s.DeleteRoleAsync(RoleId.Create("role-timed"), "SysAdmin", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((RoleDeleteOutcome.Succeeded, "TimedRole", affectedUsers));
-
-        // Warm up EF Core query compilation and JIT so wall-clock measurements reflect logout dispatch.
-        await _sut.DeleteRoleAsync(RoleId.Create("role-warmup"));
-
-        async Task<(TimeSpan Elapsed, int MaxObservedConcurrency, int NotifiedCount)> MeasureDispatchAsync(int concurrency)
-        {
-            int inFlight = 0;
-            int maxObserved = 0;
-            var notifiedSubjects = new ConcurrentBag<string>();
-
-            using ServiceProvider provider = new ServiceCollection()
-                .AddScoped<IBackChannelLogoutService>(_ => new DelegateBackChannelLogoutService(async (_, ctx, ct) =>
+        // Hold each wave until all its slots are occupied. The timeout only guards against deadlock.
+        var waves = Enumerable.Range(0, userCount / concurrency)
+            .Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously))
+            .ToArray();
+        int started = 0;
+        int inFlight = 0;
+        int maxObserved = 0;
+        var notifiedSubjects = new ConcurrentBag<string>();
+        using ServiceProvider provider = new ServiceCollection()
+            .AddScoped<IBackChannelLogoutService>(_ => new DelegateBackChannelLogoutService(async (_, ctx, ct) =>
+            {
+                UpdateMax(ref maxObserved, Interlocked.Increment(ref inFlight));
+                try
                 {
-                    int current = Interlocked.Increment(ref inFlight);
-                    UpdateMax(ref maxObserved, current);
-                    try
-                    {
-                        await Task.Delay(simulatedLatencyMs, ct);
-                        notifiedSubjects.Add(ctx.SubjectId!);
-                    }
-                    finally
-                    {
-                        Interlocked.Decrement(ref inFlight);
-                    }
-                }))
-                .BuildServiceProvider();
+                    int index = Interlocked.Increment(ref started) - 1;
+                    TaskCompletionSource wave = waves[index / concurrency];
+                    if ((index + 1) % concurrency == 0)
+                        wave.SetResult();
 
-            var policy = new BackChannelLogoutPolicy(
-                requireHttps: true,
-                allowLoopback: false,
-                maxConcurrency: concurrency);
+                    await wave.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+                    notifiedSubjects.Add(ctx.SubjectId!);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref inFlight);
+                }
+            }))
+            .BuildServiceProvider();
 
-            var sut = new RoleService(
-                _storeMock.Object,
-                _persistedGrantDbContext,
-                provider.GetRequiredService<IServiceScopeFactory>(),
-                _auditWriterMock.Object,
-                policy);
+        var policy = new BackChannelLogoutPolicy(
+            requireHttps: true,
+            allowLoopback: false,
+            maxConcurrency: concurrency);
+        var sut = new RoleService(
+            _storeMock.Object,
+            _persistedGrantDbContext,
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            _auditWriterMock.Object,
+            policy);
 
-            var stopwatch = Stopwatch.StartNew();
-            AdminMutationResult result = await sut.DeleteRoleAsync(RoleId.Create("role-timed"));
-            stopwatch.Stop();
+        AdminMutationResult result = await sut.DeleteRoleAsync(roleId);
 
-            Assert.True(result.Succeeded);
-            return (stopwatch.Elapsed, maxObserved, notifiedSubjects.Count);
-        }
-
-        (TimeSpan serialElapsed, int serialMaxConcurrency, int serialNotified) = await MeasureDispatchAsync(1);
-        (TimeSpan parallelElapsed, int parallelMaxConcurrency, int parallelNotified) = await MeasureDispatchAsync(maxConcurrency);
-
-        Assert.Equal(userCount, serialNotified);
-        Assert.Equal(1, serialMaxConcurrency);
-
-        Assert.Equal(userCount, parallelNotified);
-        Assert.InRange(parallelMaxConcurrency, 2, maxConcurrency);
-
-        // Serial dispatch for 8 users * 100ms takes >= 800ms; MaxConcurrency=4 completes in ~2 waves (~200ms).
-        Assert.True(
-            parallelElapsed < serialElapsed / 2,
-            $"Expected bounded parallel dispatch (MaxConcurrency={maxConcurrency}) to be at least 2x faster than serial dispatch, but parallel took {parallelElapsed.TotalMilliseconds:F0}ms vs serial {serialElapsed.TotalMilliseconds:F0}ms.");
+        Assert.True(result.Succeeded);
+        Assert.Equal(userCount, started);
+        Assert.Equal(concurrency, maxObserved);
+        Assert.Equal(affectedUsers.Select(user => user.Value).Order(), notifiedSubjects.Order());
     }
 
     [Fact]

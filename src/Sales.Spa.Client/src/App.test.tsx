@@ -162,77 +162,30 @@ describe('App startup loading', () => {
     expect(select.value).toBe('item-1');
   });
 
-  it('overlaps orders with slow catalog loading under controlled async delays', async () => {
-    const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-    const startedAt = performance.now();
-    let ordersStartedAt = 0;
-    let catalogEndedAt = 0;
-    let ordersEndedAt = 0;
-
+  it.each(['catalog', 'session'])('starts orders while %s is still pending', async (pending) => {
+    const blocked = createDeferred<Response>();
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/bff/user') {
-        await delay(10);
-        return jsonResponse(authenticatedUser);
+        return pending === 'session' ? blocked.promise : jsonResponse(authenticatedUser);
       }
       if (url === '/api/v1/catalog/items?limit=50') {
-        await delay(300);
-        catalogEndedAt = performance.now() - startedAt;
-        return jsonResponse(sampleCatalog);
+        return pending === 'catalog' ? blocked.promise : jsonResponse(sampleCatalog);
       }
-      if (url === '/api/v1/orders?limit=50') {
-        ordersStartedAt = performance.now() - startedAt;
-        await delay(200);
-        ordersEndedAt = performance.now() - startedAt;
-        return jsonResponse(sampleOrders);
-      }
+      if (url === '/api/v1/orders?limit=50') return jsonResponse(sampleOrders);
       throw new Error(`Unexpected fetch URL: ${url}`);
     });
 
     render(<App />);
 
-    await screen.findByText('$59.98');
+    // The independent request must finish without waiting for the blocked response.
+    await screen.findByText(pending === 'catalog' ? '$59.98' : 'SKU-100');
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/orders?limit=50', expect.anything());
+    expect(screen.queryByText(pending === 'catalog' ? 'SKU-100' : '$59.98')).toBeNull();
+
+    blocked.resolve(jsonResponse(pending === 'catalog' ? sampleCatalog : authenticatedUser));
     await screen.findByText('SKU-100');
-
-    // Orders must start before catalog finishes and finish well before sequential (~500 ms).
-    expect(ordersStartedAt).toBeGreaterThanOrEqual(0);
-    expect(ordersStartedAt).toBeLessThan(catalogEndedAt);
-    expect(ordersEndedAt).toBeLessThan(350);
-  });
-
-  it('fetches /bff/user and /api/v1/orders in parallel under controlled async delays', async () => {
-    const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-    const startedAt = performance.now();
-    let userEndedAt = 0;
-    let ordersStartedAt = 0;
-
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-      if (url === '/bff/user') {
-        await delay(250);
-        userEndedAt = performance.now() - startedAt;
-        return jsonResponse(authenticatedUser);
-      }
-      if (url === '/api/v1/catalog/items?limit=50') {
-        return jsonResponse(sampleCatalog);
-      }
-      if (url === '/api/v1/orders?limit=50') {
-        ordersStartedAt = performance.now() - startedAt;
-        await delay(200);
-        return jsonResponse(sampleOrders);
-      }
-      throw new Error(`Unexpected fetch URL: ${url}`);
-    });
-
-    render(<App />);
-
     await screen.findByText('$59.98');
-    const totalElapsedMs = performance.now() - startedAt;
-
-    // Orders must start before /bff/user resolves, and total elapsed time must be well below
-    // their ~450 ms sequential sum.
-    expect(ordersStartedAt).toBeLessThan(userEndedAt);
-    expect(totalElapsedMs).toBeLessThan(400);
   });
 
   it('keeps orders loading until /bff/user settles when orders resolves first', async () => {
