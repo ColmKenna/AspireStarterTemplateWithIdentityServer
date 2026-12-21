@@ -68,9 +68,9 @@ public class AuditLogsIndexIntegrationTests(AdminWebFactory fixture) : IClassFix
     [Fact]
     public async Task Should_Return200AndRenderAuditLogTable_When_GetIndex()
     {
-        AuditLogListItem item1 = MakeItem(1, "admin@sales.local", "ClientDeleted", "client-1", "Deleted via Admin UI",
+        AuditLogListItem item1 = MakeItem(1, "admin@example.com", "ClientDeleted", "client-1", "Deleted via Admin UI",
             DateTime.UtcNow.AddHours(-1));
-        AuditLogListItem item2 = MakeItem(2, "admin2@sales.local", "UserUnlocked", "user-2", "Unlocked account",
+        AuditLogListItem item2 = MakeItem(2, "admin2@example.com", "UserUnlocked", "user-2", "Unlocked account",
             DateTime.UtcNow.AddHours(-2));
 
         IAuditLogListService service = MockService(new ListResult<AuditLogListItem>
@@ -96,7 +96,7 @@ public class AuditLogsIndexIntegrationTests(AdminWebFactory fixture) : IClassFix
         IHtmlCollection<IElement> rows = document.QuerySelectorAll("ck-responsive-row");
         Assert.Equal(2, rows.Length);
 
-        Assert.Contains("admin@sales.local", rows[0].TextContent);
+        Assert.Contains("admin@example.com", rows[0].TextContent);
         Assert.Contains("ClientDeleted", rows[0].TextContent);
         Assert.Contains("client-1", rows[0].TextContent);
         Assert.Contains("actor-subject", rows[0].TextContent);
@@ -104,14 +104,14 @@ public class AuditLogsIndexIntegrationTests(AdminWebFactory fixture) : IClassFix
         Assert.Null(document.QuerySelector(".audit-metadata script"));
         Assert.Contains("<script>", document.QuerySelector(".audit-metadata pre:last-of-type")!.TextContent);
 
-        Assert.Contains("admin2@sales.local", rows[1].TextContent);
+        Assert.Contains("admin2@example.com", rows[1].TextContent);
         Assert.Contains("UserUnlocked", rows[1].TextContent);
 
         IHtmlCollection<IElement> summaries = document.QuerySelectorAll(".audit-metadata summary");
         Assert.Equal(2, summaries.Length);
-        Assert.Equal("for Test / ClientDeleted by admin@sales.local",
+        Assert.Equal("for Test / ClientDeleted by admin@example.com",
             summaries[0].QuerySelector(".visually-hidden")?.TextContent.Trim());
-        Assert.Equal("for Test / UserUnlocked by admin2@sales.local",
+        Assert.Equal("for Test / UserUnlocked by admin2@example.com",
             summaries[1].QuerySelector(".visually-hidden")?.TextContent.Trim());
     }
 

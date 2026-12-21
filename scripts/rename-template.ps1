@@ -5,7 +5,8 @@
 
 .DESCRIPTION
     Renames the IdentityServerProject and Sales application and test projects — namespaces, folders, project files,
-    the solution file, and every textual reference — to a prefix you choose, and gives the
+    the solution file, and every textual reference — to a prefix you choose. The sample's type
+    names, OAuth client IDs, Aspire resource names and page titles change with it. Also gives the
     generated instance its own identity so two instances generated from this template can run
     side by side: fresh UserSecretsId values, its own Data Protection application name, and its
     own SQL Server data volume.
@@ -13,6 +14,8 @@
     EF Core migration history is preserved. Migrations, their .Designer.cs files, and the model
     snapshots are rewritten in place rather than regenerated, so existing schema upgrades stay
     reproducible and the reviewed migration bundles keep working.
+
+    To delete the sample applications instead, run scripts/remove-samples.ps1 before or after this.
 
     What this deliberately does NOT rename:
       * The AppHost and ServiceDefaults projects. They carry no domain identity to begin with,
@@ -69,8 +72,20 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $OldPrefix = 'IdentityServerProject'
-# Match project roots only. Preserve sample data, type names and runtime service/client IDs.
 $ProjectPattern = 'IdentityServerProject|(?<!\w)Sales(?=\.(?:Api|Web|Spa\.(?:Bff|Client)|Platform\.IntegrationTests)\b)'
+# Every form the sample's name takes, each in a group that $Replacement answers in kind.
+$TemplatePattern = @(
+    "(?<project>$ProjectPattern|\bSales(?=\.slnx\b))"
+    '(?<package>identityserverproject(?=-admin))'
+    '(?<type>Sales(?=[A-Z_]))'      # SalesAuthPolicies, AddSalesSample
+    '(?<text>\bSales\b)'            # page titles and display names
+    '(?<variable>\bsales(?=[A-Z]))' # salesApi
+    '(?<snake>\bsales(?=_))'
+    # Client IDs, resource names, CSS classes, test hosts. Not \b: Seed__Clients__sales-web__Uri.
+    '(?<package>(?<![A-Za-z0-9])sales(?=[-.]))'
+) -join '|'
+# Test fixtures here use 'sales' as arbitrary scope and client data, not as this product's name.
+$FixturePattern = '^(tests[\\/](unit|integration)[\\/]IdentityServerProject\.Admin\.|src[\\/]IdentityServerProject[\\/]tests[\\/]|docs[\\/])'
 $DefaultHttpsPort = 7201
 # The identity server's URL, its AppHost endpoint, and the port list in test-first-run.ps1.
 # Never the bare number, which also turns up inside hashes and lockfiles.
@@ -97,7 +112,7 @@ $TextExtensions = @(
 
 # Files that must not be rewritten even though their extension says otherwise. This script holds
 # the old prefix as a literal; rewriting itself mid-run would corrupt it.
-$ExcludedFileNames = @('rename-template.ps1', 'test-rename.ps1')
+$ExcludedFileNames = @('rename-template.ps1', 'remove-samples.ps1', 'test-rename.ps1')
 
 # Reserved words cannot appear as a namespace segment. Contextual keywords are legal and omitted.
 $CSharpKeywords = @(
@@ -182,13 +197,23 @@ rename lands as a reviewable diff, or pass -Force to proceed anyway.
 $slug = ($NewPrefix -replace '[^A-Za-z0-9]+', '-').Trim('-').ToLowerInvariant()
 if (-not $slug) { $slug = 'app' }
 $VolumeName = "$slug-sqlserver-data"
+$typeName = $NewPrefix.Replace('.', '')
+$variableName = $typeName.Substring(0, 1).ToLowerInvariant() + $typeName.Substring(1)
 
-# The solution file is named for the original sample domain, not for $OldPrefix, so the general
-# replace below never touches it. Its name is captured here because the file is renamed in step 5
-# but is referenced by name from the CI workflow, the README and the migration-bundle script —
-# rename the file without rewriting those references and every renamed instance gets a CI run
-# that restores a solution that no longer exists.
-#
+# One pass over the original text, so a prefix that itself contains 'Sales' is never rewritten twice.
+$Replacement = [System.Text.RegularExpressions.MatchEvaluator] {
+    param($match)
+    $groups = $match.Groups
+    if ($groups['project'].Success) { return $NewPrefix }
+    if ($groups['package'].Success) { return $slug }
+    if ($groups['type'].Success) { return $typeName }
+    if ($groups['variable'].Success) { return $variableName }
+    if ($groups['snake'].Success) { return $slug.Replace('-', '_') }
+    return $NewPrefix.Replace('.', ' ')
+}
+
+# Named for the original sample domain. The content pass updates references to it, and step 5
+# renames the file.
 $SolutionFile = Get-ChildItem -LiteralPath $Root -File -Force -Filter '*.slnx' |
     Select-Object -First 1
 $OldSolutionName = if ($null -ne $SolutionFile) { $SolutionFile.Name } else { $null }
@@ -199,10 +224,10 @@ Write-Step "Renaming '$OldPrefix' and Sales projects to '$NewPrefix' in $Root ($
 # Plan moves before writing any content. A target such as Sales.Api could otherwise
 # overwrite or collide with a project that has yet to move.
 $moves = foreach ($item in Get-ChildItem -LiteralPath $Root -Recurse -Force) {
-    if ($item.Name -notmatch $ProjectPattern) { continue }
+    if ($item.Name -cnotmatch "$ProjectPattern|Sales(?=[A-Z])") { continue }
     $relative = [IO.Path]::GetRelativePath($Root, $item.FullName)
     if (($relative -split '[\\/]') | Where-Object { $_ -in $ExcludedSegments }) { continue }
-    $newName = $item.Name -replace $ProjectPattern, $NewPrefix
+    $newName = [regex]::Replace($item.Name, $TemplatePattern, $Replacement)
     if ($newName -ceq $item.Name) { continue }
     $target = Join-Path (Split-Path -Parent $item.FullName) $newName
     if (Test-Path -LiteralPath $target) { Fail "Rename target already exists: $target" }
@@ -236,15 +261,9 @@ foreach ($file in Get-ChildItem -LiteralPath $Root -Recurse -File -Force) {
     $original = [System.IO.File]::ReadAllText($file.FullName)
     $content = $original
 
-    if ($file.Name -in @('package.json', 'package-lock.json')) {
-        $content = $content.Replace('identityserverproject-admin', "$slug-admin").Replace('sales-spa-client', "$slug-spa-client")
-    }
-    $content = $content -replace $ProjectPattern, $NewPrefix
-
-    # Every reference to the solution by filename, so they still resolve after step 5 renames it.
-    if ($null -ne $OldSolutionName) {
-        $content = $content -replace [regex]::Escape($OldSolutionName), "$NewPrefix.slnx"
-    }
+    $relativePath = [IO.Path]::GetRelativePath($Root, $file.FullName)
+    $pattern = if ($relativePath -match $FixturePattern) { "(?<project>$ProjectPattern|\bSales(?=\.slnx\b))" } else { $TemplatePattern }
+    $content = [regex]::Replace($content, $pattern, $Replacement)
 
     # Every reference moves together. Moving only the endpoint leaves the sample applications
     # requesting tokens from a port nothing listens on.

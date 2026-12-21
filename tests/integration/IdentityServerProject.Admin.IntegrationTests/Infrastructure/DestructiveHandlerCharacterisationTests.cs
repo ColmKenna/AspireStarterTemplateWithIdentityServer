@@ -280,7 +280,7 @@ public class DestructiveHandlerCharacterisationTests(AdminWebFactory fixture) : 
             var user = new ApplicationUser
             {
                 UserName = $"{tag}-sole-admin",
-                Email = $"{tag}-sole-admin@sales.local",
+                Email = $"{tag}-sole-admin@example.com",
                 EmailConfirmed = true
             };
             await userManager.CreateAsync(user, "Password123!");
@@ -336,8 +336,8 @@ public class DestructiveHandlerCharacterisationTests(AdminWebFactory fixture) : 
             var user = new ApplicationUser
             {
                 Id = selfUserId,
-                UserName = $"admin-{tag}@sales.local",
-                Email = $"admin-{tag}@sales.local",
+                UserName = $"admin-{tag}@example.com",
+                Email = $"admin-{tag}@example.com",
                 EmailConfirmed = true
             };
             await userManager.CreateAsync(user, "Password123!");

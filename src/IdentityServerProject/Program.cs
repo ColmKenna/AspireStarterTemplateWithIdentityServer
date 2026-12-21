@@ -287,56 +287,29 @@ await DevelopmentSeeder.SeedIfDevelopmentAsync(app.Environment, async () =>
     using IServiceScope scope = app.Services.CreateScope();
     IServiceProvider services = scope.ServiceProvider;
 
-    ConfigurationDbContext configDb = scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>();
-
     UserManager<ApplicationUser> userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
     RoleManager<IdentityRole> roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
 
     // All seed credentials are development-only values now that runtime admin bootstrapping
     // is decoupled into --bootstrap-admin. They are demanded when this seed runs, not on every start.
-    string sysAdminEmail = app.Configuration.Required("Seed:SysAdminEmail");
-    string sysAdminPassword = app.Configuration.Required("Seed:SysAdminPassword");
-    if (!app.Configuration.GetValue("Samples:Enabled", true))
-    {
-        await SeedData.SeedSysAdminAsync(userManager, roleManager, sysAdminEmail, sysAdminPassword);
-        return;
-    }
-
-    string testUserPassword = app.Configuration.Required("Seed:TestUserPassword");
-
-    List<SeedClientSpec> seedClients = [];
-
-    void TryAddSeedClient(string clientId, string displayName, string uriKey, string secretKey)
-    {
-        string? uri = app.Configuration[uriKey];
-        string? secret = app.Configuration[secretKey];
-        if (!string.IsNullOrWhiteSpace(uri) && !string.IsNullOrWhiteSpace(secret))
-            seedClients.Add(new SeedClientSpec(clientId, displayName, AbsoluteHttpUri.Create(uri), secret));
-    }
-
-    TryAddSeedClient("sales-web", "Sales Razor Web App", "Clients:SalesWebClientUri", "Clients:SalesWebSecret");
-    TryAddSeedClient("sales-spa-bff", "Sales SPA (BFF)", "Clients:SpaBffClientUri", "Clients:SpaBffSecret");
-    TryAddSeedClient("razorclient", "Example Razor Client", "Clients:RazorClientUri", "Clients:RazorSecret");
-    TryAddSeedClient("blazorclient", "Example Blazor Client", "Clients:BlazorClientUri", "Clients:BlazorSecret");
-
-    if (seedClients.Count == 0)
-        throw new InvalidOperationException(
-            "At least one development client URI and secret must be configured under 'Clients:*'.");
-
-    // Duende's own Client defaults are these same three values, so leaving the section unset
-    // in configuration changes nothing observable — it exists as a documented, effective knob
-    // for a consumer who wants shorter-lived tokens, not as a mandatory setting.
-    var tokenLifetimes = TokenLifetimes.FromConfiguration(app.Configuration);
-
-    await SeedData.SeedAsync(
-        configDb,
+    await SeedData.SeedSysAdminAsync(
         userManager,
         roleManager,
-        seedClients,
-        sysAdminEmail,
-        sysAdminPassword,
-        testUserPassword,
-        tokenLifetimes);
+        app.Configuration.Required("Seed:SysAdminEmail"),
+        app.Configuration.Required("Seed:SysAdminPassword"));
+
+    if (!string.IsNullOrWhiteSpace(app.Configuration["Seed:TestUserPassword"]))
+        await SeedData.SeedTestUserAsync(
+            userManager,
+            app.Configuration.Required("Seed:TestUserEmail"),
+            app.Configuration.Required("Seed:TestUserPassword"));
+
+    IReadOnlyList<SeedClientSpec> seedClients = SeedClientSpec.FromConfiguration(app.Configuration);
+    if (seedClients.Count > 0)
+        await SeedData.SeedClientsAndResourcesAsync(
+            services.GetRequiredService<ConfigurationDbContext>(),
+            seedClients,
+            TokenLifetimes.FromConfiguration(app.Configuration));
 });
 
 if (!app.Environment.IsDevelopment())

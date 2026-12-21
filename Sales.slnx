@@ -3,9 +3,11 @@
         <Project Path="src/AppHost/AppHost.csproj"/>
         <Project Path="src/IdentityServerProject.Admin.Services/IdentityServerProject.Admin.Services.csproj"/>
         <Project Path="src/IdentityServerProject/IdentityServerProject.csproj"/>
+        <!-- samples:begin -->
         <Project Path="src/Sales.Api/Sales.Api.csproj"/>
         <Project Path="src/Sales.Spa.Bff/Sales.Spa.Bff.csproj"/>
         <Project Path="src/Sales.Web/Sales.Web.csproj"/>
+        <!-- samples:end -->
         <Project Path="src/ServiceDefaults/ServiceDefaults.csproj"/>
     </Folder>
     <Folder Name="/tests/"/>
@@ -14,10 +16,14 @@
     </Folder>
     <Folder Name="/tests/integration/">
         <Project Path="tests/integration/IdentityServerProject.Admin.IntegrationTests/IdentityServerProject.Admin.IntegrationTests.csproj"/>
+        <!-- samples:begin -->
         <Project Path="tests/integration/Sales.Platform.IntegrationTests/Sales.Platform.IntegrationTests.csproj"/>
+        <!-- samples:end -->
     </Folder>
     <Folder Name="/tests/unit/">
         <Project Path="tests/unit/IdentityServerProject.Admin.UnitTests/IdentityServerProject.Admin.UnitTests.csproj"/>
+        <!-- samples:begin -->
         <Project Path="tests/unit/Sales.Api.UnitTests/Sales.Api.UnitTests.csproj"/>
+        <!-- samples:end -->
     </Folder>
 </Solution>

@@ -37,7 +37,7 @@ public sealed class Task02SqlServerIntegrationTests
     public async Task Should_RejectPreviouslyIssuedIdentityCookieOnNextRequest_When_RevokeUserAccess()
     {
         using HttpClient client = _factory.CreateHttpsClient();
-        await SignInAsync(client, "admin@sales.local", "Password123!");
+        await SignInAsync(client, "admin@example.com", "Password123!");
 
         _factory.IdentityCommands.Reset();
         HttpResponseMessage before = await client.GetAsync("/Admin/Clients");
@@ -53,7 +53,7 @@ public sealed class Task02SqlServerIntegrationTests
         await _factory.RunInScopeAsync(async services =>
         {
             UserManager<ApplicationUser> users = services.GetRequiredService<UserManager<ApplicationUser>>();
-            ApplicationUser? user = await users.FindByNameAsync("admin@sales.local");
+            ApplicationUser? user = await users.FindByNameAsync("admin@example.com");
             Assert.NotNull(user);
             userId = user!.Id;
             originalStamp = user.SecurityStamp;
@@ -103,8 +103,8 @@ public sealed class Task02SqlServerIntegrationTests
             UserManager<ApplicationUser> users = services.GetRequiredService<UserManager<ApplicationUser>>();
             var user = new ApplicationUser
             {
-                UserName = $"notification-{tag}@sales.local",
-                Email = $"notification-{tag}@sales.local"
+                UserName = $"notification-{tag}@example.com",
+                Email = $"notification-{tag}@example.com"
             };
             Assert.True((await users.CreateAsync(user, "Password123!")).Succeeded);
             userId = user.Id;
@@ -174,7 +174,7 @@ public sealed class Task02SqlServerIntegrationTests
         await _factory.RunInScopeAsync(async services =>
         {
             UserManager<ApplicationUser> users = services.GetRequiredService<UserManager<ApplicationUser>>();
-            ApplicationUser? admin = await users.FindByNameAsync("admin@sales.local");
+            ApplicationUser? admin = await users.FindByNameAsync("admin@example.com");
             Assert.NotNull(admin);
 
             IHttpContextAccessor actor = services.GetRequiredService<IHttpContextAccessor>();
@@ -208,15 +208,15 @@ public sealed class Task02SqlServerIntegrationTests
             {
                 var user = new ApplicationUser
                 {
-                    UserName = $"concurrent-admin-{tag}-{index}@sales.local",
-                    Email = $"concurrent-admin-{tag}-{index}@sales.local"
+                    UserName = $"concurrent-admin-{tag}-{index}@example.com",
+                    Email = $"concurrent-admin-{tag}-{index}@example.com"
                 };
                 Assert.True((await users.CreateAsync(user, "Password123!")).Succeeded);
                 Assert.True((await users.AddToRoleAsync(user, Config.SysAdminRole)).Succeeded);
                 userIds.Add(user.Id);
             }
 
-            ApplicationUser? seedAdmin = await users.FindByNameAsync("admin@sales.local");
+            ApplicationUser? seedAdmin = await users.FindByNameAsync("admin@example.com");
             Assert.NotNull(seedAdmin);
             seedAdminId = seedAdmin!.Id;
             Assert.True((await users.RemoveFromRoleAsync(seedAdmin, Config.SysAdminRole)).Succeeded);

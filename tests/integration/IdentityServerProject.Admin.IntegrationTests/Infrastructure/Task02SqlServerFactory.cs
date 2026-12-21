@@ -58,7 +58,7 @@ public sealed class Task02SqlServerFactory : WebApplicationFactory<Program>, IAs
         await using var scope = Services.CreateAsyncScope();
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
-        await SeedData.SeedSysAdminAsync(userManager, roleManager, "admin@sales.local", "Password123!");
+        await SeedData.SeedSysAdminAsync(userManager, roleManager, "admin@example.com", "Password123!");
     }
 
     async Task IAsyncLifetime.DisposeAsync() => await DisposeAsync();
@@ -83,9 +83,7 @@ public sealed class Task02SqlServerFactory : WebApplicationFactory<Program>, IAs
         builder.UseSetting("ConnectionStrings:IdentityDb", IdentityConnectionString);
         builder.UseSetting("ConnectionStrings:IdentityConfigDb", ConfigurationConnectionString);
         builder.UseSetting("ConnectionStrings:IdentityOperationalDb", OperationalConnectionString);
-        builder.UseSetting("Clients:RazorClientUri", "https://localhost:5001");
-        builder.UseSetting("Clients:BlazorClientUri", "https://localhost:5002");
-        builder.UseSetting("Seed:SysAdminEmail", "admin@sales.local");
+        builder.UseSetting("Seed:SysAdminEmail", "admin@example.com");
         builder.UseSetting("Seed:SysAdminPassword", "Password123!");
         builder.ConfigureLogging(logging => logging.ClearProviders());
         builder.ConfigureTestServices(services =>

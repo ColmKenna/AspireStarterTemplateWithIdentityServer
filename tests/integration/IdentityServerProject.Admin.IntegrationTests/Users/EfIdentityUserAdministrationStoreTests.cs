@@ -42,7 +42,7 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
     {
         Id = $"{tag}-user-{suffix}",
         UserName = $"{tag}-username-{suffix}",
-        Email = $"{tag}-email-{suffix}@sales.local",
+        Email = $"{tag}-email-{suffix}@example.com",
         FullName = $"{tag} User {suffix}",
         LockoutEnabled = true
     };

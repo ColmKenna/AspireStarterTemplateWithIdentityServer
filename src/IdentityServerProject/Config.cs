@@ -1,16 +1,28 @@
 using Duende.IdentityServer;
 using Duende.IdentityServer.Models;
+using IdentityServerProject.Configuration;
 using IdentityServerProject.Services.Users;
 using IdentityServerProject.Services.Validation;
 
 namespace IdentityServerProject;
 
 /// <summary>
-///     A seeded client's identity, display name, redirect origin, and shared secret, kept together
-///     instead of traveling as four separate parameters from <c>Program.cs</c> through
-///     <see cref="Data.SeedData" /> to <see cref="Config.Clients" />.
+///     A development client registration, read from <c>Seed:Clients:{clientId}</c>. The applications
+///     that need a client describe it in configuration, so this host never names one.
 /// </summary>
-public sealed record SeedClientSpec(string ClientId, string ClientName, AbsoluteHttpUri Uri, string Secret);
+public sealed record SeedClientSpec(string ClientId, string ClientName, AbsoluteHttpUri Uri, string Secret)
+{
+    public const string SectionName = "Seed:Clients";
+
+    public static IReadOnlyList<SeedClientSpec> FromConfiguration(IConfiguration configuration) =>
+    [
+        .. configuration.GetSection(SectionName).GetChildren().Select(client => new SeedClientSpec(
+            client.Key,
+            string.IsNullOrWhiteSpace(client["DisplayName"]) ? client.Key : client["DisplayName"]!,
+            AbsoluteHttpUri.Create(configuration.Required($"{client.Path}:Uri")),
+            configuration.Required($"{client.Path}:Secret")))
+    ];
+}
 
 /// <summary>
 ///     Token lifetimes applied to the seeded example clients. Duende's own <see cref="Client" />

@@ -12,7 +12,7 @@ public class AdminBootstrapTests
     [InlineData(false)]
     public async Task Should_PreserveAdminRevocation_When_Restart(bool delete)
     {
-        const string email = "admin@sales.local";
+        const string email = "admin@example.com";
         string connectionString = $"Data Source={Guid.NewGuid():N};Mode=Memory;Cache=Shared;Pooling=False";
         await using var anchor = new SqliteConnection(connectionString);
         await anchor.OpenAsync();

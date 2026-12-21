@@ -10,24 +10,16 @@ using IdentityResource = Duende.IdentityServer.EntityFramework.Entities.Identity
 namespace IdentityServerProject.Data;
 
 /// <summary>
-///     Seeds the configured system administrator in every environment, and the sample
-///     clients, resources, and test user when development seeding is requested. Every
-///     step is idempotent, so re-running against an already-seeded database is a no-op.
+///     Development seed steps: the system administrator, an optional test user, and any clients
+///     described in configuration along with the resources they request. Every step is idempotent, so re-running against an already-seeded database is a no-op.
 /// </summary>
 public static class SeedData
 {
-    public static async Task SeedAsync(
+    public static async Task SeedClientsAndResourcesAsync(
         ConfigurationDbContext configDb,
-        UserManager<ApplicationUser> userManager,
-        RoleManager<IdentityRole> roleManager,
         IReadOnlyList<SeedClientSpec> clients,
-        string sysAdminEmail,
-        string sysAdminPassword,
-        string testUserPassword,
         TokenLifetimes tokenLifetimes)
     {
-        await SeedRolesAndUsersAsync(userManager, roleManager, sysAdminEmail, sysAdminPassword,
-            testUserPassword);
         await SeedClientsAsync(configDb, clients, tokenLifetimes);
         await SeedResourcesAsync(configDb);
     }
@@ -50,20 +42,8 @@ public static class SeedData
             Config.SysAdminRole);
     }
 
-    private static async Task SeedRolesAndUsersAsync(
-        UserManager<ApplicationUser> userManager,
-        RoleManager<IdentityRole> roleManager,
-        string sysAdminEmail,
-        string sysAdminPassword,
-        string testUserPassword)
-    {
-        await SeedSysAdminAsync(
-            userManager,
-            roleManager,
-            sysAdminEmail,
-            sysAdminPassword);
-        await EnsureUserAsync(userManager, "testuser@sales.local", "Test User", testUserPassword, null);
-    }
+    public static Task SeedTestUserAsync(UserManager<ApplicationUser> userManager, string email, string password) =>
+        EnsureUserAsync(userManager, email, "Test User", password, null);
 
     private static async Task EnsureUserAsync(
         UserManager<ApplicationUser> userManager,

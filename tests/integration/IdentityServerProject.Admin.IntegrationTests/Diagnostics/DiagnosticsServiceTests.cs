@@ -75,7 +75,7 @@ public class DiagnosticsServiceTests : IClassFixture<AdminWebFactory>
             var user = new ApplicationUser
             {
                 UserName = $"{tag}-reserved-claim-holder",
-                Email = $"{tag}@sales.local",
+                Email = $"{tag}@example.com",
                 FullName = "Reserved Claim Holder"
             };
             Assert.True((await userManager.CreateAsync(user, "Password123!")).Succeeded);
@@ -118,7 +118,7 @@ public class DiagnosticsServiceTests : IClassFixture<AdminWebFactory>
             var user = new ApplicationUser
             {
                 UserName = $"{tag}-ordinary-claim-holder",
-                Email = $"{tag}@sales.local",
+                Email = $"{tag}@example.com",
                 FullName = "Ordinary Claim Holder"
             };
             Assert.True((await userManager.CreateAsync(user, "Password123!")).Succeeded);
@@ -175,7 +175,7 @@ public class DiagnosticsServiceTests : IClassFixture<AdminWebFactory>
                 var user = new ApplicationUser
                 {
                     UserName = $"{tag}-capped-{i}",
-                    Email = $"{tag}-{i}@sales.local",
+                    Email = $"{tag}-{i}@example.com",
                     FullName = $"Capped User {i}"
                 };
                 Assert.True((await userManager.CreateAsync(user, "Password123!")).Succeeded);

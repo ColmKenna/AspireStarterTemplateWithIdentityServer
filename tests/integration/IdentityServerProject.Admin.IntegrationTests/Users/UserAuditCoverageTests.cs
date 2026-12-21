@@ -31,7 +31,7 @@ public class UserAuditCoverageTests : IClassFixture<AdminWebFactory>
             user = new ApplicationUser
             {
                 UserName = $"{tag}-user-{suffix}",
-                Email = $"{tag}-{suffix}@sales.local",
+                Email = $"{tag}-{suffix}@example.com",
                 FullName = $"{tag} User {suffix}"
             };
             IdentityResult result = await userManager.CreateAsync(user, "Password123!");
@@ -74,7 +74,7 @@ public class UserAuditCoverageTests : IClassFixture<AdminWebFactory>
         var input = new UserCreateInputModel
         {
             UserName = $"{tag}-username",
-            Email = $"{tag}-email@sales.local",
+            Email = $"{tag}-email@example.com",
             FullName = $"{tag} Full Name",
             Password = "Password123!",
             ConfirmPassword = "Password123!"
@@ -97,7 +97,7 @@ public class UserAuditCoverageTests : IClassFixture<AdminWebFactory>
     public async Task CreateUserAsync_DuplicateEmail_WritesDeniedAuditEvent()
     {
         string tag = $"user-audit-dup-{Guid.NewGuid():N}";
-        string email = $"{tag}-email@sales.local";
+        string email = $"{tag}-email@example.com";
 
         var firstInput = new UserCreateInputModel
         {
@@ -221,7 +221,7 @@ public class UserAuditCoverageTests : IClassFixture<AdminWebFactory>
             var soleHolder = new ApplicationUser
             {
                 UserName = $"{tag}-user-sole-holder",
-                Email = $"{tag}-sole-holder@sales.local",
+                Email = $"{tag}-sole-holder@example.com",
                 FullName = $"{tag} Sole Holder"
             };
             IdentityResult createResult = await userManager.CreateAsync(soleHolder, "Password123!");

@@ -79,11 +79,11 @@ public class ReservedClaimTypePolicyTests
     public void IsReserved_HonoursConfiguredIdentityOptions()
     {
         var options = new IdentityOptions();
-        options.ClaimsIdentity.RoleClaimType = "https://sales.local/claims/role";
+        options.ClaimsIdentity.RoleClaimType = "https://example.com/claims/role";
 
         ReservedClaimTypePolicy policy = CreatePolicy(options);
 
-        Assert.True(policy.IsReserved("https://sales.local/claims/role"));
+        Assert.True(policy.IsReserved("https://example.com/claims/role"));
 
         // The default is still blocked as well — overriding the option must not open the type the
         // rest of the framework (and any library reading ClaimTypes.Role directly) still honours.

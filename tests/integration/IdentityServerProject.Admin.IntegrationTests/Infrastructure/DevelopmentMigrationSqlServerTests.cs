@@ -57,10 +57,8 @@ public sealed class DevelopmentMigrationSqlServerTests(Task02SqlServerFactory sq
             builder.UseSetting("ConnectionStrings:IdentityDb", databases.IdentityConnectionString);
             builder.UseSetting("ConnectionStrings:IdentityConfigDb", databases.ConfigurationConnectionString);
             builder.UseSetting("ConnectionStrings:IdentityOperationalDb", databases.OperationalConnectionString);
-            builder.UseSetting("Clients:RazorClientUri", "https://localhost:5001");
-            builder.UseSetting("Clients:BlazorClientUri", "https://localhost:5002");
-            builder.UseSetting("Clients:RazorSecret", "dev-secret-razor");
-            builder.UseSetting("Clients:BlazorSecret", "dev-secret-blazor");
+            builder.UseSetting("Seed:Clients:example-web:Uri", "https://localhost:5001");
+            builder.UseSetting("Seed:Clients:example-web:Secret", "dev-secret-razor");
             builder.UseSetting("Seed:SysAdminEmail", "fresh-host-admin@example.test");
             builder.UseSetting("Seed:SysAdminPassword", "Password123!");
             builder.UseSetting("Seed:TestUserPassword", "Password123!");
@@ -82,6 +80,12 @@ public sealed class DevelopmentMigrationSqlServerTests(Task02SqlServerFactory sq
         Assert.Empty(await contexts.Identity.Database.GetPendingMigrationsAsync());
         Assert.Empty(await contexts.Configuration.Database.GetPendingMigrationsAsync());
         Assert.Empty(await contexts.Operational.Database.GetPendingMigrationsAsync());
+
+        // The host seeds exactly what configuration describes: no client is built in.
+        Assert.Equal(["example-web"], await contexts.Configuration.Clients.Select(c => c.ClientId).ToListAsync());
+        Assert.Equal(
+            ["fresh-host-admin@example.test", "testuser@example.com"],
+            await contexts.Identity.Users.OrderBy(u => u.Email).Select(u => u.Email).ToListAsync());
     }
 
     /// <summary>Reports <c>Development</c> without depending on Moq for a value type this simple.</summary>

@@ -5,8 +5,10 @@ Parses root custom properties and component selector declarations directly from:
   - src/IdentityServerProject/wwwroot/css/shared.css
   - src/IdentityServerProject/wwwroot/css/admin.css
   - src/IdentityServerProject/wwwroot/css/public.css
+# samples:begin
   - src/Sales.Web/wwwroot/css/site.css
   - src/Sales.Spa.Client/src/styles.css
+# samples:end
 
 Exits 0 when every audited pair meets WCAG 2.2 Level AA thresholds:
   - SC 1.4.3 (Normal text): >= 4.5:1
@@ -179,7 +181,7 @@ def contrast_ratio(fg_hex: str, bg_hex: str) -> float:
 class ColorSource:
     """Identifies where to read a CSS color value."""
 
-    sheet: str  # "shared", "admin", "public", "sales_web", "sales_spa", or "literal"
+    sheet: str  # a stylesheet name from locate_stylesheets, or "literal"
     selector: str | None = None
     prop: str | None = None
     token: str | None = None
@@ -292,6 +294,7 @@ def build_checks() -> list[ContrastCheck]:
         ContrastCheck("admin: .dashboard-card-arrow stroke", "SC 1.4.11", 3.0, prop("admin", ".dashboard-card-arrow", "stroke"), prop("admin", ".dashboard-card", "background")),
         ContrastCheck("admin: .dashboard-card--warning border", "SC 1.4.11", 3.0, prop("admin", ".dashboard-card--warning", "border-color"), prop("admin", ".dashboard-card", "background")),
         ContrastCheck("admin: .dashboard-card--warning:hover border", "SC 1.4.11", 3.0, prop("admin", ".dashboard-card--warning:hover", "border-color"), prop("admin", ".dashboard-card", "background")),
+        # samples:begin
         # --- Sales.Web site.css (control borders, focus-visible, disabled button) ---
         ContrastCheck("sales_web: --border-control on --surface", "SC 1.4.11", 3.0, tok("sales_web", "--border-control"), tok("sales_web", "--surface")),
         ContrastCheck("sales_web: --border-control on --bg", "SC 1.4.11", 3.0, tok("sales_web", "--border-control"), tok("sales_web", "--bg")),
@@ -312,6 +315,7 @@ def build_checks() -> list[ContrastCheck]:
         ContrastCheck("sales_spa: global :focus-visible outline on --bg", "SC 1.4.11", 3.0, prop("sales_spa", ':where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible', "outline"), tok("sales_spa", "--bg")),
         ContrastCheck("sales_spa: .btn:disabled text", "SC 1.4.3", 4.5, prop("sales_spa", ".btn:disabled", "color"), prop("sales_spa", ".btn:disabled", "background")),
         ContrastCheck("sales_spa: .btn:disabled border", "SC 1.4.11", 3.0, prop("sales_spa", ".btn:disabled", "border-color"), prop("sales_spa", ".btn:disabled", "background")),
+        # samples:end
     ]
 
 
@@ -326,6 +330,7 @@ def locate_stylesheets(repo_root: Path) -> dict[str, Path]:
             raise FileNotFoundError(f"Could not locate shared.css under {repo_root / 'src'}")
         web_dir = matches[0].parent
 
+    # samples:begin
     sales_web_css = repo_root / "src" / "Sales.Web" / "wwwroot" / "css" / "site.css"
     if not sales_web_css.is_file():
         matches = sorted(repo_root.glob("src/*/wwwroot/css/site.css"))
@@ -339,13 +344,16 @@ def locate_stylesheets(repo_root: Path) -> dict[str, Path]:
         if not matches:
             raise FileNotFoundError(f"Could not locate styles.css under {repo_root / 'src'}")
         sales_spa_css = matches[0]
+    # samples:end
 
     return {
         "shared": web_dir / "shared.css",
         "admin": web_dir / "admin.css",
         "public": web_dir / "public.css",
+        # samples:begin
         "sales_web": sales_web_css,
         "sales_spa": sales_spa_css,
+        # samples:end
     }
 
 
@@ -366,8 +374,10 @@ def main() -> int:
         "shared": web_tokens,
         "admin": web_tokens,
         "public": web_tokens,
+        # samples:begin
         "sales_web": parse_root_tokens(sheets["sales_web"]),
         "sales_spa": parse_root_tokens(sheets["sales_spa"]),
+        # samples:end
     }
 
     failures: list[str] = []

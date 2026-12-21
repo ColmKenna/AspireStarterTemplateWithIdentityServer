@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
-namespace Sales.Api.UnitTests;
+namespace IdentityServerProject.Admin.UnitTests.Infrastructure;
 
 public sealed class SecurityHeadersMiddlewareTests
 {

@@ -7,7 +7,11 @@
     localhost ports. Run from a clean test environment with pwsh -File.
 #>
 [CmdletBinding()]
-param([switch]$IdentityOnly)
+param(
+    # samples:begin
+    [switch]$IdentityOnly
+    # samples:end
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -21,11 +25,13 @@ $appHost = Join-Path $clone 'src/AppHost/AppHost.csproj'
 $ports = @(7201, 17256, 15272, 21266, 22265)
 $parameters = @('sql-password', 'seed-sysadmin-password')
 $urls = @('https://localhost:7201/.well-known/openid-configuration')
+# samples:begin
 if (-not $IdentityOnly) {
     $ports += 7202, 7203, 7204
     $parameters += 'razor-client-secret', 'spa-bff-client-secret', 'seed-test-user-password'
     $urls += 'https://localhost:7202/api/v1/catalog/items', 'https://localhost:7203/', 'https://localhost:7204/'
 }
+# samples:end
 foreach ($port in $ports) {
     $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
     try { $probe.Start() } finally { $probe.Stop() }
@@ -45,7 +51,10 @@ Push-Location $clone
 try {
     pwsh -NoProfile -File scripts/rename-template.ps1 -NewPrefix $prefix
     Set-TestEnvironment 'UseSharedCompilation' 'false'
-    $solution = if ($IdentityOnly) { 'IdentityOnly.slnf' } else { "$prefix.slnx" }
+    $solution = "$prefix.slnx"
+    # samples:begin
+    if ($IdentityOnly) { $solution = 'IdentityOnly.slnf' }
+    # samples:end
     dotnet build $solution --disable-build-servers -v:q
     Push-Location tests/e2e
     try {
@@ -53,13 +62,17 @@ try {
         npx playwright install chromium --only-shell
     } finally { Pop-Location }
 
+    # samples:begin
     Set-TestEnvironment 'Samples__Enabled' (-not $IdentityOnly).ToString()
+    # samples:end
     foreach ($name in $parameters) {
         Set-TestEnvironment "Parameters__$name" ('T7!a' + [guid]::NewGuid().ToString('N'))
     }
+    # samples:begin
     if (-not $IdentityOnly) {
         Set-TestEnvironment 'E2E_USER_PASSWORD' ${env:Parameters__seed-test-user-password}
     }
+    # samples:end
     Set-TestEnvironment 'E2E_ADMIN_PASSWORD' ${env:Parameters__seed-sysadmin-password}
     aspire run --apphost $appHost --detach --non-interactive --nologo | Out-Null
     $started = $true

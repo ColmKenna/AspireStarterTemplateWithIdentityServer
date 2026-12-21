@@ -11,7 +11,9 @@
     <ItemGroup>
         <PackageReference Include="Aspire.Hosting.AppHost"/>
         <PackageReference Include="Aspire.Hosting.Dotnet"/>
+        <!-- samples:begin -->
         <PackageReference Include="Aspire.Hosting.JavaScript"/>
+        <!-- samples:end -->
         <PackageReference Include="Aspire.Hosting.SqlServer"/>
         <PackageReference Include="Microsoft.Bcl.Cryptography"/>
     </ItemGroup>

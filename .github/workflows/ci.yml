@@ -10,6 +10,7 @@ permissions:
   contents: read
 
 jobs:
+  # samples:begin
   react:
     name: React tests and type checking
     runs-on: ubuntu-latest
@@ -28,6 +29,7 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # samples:end
   build-and-test:
     name: Build & Test
     runs-on: ubuntu-latest
@@ -53,6 +55,7 @@ jobs:
       - name: Run test suite
         run: dotnet test Sales.slnx --no-build --verbosity normal
 
+  # samples:begin
   rename-smoke-test:
     name: Rename Script Smoke Test
     runs-on: ubuntu-latest
@@ -74,6 +77,7 @@ jobs:
       - name: Verify clone-and-rename script
         run: pwsh -File scripts/tests/test-rename.ps1 -SkipTests
 
+  # samples:end
   contrast-check:
     name: CSS Contrast Check
     runs-on: ubuntu-latest

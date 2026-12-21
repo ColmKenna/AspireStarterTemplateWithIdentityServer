@@ -21,7 +21,7 @@ public class AuditLogsIndexPageModelTests
                 {
                     Id = 1,
                     Timestamp = DateTime.UtcNow,
-                    ActorName = "admin@sales.local",
+                    ActorName = "admin@example.com",
                     Category = AuditCategory.Client,
                     Action = AuditAction.From("ClientDeleted"),
                     TargetName = "client-123",

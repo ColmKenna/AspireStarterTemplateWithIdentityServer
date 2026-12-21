@@ -12,6 +12,8 @@
       2. Invalid prefixes fail before anything is written.
       3. -Preview writes nothing.
       4. Re-running against an already-renamed copy fails with a clear message.
+      5. The sample's own names (types, client IDs, resource names, titles) follow the prefix.
+      6. remove-samples.ps1 leaves a building solution with no trace of the samples.
 
     Every case runs against a copy built from 'git archive HEAD', never against the working tree.
 
@@ -33,6 +35,7 @@ $ErrorActionPreference = 'Stop'
 
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $RenameScript = Join-Path $RepoRoot 'scripts/rename-template.ps1'
+$RemoveScript = Join-Path $RepoRoot 'scripts/remove-samples.ps1'
 $OldPrefix = 'IdentityServerProject'
 $PrefixA = 'Contoso.Identity'
 $PrefixB = 'AcmeAuth'
@@ -87,6 +90,27 @@ function Invoke-Rename {
     $all = @('-NoProfile', '-File', $RenameScript, '-RepositoryRoot', $Root) + $ScriptArguments
     & $PwshPath @all 2>&1 | ForEach-Object { Write-Verbose $_ }
     return $LASTEXITCODE
+}
+
+function Invoke-RemoveSamples {
+    param([string]$Root, [string[]]$ScriptArguments = @())
+    $all = @('-NoProfile', '-File', $RemoveScript, '-RepositoryRoot', $Root) + $ScriptArguments
+    & $PwshPath @all 2>&1 | ForEach-Object { Write-Verbose $_ }
+    return $LASTEXITCODE
+}
+
+# Every remaining use of the sample's name, except the scripts that have to spell it and the
+# fixtures and historical documents that rename-template.ps1 leaves alone.
+function Get-SampleNameReferences {
+    param([string]$Root)
+    @(Get-ChildItem -LiteralPath $Root -Recurse -File -Force |
+        Where-Object {
+            $relative = [IO.Path]::GetRelativePath($Root, $_.FullName).Replace('\', '/')
+            $_.Name -notin @('rename-template.ps1', 'remove-samples.ps1', 'test-rename.ps1') -and
+            $relative -notmatch '(^|/)(bin|obj|node_modules)/|^docs/|^tests/(unit|integration)/[^/]+\.Admin\.|^src/[^/]+/tests/'
+        } |
+        Select-String -Pattern 'Sales' |
+        ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
 }
 
 function Test-HostProjectPresent {
@@ -188,6 +212,13 @@ try {
     Assert-That -Condition ($null -eq $residual -or $residual.Count -eq 0) `
         -Because "no source file still mentions '$OldPrefix'"
 
+    $sampleNames = @(Get-SampleNameReferences $copyA)
+    Assert-That ($sampleNames.Count -eq 0) "no file still uses the sample's original name $($sampleNames | Select-Object -First 5)"
+    $appHost = Get-Content -LiteralPath (Join-Path $copyA 'src/AppHost/AppHost.cs') -Raw
+    foreach ($name in @('"contoso-identity-web"', 'Seed__Clients__contoso-identity-web__Uri', '"Contoso Identity Razor Web App"', 'AddContosoIdentitySample')) {
+        Assert-That ($appHost.Contains($name)) "AppHost uses $name"
+    }
+
     $migrationsDirectory = Join-Path $copyA "src/$PrefixA/Migrations"
     Assert-That -Condition (Test-Path -LiteralPath (Join-Path $migrationsDirectory 'Application')) `
         -Because 'migration history is preserved, not regenerated'
@@ -280,6 +311,37 @@ try {
     $volumeB = Select-String -LiteralPath (Join-Path $copyB 'src/AppHost/AppHost.cs') -Pattern 'WithDataVolume\("(.+?)"\)'
     Assert-That -Condition ($null -ne $volumeA -and $null -ne $volumeB -and $volumeA.Line -ne $volumeB.Line) `
         -Because 'the two instances got different SQL Server data volumes'
+
+    # ----------------------------------------------------------------------------------------
+    Write-Case 'Case 6: the samples can be removed'
+    $copyC = New-TemplateCopy -Name 'no-samples'
+    $copies += $copyC
+    $before = (Get-FileHash -LiteralPath (Join-Path $copyC 'Sales.slnx')).Hash
+    Assert-That ((Invoke-RemoveSamples $copyC @('-Preview')) -eq 0) 'removal preview succeeds'
+    Assert-That ((Get-FileHash -LiteralPath (Join-Path $copyC 'Sales.slnx')).Hash -eq $before -and
+        (Test-Path -LiteralPath (Join-Path $copyC 'src/Sales.Api'))) 'removal preview changes nothing'
+    Assert-That ((Invoke-RemoveSamples $copyC) -eq 0) 'removal succeeds'
+    Assert-That ((Invoke-RemoveSamples $copyC) -ne 0) 'a second removal is refused'
+    # A prefix containing the sample's name must survive the rename intact.
+    Assert-That ((Invoke-Rename $copyC @('-NewPrefix', 'Fabrikam.Sales', '-Force')) -eq 0) 'rename after removal succeeds'
+    Assert-That (Test-HostProjectPresent $copyC 'Fabrikam.Sales') 'a prefix containing the sample name is applied once'
+
+    # Removing after a rename has to work too: project names no longer say Sales.
+    Assert-That ((Invoke-RemoveSamples $copyB) -eq 0) 'removal succeeds on a renamed copy'
+    foreach ($root in @($copyB, $copyC)) {
+        $prefix = if ($root -eq $copyB) { $PrefixB } else { 'Fabrikam.Sales' }
+        $projects = @(Get-ChildItem -LiteralPath (Join-Path $root 'src') -Directory | ForEach-Object Name | Sort-Object)
+        Assert-That (($projects -join ',') -eq ((@('AppHost', 'ServiceDefaults', $prefix, "$prefix.Admin.Services") | Sort-Object) -join ',')) "only identity projects remain in $prefix"
+        $markers = @(Get-ChildItem -LiteralPath $root -Recurse -File -Force |
+            Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' -and $_.Name -ne 'rename-template.ps1' } |
+            Select-String -Pattern 'samples:(begin|end|line)', 'Samples:Enabled', 'Samples__Enabled')
+        Assert-That ($markers.Count -eq 0) "no sample configuration remains in $prefix $(($markers | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')"
+        Push-Location $root
+        try {
+            & dotnet build "$prefix.slnx" --nologo -v quiet --disable-build-servers 2>&1 | ForEach-Object { Write-Verbose $_ }
+            Assert-That ($LASTEXITCODE -eq 0) "$prefix builds without the samples"
+        } finally { Pop-Location }
+    }
 } finally {
     if (-not $KeepArtifacts) {
         foreach ($copy in $copies) {

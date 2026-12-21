@@ -37,14 +37,8 @@ public class AdminWebFactory : WebApplicationFactory<Program>
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("AllowedHosts", "localhost");
-
-        builder.UseSetting("Clients:RazorClientUri", "https://localhost:5001");
-        builder.UseSetting("Clients:BlazorClientUri", "https://localhost:5002");
-        builder.UseSetting("Clients:RazorSecret", "secret");
-        builder.UseSetting("Clients:BlazorSecret", "secret");
         builder.UseSetting("Seed:SysAdminPassword", "Password123!");
-        builder.UseSetting("Seed:SysAdminEmail", "admin@sales.local");
-        builder.UseSetting("Seed:TestUserPassword", "Password123!");
+        builder.UseSetting("Seed:SysAdminEmail", "admin@example.com");
         builder.UseSetting("ConnectionStrings:IdentityDb", "Server=localhost;Database=dummy;");
         builder.UseSetting("ConnectionStrings:IdentityConfigDb", "Server=localhost;Database=dummy;");
         builder.UseSetting("ConnectionStrings:IdentityOperationalDb",
@@ -432,7 +426,7 @@ public class TestAuthHandler : AuthenticationHandler<AuthenticationSchemeOptions
         var claims = new List<Claim>
         {
             new(ClaimTypes.NameIdentifier, "admin-test-id"),
-            new(ClaimTypes.Name, "admin@sales.local")
+            new(ClaimTypes.Name, "admin@example.com")
         };
 
         if (!string.Equals(mode, "non-admin", StringComparison.OrdinalIgnoreCase))
