@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Claims;
 using Sales.Api.Auth;
 using Sales.Api.Features.Catalog;
@@ -15,7 +14,7 @@ public static class OrdersEndpoints
     public const int MaxQuantity = 1000;
     public const int DefaultPageLimit = InMemoryOrderStore.DefaultPageLimit;
     public const int MaxPageLimit = InMemoryOrderStore.MaxPageLimit;
-    public const string NextCursorHeaderName = "X-Next-Cursor";
+    public const string NextCursorHeaderName = CursorPaginationQueryValidator.NextCursorHeaderName;
 
     public static IServiceCollection AddOrdersFeature(this IServiceCollection services)
     {
@@ -48,7 +47,13 @@ public static class OrdersEndpoints
         if (subjectId is null)
             return Results.Unauthorized();
 
-        Dictionary<string, string[]>? validationErrors = ValidateListQuery(limit, cursor, out int effectiveLimit);
+        Dictionary<string, string[]>? validationErrors = CursorPaginationQueryValidator.Validate(
+            limit,
+            cursor,
+            DefaultPageLimit,
+            MaxPageLimit,
+            static value => InMemoryOrderStore.TryParseCursor(value, out _),
+            out int effectiveLimit);
         if (validationErrors is not null)
             return Results.ValidationProblem(validationErrors);
 
@@ -104,31 +109,6 @@ public static class OrdersEndpoints
 
         OrderSummary created = store.Create(subjectId, item.Id, item.Name, request.Quantity, item.UnitPrice);
         return Results.Created($"/api/v1/orders/{created.Id}", created);
-    }
-
-    private static Dictionary<string, string[]>? ValidateListQuery(
-        string? limit,
-        string? cursor,
-        out int effectiveLimit)
-    {
-        Dictionary<string, string[]>? validationErrors = null;
-        effectiveLimit = DefaultPageLimit;
-
-        if (limit is not null &&
-            (!int.TryParse(limit, NumberStyles.Integer, CultureInfo.InvariantCulture, out effectiveLimit) ||
-             effectiveLimit is < 1 or > MaxPageLimit))
-        {
-            validationErrors ??= new Dictionary<string, string[]>();
-            validationErrors["limit"] = [$"Limit must be an integer between 1 and {MaxPageLimit}."];
-        }
-
-        if (cursor is not null && !InMemoryOrderStore.TryParseCursor(cursor, out _))
-        {
-            validationErrors ??= new Dictionary<string, string[]>();
-            validationErrors["cursor"] = ["Cursor is invalid."];
-        }
-
-        return validationErrors;
     }
 
     private static string? GetSubjectId(ClaimsPrincipal user)
