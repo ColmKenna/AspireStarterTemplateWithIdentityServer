@@ -20,7 +20,6 @@ public readonly record struct AuditReasonCode(string Value)
     public static readonly AuditReasonCode LastAdministrator = new("LastAdministrator");
     public static readonly AuditReasonCode ClientEnabled = new("ClientEnabled");
     public static readonly AuditReasonCode ProtectedResource = new("ProtectedResource");
-    public static readonly AuditReasonCode SecretRequired = new("SecretRequired");
     public static readonly AuditReasonCode Expired = new("Expired");
     public static readonly AuditReasonCode WrongContext = new("WrongContext");
     public static readonly AuditReasonCode PersistenceFailure = new("PersistenceFailure");
