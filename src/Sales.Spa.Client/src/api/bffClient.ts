@@ -221,15 +221,6 @@ export async function getCatalogPage(options?: CatalogPageOptions): Promise<Cata
   return { items, nextCursor };
 }
 
-export async function getCatalogItems(
-  optionsOrSignal?: CatalogPageOptions | AbortSignal
-): Promise<CatalogItem[]> {
-  const options =
-    optionsOrSignal instanceof AbortSignal ? { signal: optionsOrSignal } : optionsOrSignal;
-  const page = await getCatalogPage(options);
-  return page.items;
-}
-
 function buildOrdersPath(options?: OrdersPageOptions): string {
   const params = new URLSearchParams();
   params.set('limit', String(options?.limit ?? DEFAULT_ORDERS_PAGE_LIMIT));

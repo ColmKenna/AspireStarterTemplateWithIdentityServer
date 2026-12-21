@@ -34,17 +34,6 @@ public sealed class SalesPublicApiClient(HttpClient httpClient, IMemoryCache? me
     private static readonly object ApiInfoCacheKey = new();
     private static readonly ConditionalWeakTable<IMemoryCache, SemaphoreSlim> ApiInfoSingleFlightLocks = new();
 
-    public Task<ApiCallResult<IReadOnlyList<CatalogItemDto>>> GetCatalogItemsAsync(CancellationToken cancellationToken) =>
-        GetCatalogItemsAsync(DefaultCatalogPageLimit, cursor: null, cancellationToken);
-
-    public async Task<ApiCallResult<IReadOnlyList<CatalogItemDto>>> GetCatalogItemsAsync(
-        int limit,
-        string? cursor = null,
-        CancellationToken cancellationToken = default) =>
-        SalesApiClientHelper.UnwrapItems(
-            await GetCatalogPageAsync(limit, cursor, cancellationToken),
-            static page => page.Items);
-
     public Task<ApiCallResult<CatalogPageDto>> GetCatalogPageAsync(
         int limit = DefaultCatalogPageLimit,
         string? cursor = null,
