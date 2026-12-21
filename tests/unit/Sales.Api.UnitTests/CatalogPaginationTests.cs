@@ -143,6 +143,100 @@ public sealed class CatalogPaginationTests(ITestOutputHelper output)
             Assert.True(StringComparer.OrdinalIgnoreCase.Compare(allSkus[i - 1], allSkus[i]) < 0);
     }
 
+    [Fact]
+    public async Task Should_KeepPaginatedReadsSortedNonStallingAndResolvableById_When_ConcurrentWritesRun()
+    {
+        var store = new InMemoryCatalogStore();
+        const int initialItems = 150;
+        for (int i = 0; i < initialItems; i++)
+            Assert.False(store.TryAdd($"SKU-INIT-{i:D4}", $"Initial {i}", 10m + i).IsDuplicateSku);
+
+        const int writerCount = 4;
+        const int itemsPerWriter = 100;
+        const int readerCount = 4;
+        using var startGate = new ManualResetEventSlim(false);
+        using var writersDone = new CancellationTokenSource();
+        long totalPagesRead = 0;
+
+        Task[] writers = Enumerable.Range(0, writerCount)
+            .Select(writerId => Task.Run(() =>
+            {
+                startGate.Wait();
+                for (int i = 0; i < itemsPerWriter; i++)
+                {
+                    int sequence = (itemsPerWriter - i) * 10 + writerId;
+                    CatalogCreateResult result = store.TryAdd(
+                        $"SKU-LIVE-{sequence:D5}",
+                        $"Live Item {writerId}-{i}",
+                        25m + i);
+                    Assert.False(result.IsDuplicateSku);
+                    Assert.NotNull(result.Item);
+                }
+            }))
+            .ToArray();
+
+        Task[] readers = Enumerable.Range(0, readerCount)
+            .Select(_ => Task.Run(async () =>
+            {
+                startGate.Wait();
+                int iterations = 0;
+                while (!writersDone.Token.IsCancellationRequested || iterations < 10)
+                {
+                    string? cursor = null;
+                    string? previousLastSku = null;
+                    for (int pageIndex = 0; pageIndex < 4; pageIndex++)
+                    {
+                        CatalogPage page = store.List(limit: 25, cursor: cursor);
+                        AssertAscendingSkus(page.Items);
+                        if (previousLastSku is not null && page.Items.Count > 0)
+                        {
+                            Assert.True(
+                                StringComparer.OrdinalIgnoreCase.Compare(previousLastSku, page.Items[0].Sku) < 0,
+                                $"Expected cursor boundary '{previousLastSku}' to precede '{page.Items[0].Sku}'.");
+                        }
+
+                        foreach (CatalogItemSummary item in page.Items)
+                        {
+                            CatalogItemSummary? resolved = await store.FindByIdAsync(item.Id);
+                            Assert.NotNull(resolved);
+                            Assert.Equal(item, resolved);
+                        }
+
+                        Interlocked.Increment(ref totalPagesRead);
+                        if (page.NextCursor is null)
+                            break;
+
+                        previousLastSku = page.Items[^1].Sku;
+                        cursor = page.NextCursor;
+                    }
+
+                    iterations++;
+                }
+            }))
+            .ToArray();
+
+        startGate.Set();
+        await Task.WhenAll(writers).WaitAsync(TimeSpan.FromSeconds(15));
+        writersDone.Cancel();
+        await Task.WhenAll(readers).WaitAsync(TimeSpan.FromSeconds(15));
+
+        Assert.True(Volatile.Read(ref totalPagesRead) >= readerCount * 10);
+
+        List<string> finalSkus = [];
+        string? sweepCursor = null;
+        do
+        {
+            CatalogPage page = store.List(limit: InMemoryCatalogStore.MaxPageLimit, cursor: sweepCursor);
+            finalSkus.AddRange(page.Items.Select(item => item.Sku));
+            sweepCursor = page.NextCursor;
+        } while (sweepCursor is not null);
+
+        Assert.Equal(3 + initialItems + writerCount * itemsPerWriter, finalSkus.Count);
+        Assert.Equal(finalSkus.Count, finalSkus.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        for (int i = 1; i < finalSkus.Count; i++)
+            Assert.True(StringComparer.OrdinalIgnoreCase.Compare(finalSkus[i - 1], finalSkus[i]) < 0);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
@@ -227,6 +321,123 @@ public sealed class CatalogPaginationTests(ITestOutputHelper output)
         Assert.InRange(largeNextPageBytes, 0, indexedNextPageBytes + iterations * 64L);
     }
 
+    [Fact]
+    [Trait("Category", "Benchmark")]
+    public void Should_IncreaseConcurrentPaginatedReadThroughput_When_LockFreeReadersRunWithConcurrentWriters()
+    {
+        const int initialCatalogSize = 2_000;
+        const int pageLimit = InMemoryCatalogStore.MaxPageLimit;
+        int readerCount = Math.Clamp(Environment.ProcessorCount, 2, 4);
+        TimeSpan duration = TimeSpan.FromMilliseconds(200);
+
+        var lockedStore = new BaselineLockedCatalogStore();
+        var lockFreeStore = new InMemoryCatalogStore();
+
+        for (int i = 0; i < initialCatalogSize - 3; i++)
+        {
+            string sku = $"SKU-{i + 1000:D5}";
+            string name = $"Catalog Product {i + 1000}";
+            decimal price = 19.99m + (i % 100);
+            lockedStore.TryAdd(sku, name, price);
+            lockFreeStore.TryAdd(sku, name, price);
+        }
+
+        // Warm up JIT
+        CatalogPage lockedWarm = lockedStore.List(limit: pageLimit);
+        _ = lockedStore.List(limit: pageLimit, cursor: lockedWarm.NextCursor);
+        CatalogPage lockFreeWarm = lockFreeStore.List(limit: pageLimit);
+        _ = lockFreeStore.List(limit: pageLimit, cursor: lockFreeWarm.NextCursor);
+
+        (long lockedReads, long lockedWrites, TimeSpan lockedElapsed) = MeasureConcurrentThroughput(
+            readerCount,
+            duration,
+            cursor => lockedStore.List(limit: pageLimit, cursor: cursor),
+            seq => lockedStore.TryAdd($"SKU-W-{seq:D6}", $"Write {seq}", 29.99m));
+
+        (long lockFreeReads, long lockFreeWrites, TimeSpan lockFreeElapsed) = MeasureConcurrentThroughput(
+            readerCount,
+            duration,
+            cursor => lockFreeStore.List(limit: pageLimit, cursor: cursor),
+            seq => lockFreeStore.TryAdd($"SKU-W-{seq:D6}", $"Write {seq}", 29.99m));
+
+        double lockedReadsPerSec = lockedReads / lockedElapsed.TotalSeconds;
+        double lockFreeReadsPerSec = lockFreeReads / lockFreeElapsed.TotalSeconds;
+        double speedup = lockedReadsPerSec > 0 ? lockFreeReadsPerSec / lockedReadsPerSec : double.PositiveInfinity;
+
+        output.WriteLine($"Concurrent paginated reads ({readerCount} readers + 1 writer, {initialCatalogSize:N0} initial items, pageLimit={pageLimit}):");
+        output.WriteLine($"  Locked baseline : {lockedReads:N0} reads ({lockedReadsPerSec:N0} reads/s), {lockedWrites:N0} writes in {lockedElapsed.TotalMilliseconds:F1} ms");
+        output.WriteLine($"  Lock-free store : {lockFreeReads:N0} reads ({lockFreeReadsPerSec:N0} reads/s), {lockFreeWrites:N0} writes in {lockFreeElapsed.TotalMilliseconds:F1} ms");
+        output.WriteLine($"  Speedup         : {speedup:F2}x");
+
+        Assert.True(lockFreeReads > 0, "Expected lock-free store to complete reads.");
+        Assert.True(lockFreeWrites > 0, "Expected lock-free store to complete concurrent writes.");
+        Assert.True(
+            lockFreeReadsPerSec > lockedReadsPerSec,
+            $"Expected lock-free throughput ({lockFreeReadsPerSec:N0} reads/s) to exceed locked baseline ({lockedReadsPerSec:N0} reads/s).");
+    }
+
+    private static (long TotalReads, long TotalWrites, TimeSpan Elapsed) MeasureConcurrentThroughput(
+        int readerCount,
+        TimeSpan duration,
+        Func<string?, CatalogPage> readPage,
+        Action<int> writeItem)
+    {
+        using var ready = new CountdownEvent(readerCount + 1);
+        using var startGate = new ManualResetEventSlim(false);
+        int stop = 0;
+        long totalReads = 0;
+        long totalWrites = 0;
+
+        Thread[] workers = new Thread[readerCount + 1];
+        for (int r = 0; r < readerCount; r++)
+        {
+            workers[r] = new Thread(() =>
+            {
+                ready.Signal();
+                startGate.Wait();
+                long localReads = 0;
+                while (Volatile.Read(ref stop) == 0)
+                {
+                    CatalogPage firstPage = readPage(null);
+                    localReads++;
+                    if (firstPage.NextCursor is not null)
+                    {
+                        _ = readPage(firstPage.NextCursor);
+                        localReads++;
+                    }
+                }
+
+                Interlocked.Add(ref totalReads, localReads);
+            }) { IsBackground = true };
+        }
+
+        workers[readerCount] = new Thread(() =>
+        {
+            ready.Signal();
+            startGate.Wait();
+            int seq = 0;
+            while (Volatile.Read(ref stop) == 0)
+            {
+                writeItem(seq++);
+                Interlocked.Increment(ref totalWrites);
+            }
+        }) { IsBackground = true };
+
+        foreach (Thread worker in workers)
+            worker.Start();
+
+        ready.Wait();
+        long startTimestamp = Stopwatch.GetTimestamp();
+        startGate.Set();
+        Thread.Sleep(duration);
+        Volatile.Write(ref stop, 1);
+        foreach (Thread worker in workers)
+            worker.Join();
+        TimeSpan elapsed = Stopwatch.GetElapsedTime(startTimestamp);
+
+        return (Volatile.Read(ref totalReads), Volatile.Read(ref totalWrites), elapsed);
+    }
+
     private static (TimeSpan Elapsed, long AllocatedBytes) Measure(int iterations, Action action)
     {
         long bytesBefore = GC.GetAllocatedBytesForCurrentThread();
@@ -266,5 +477,119 @@ public sealed class CatalogPaginationTests(ITestOutputHelper output)
 
         public IReadOnlyList<CatalogItemSummary> List() =>
             _items.Values.OrderBy(item => item.Sku, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    /// <summary>
+    ///     Replicates the pre-fix locked paginated read implementation for concurrent throughput benchmarking.
+    /// </summary>
+    private sealed class BaselineLockedCatalogStore
+    {
+        private readonly ConcurrentDictionary<Guid, CatalogItemSummary> _items = new();
+        private readonly Lock _skuGate = new();
+        private readonly HashSet<string> _skus = new(StringComparer.OrdinalIgnoreCase);
+        private CatalogItemSummary[] _sortedItems = [];
+
+        public BaselineLockedCatalogStore()
+        {
+            CatalogItemSummary[] seed =
+            [
+                new CatalogItemSummary(InMemoryCatalogStore.StarterPackId, "SKU-100", "Sales Starter Pack", 49.00m),
+                new CatalogItemSummary(InMemoryCatalogStore.ProLicenseId, "SKU-200", "Sales Pro Seat", 149.00m),
+                new CatalogItemSummary(InMemoryCatalogStore.EnterpriseSupportId, "SKU-300", "Enterprise Support Add-On", 499.00m),
+            ];
+            foreach (CatalogItemSummary item in seed)
+            {
+                _items.TryAdd(item.Id, item);
+                _skus.Add(item.Sku);
+            }
+            Array.Sort(seed, static (left, right) => StringComparer.OrdinalIgnoreCase.Compare(left.Sku, right.Sku));
+            _sortedItems = seed;
+        }
+
+        public CatalogPage List(int? limit, string? cursor = null)
+        {
+            int effectiveLimit = limit ?? InMemoryCatalogStore.DefaultPageLimit;
+            InMemoryCatalogStore.CatalogCursor? parsedCursor = null;
+            if (cursor is not null)
+            {
+                if (!InMemoryCatalogStore.TryParseCursor(cursor, out InMemoryCatalogStore.CatalogCursor decoded))
+                    throw new ArgumentException("Cursor is invalid.", nameof(cursor));
+
+                parsedCursor = decoded;
+            }
+
+            lock (_skuGate)
+            {
+                int startIndex = parsedCursor.HasValue
+                    ? FindInsertIndex(_sortedItems, parsedCursor.Value.Sku)
+                    : 0;
+
+                if (startIndex >= _sortedItems.Length)
+                    return new CatalogPage([], null);
+
+                int take = Math.Min(effectiveLimit, _sortedItems.Length - startIndex);
+                var items = new CatalogItemSummary[take];
+                for (int i = 0; i < take; i++)
+                    items[i] = _sortedItems[startIndex + i];
+
+                int lastReturnedIndex = startIndex + take - 1;
+                string? nextCursor = lastReturnedIndex < _sortedItems.Length - 1
+                    ? EncodeCursor(_sortedItems[lastReturnedIndex].Sku)
+                    : null;
+
+                return new CatalogPage(items, nextCursor);
+            }
+        }
+
+        public void TryAdd(string sku, string name, decimal unitPrice)
+        {
+            string normalizedSku = sku.Trim().ToUpperInvariant();
+            string normalizedName = name.Trim();
+
+            lock (_skuGate)
+            {
+                if (_skus.Contains(normalizedSku))
+                    return;
+
+                var created = new CatalogItemSummary(Guid.NewGuid(), normalizedSku, normalizedName, unitPrice);
+                CatalogItemSummary[] currentItems = _sortedItems;
+                int insertIndex = FindInsertIndex(currentItems, normalizedSku);
+                var nextItems = new CatalogItemSummary[currentItems.Length + 1];
+                if (insertIndex > 0)
+                    Array.Copy(currentItems, 0, nextItems, 0, insertIndex);
+
+                nextItems[insertIndex] = created;
+                if (insertIndex < currentItems.Length)
+                    Array.Copy(currentItems, insertIndex, nextItems, insertIndex + 1, currentItems.Length - insertIndex);
+
+                _items[created.Id] = created;
+                _skus.Add(normalizedSku);
+                _sortedItems = nextItems;
+            }
+        }
+
+        private static int FindInsertIndex(CatalogItemSummary[] items, string sku)
+        {
+            int low = 0;
+            int high = items.Length;
+            while (low < high)
+            {
+                int mid = low + ((high - low) >> 1);
+                if (StringComparer.OrdinalIgnoreCase.Compare(items[mid].Sku, sku) <= 0)
+                    low = mid + 1;
+                else
+                    high = mid;
+            }
+
+            return low;
+        }
+
+        private static string EncodeCursor(string sku)
+        {
+            byte[] payload = new byte[1 + Encoding.UTF8.GetByteCount(sku)];
+            payload[0] = 1;
+            Encoding.UTF8.GetBytes(sku.AsSpan(), payload.AsSpan(1));
+            return Base64Url.EncodeToString(payload);
+        }
     }
 }

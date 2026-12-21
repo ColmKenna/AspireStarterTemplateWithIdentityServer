@@ -45,7 +45,7 @@ internal sealed class InMemoryCatalogStore : ICatalogItemLookup
         }
 
         Array.Sort(items, static (left, right) => StringComparer.OrdinalIgnoreCase.Compare(left.Sku, right.Sku));
-        _sortedItems = items;
+        Volatile.Write(ref _sortedItems, items);
     }
 
     public CatalogPage List(int? limit, string? cursor = null)
@@ -63,27 +63,26 @@ internal sealed class InMemoryCatalogStore : ICatalogItemLookup
             parsedCursor = decoded;
         }
 
-        lock (_skuGate)
-        {
-            int startIndex = parsedCursor.HasValue
-                ? FindInsertIndex(_sortedItems, parsedCursor.Value.Sku)
-                : 0;
+        CatalogItemSummary[] snapshot = Volatile.Read(ref _sortedItems);
 
-            if (startIndex >= _sortedItems.Length)
-                return new CatalogPage([], null);
+        int startIndex = parsedCursor.HasValue
+            ? FindInsertIndex(snapshot, parsedCursor.Value.Sku)
+            : 0;
 
-            int take = Math.Min(effectiveLimit, _sortedItems.Length - startIndex);
-            var items = new CatalogItemSummary[take];
-            for (int i = 0; i < take; i++)
-                items[i] = _sortedItems[startIndex + i];
+        if (startIndex >= snapshot.Length)
+            return new CatalogPage([], null);
 
-            int lastReturnedIndex = startIndex + take - 1;
-            string? nextCursor = lastReturnedIndex < _sortedItems.Length - 1
-                ? EncodeCursor(_sortedItems[lastReturnedIndex].Sku)
-                : null;
+        int take = Math.Min(effectiveLimit, snapshot.Length - startIndex);
+        var items = new CatalogItemSummary[take];
+        for (int i = 0; i < take; i++)
+            items[i] = snapshot[startIndex + i];
 
-            return new CatalogPage(items, nextCursor);
-        }
+        int lastReturnedIndex = startIndex + take - 1;
+        string? nextCursor = lastReturnedIndex < snapshot.Length - 1
+            ? EncodeCursor(snapshot[lastReturnedIndex].Sku)
+            : null;
+
+        return new CatalogPage(items, nextCursor);
     }
 
     public Task<CatalogItemSummary?> FindByIdAsync(Guid id, CancellationToken cancellationToken = default)
@@ -115,7 +114,7 @@ internal sealed class InMemoryCatalogStore : ICatalogItemLookup
 
             _items[created.Id] = created;
             _skus.Add(normalizedSku);
-            _sortedItems = nextItems;
+            Volatile.Write(ref _sortedItems, nextItems);
             return CatalogCreateResult.Created(created);
         }
     }
