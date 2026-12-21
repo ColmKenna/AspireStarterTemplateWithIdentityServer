@@ -8,6 +8,9 @@
  *     (table, rowgroup, row, columnheader, cell), visually hiding <thead> instead of display:none
  *     so column headers stay in the accessibility tree, and marking .small-screen-only visual
  *     labels aria-hidden="true" to avoid duplicate screen reader announcements.
+ *  4. Switch table and tbody to display: block (width: 100%) below mobile-breakpoint and allow
+ *     td and td span.content to shrink and wrap long tokens (min-width: 0; max-width: 100%;
+ *     overflow-wrap: anywhere) for WCAG SC 1.4.10 Reflow without horizontal scrolling.
  * Based on @colmkenna/ck-responsive-table-webcomponent 1.0.1. Preserve these changes on upgrade.
  */
 // global utilities (no @media here) — kept small and shared
@@ -70,10 +73,19 @@ class CkResponsiveTable extends HTMLElement {
         // generate and inject scoped mobile CSS that uses the user-provided breakpoint
         const perTableCSS = `
       @media (max-width: ${breakpoint}) {
-        /* mobile-align utility classes (scoped) */
+        /* LOCAL ACCESSIBILITY PATCH: Switch table and tbody to block layout below the mobile
+           breakpoint and wrap long tokens in td/span.content (WCAG SC 1.4.10 Reflow).
+           Explicit ARIA table roles on generated elements preserve screen reader navigation. */
         .${scopeClass} {
           position: relative;
+          display: block;
+          width: 100%;
         }
+        .${scopeClass} tbody {
+          display: block;
+          width: 100%;
+        }
+        /* mobile-align utility classes (scoped) */
         .${scopeClass} .mobile-align-left { text-align: left; }
         .${scopeClass} .mobile-align-center { text-align: center; }
         .${scopeClass} .mobile-align-right { text-align: right; }
@@ -81,7 +93,15 @@ class CkResponsiveTable extends HTMLElement {
         .${scopeClass} td {
           display: flex;
           flex-direction: column;
+          min-width: 0;
+          max-width: 100%;
+          overflow-wrap: anywhere;
           border: none !important;
+        }
+        .${scopeClass} td span.content {
+          min-width: 0;
+          max-width: 100%;
+          overflow-wrap: anywhere;
         }
         .${scopeClass}.table-bordered td,
         .${scopeClass}.table-bordered th {
@@ -91,6 +111,8 @@ class CkResponsiveTable extends HTMLElement {
           padding: 0.25rem;
           display: flex;
           flex-direction: column;
+          width: 100%;
+          box-sizing: border-box;
           border-bottom: 1px solid var(--colour-border, #DDDDDD);
         }
         .${scopeClass} tr:last-child {

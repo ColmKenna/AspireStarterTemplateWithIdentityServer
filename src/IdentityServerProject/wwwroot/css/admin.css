@@ -523,6 +523,7 @@ body.collapsed .main {
     font-size: 3rem;
     font-weight: 800;
     letter-spacing: -1px;
+    overflow-wrap: anywhere;
 }
 
 .page-sub {
@@ -531,6 +532,7 @@ body.collapsed .main {
     color: #3a4149;
     font-weight: 400;
     max-width: 900px;
+    overflow-wrap: anywhere;
 }
 
 /* Note: .placeholder removed (superseded by .empty-state) */
@@ -579,7 +581,7 @@ body.collapsed .main {
 /* 768px is the console's mobile breakpoint. Custom properties cannot be used in a media
    condition and there is no build step, so it stays a literal — but it is a literal in
    several places at once. Changing it means all of:
-     - the three @media (max-width: 768px) blocks in this file
+     - the @media (max-width: 768px) blocks in this file
      - MOBILE_BREAKPOINT in wwwroot/js/admin.js
      - mobile-breakpoint="768px" on eleven <ck-responsive-table> elements, which is not
        droppable: the vendored component defaults to 600px, so each attribute is load-bearing. */
@@ -674,6 +676,12 @@ body.collapsed .main {
     justify-content: space-between;
     gap: 24px;
     flex-wrap: wrap;
+}
+
+.page-header > *,
+.editor-header > * {
+    min-width: 0;
+    max-width: 100%;
 }
 
 .panel {
@@ -797,6 +805,8 @@ ck-responsive-col.actions-cell {
     border-radius: 6px;
     padding: 3px 8px;
     font-size: .88rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 /* Neutral count pill used in table cells (e.g. "3 clients", "2 scopes"). */
@@ -961,6 +971,7 @@ ck-responsive-col.actions-cell {
     color: #0f172a;
     letter-spacing: -0.5px;
     line-height: 1.2;
+    overflow-wrap: anywhere;
 }
 
 .client-id-badge {
@@ -971,16 +982,20 @@ ck-responsive-col.actions-cell {
     padding: 4px 10px;
     border-radius: 6px;
     border: 1px solid #e2e8f0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
 }
 
 .hero-actions-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 12px;
 }
 
 .hero-tags-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 12px;
     margin-top: 14px;
@@ -1037,6 +1052,7 @@ ck-responsive-col.actions-cell {
     background: var(--bg);
     padding: 24px 28px;
     margin-top: 0;
+    min-width: 0;
 }
 
 .card-header {
@@ -1084,9 +1100,15 @@ ck-responsive-col.actions-cell {
 .field-group {
     line-height: 1.5;
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     padding: 8px 0;
     border-bottom: 1px solid var(--line-soft);
+}
+
+.field-group > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .field-label {
@@ -1098,6 +1120,8 @@ ck-responsive-col.actions-cell {
 
 .field-value {
     color: #334155;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .text-muted {
@@ -1120,6 +1144,8 @@ ck-responsive-col.actions-cell {
     font-size: 0.88rem;
     padding: 3px 8px;
     border-radius: 6px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
 }
 
 .card-footer {
@@ -1314,6 +1340,7 @@ ck-responsive-col.actions-cell {
 
 .modal-actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 10px;
     margin-top: 6px;
@@ -1445,6 +1472,8 @@ ck-responsive-col.actions-cell {
     font-size: 0.92rem;
     color: var(--ink);
     cursor: pointer;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .btn-sm {
@@ -1483,6 +1512,7 @@ ck-responsive-col.actions-cell {
 
 .form-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
 }
 
@@ -1695,13 +1725,13 @@ ck-responsive-col.actions-cell {
 /* ============ Presets and Form Grids ============ */
 .preset-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
     gap: 12px;
 }
 
 .checkbox-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
     gap: 12px;
     margin-top: 16px;
 }
@@ -1739,7 +1769,7 @@ ck-responsive-col.actions-cell {
 
 .filter-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
     flex: 1 1 640px;
     min-width: 0;
     gap: 12px;
@@ -1758,6 +1788,7 @@ ck-responsive-col.actions-cell {
 
 .filter-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
 }
@@ -2282,7 +2313,7 @@ ck-responsive-col.actions-cell {
 }
 
 .preset-grid-wide {
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
     gap: 14px;
 }
 
@@ -2292,7 +2323,7 @@ ck-responsive-col.actions-cell {
 
 .scope-checkbox-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
     gap: 10px;
 }
 
@@ -2304,6 +2335,8 @@ ck-responsive-col.actions-cell {
     border: 1px solid var(--border-control);
     border-radius: 4px;
     cursor: pointer;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .scope-checkbox-disabled {
@@ -2338,14 +2371,23 @@ ck-responsive-col.actions-cell {
 
 .role-list-item {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
+    gap: 8px 12px;
     padding: 10px 0;
     border-bottom: 1px solid var(--line-soft);
 }
 
+.role-list-item > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
 .role-name {
     font-weight: 500;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .user-detail-subheading {
@@ -2426,7 +2468,7 @@ ck-responsive-col.actions-cell {
 
 .diagnostics-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
     gap: 14px;
 }
 
@@ -2458,10 +2500,16 @@ ck-responsive-col.actions-cell {
 
 .diagnostic-list-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 12px;
     padding: 8px 0;
     border-bottom: 1px solid var(--line-soft);
+}
+
+.diagnostic-list-row > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .field-label-wide {
@@ -2539,6 +2587,31 @@ ck-responsive-col.actions-cell {
 
 .user-username {
     font-weight: 600;
+}
+
+/* ============ Mobile Reflow Overrides (WCAG 2.2 SC 1.4.10) ============ */
+/* Placed after base card, panel, and field-label rules so mobile padding and
+   min-width relaxations win the cascade at <= 768px without changing desktop. */
+@media (max-width: 768px) {
+    :root {
+        --tab-panel-padding: 12px 12px 16px;
+    }
+
+    .panel-padded,
+    .detail-card,
+    .deactivate-card,
+    .editor-panel {
+        padding: 16px 14px;
+    }
+
+    .hero-card {
+        padding: 20px 16px;
+    }
+
+    .field-label,
+    .field-label-wide {
+        min-width: 0;
+    }
 }
 
 /* ============ Reduced Motion ============ */
