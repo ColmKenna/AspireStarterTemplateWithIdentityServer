@@ -80,16 +80,11 @@ public sealed class EditorModel : PageModel
         if (Tab == EditorTab.Scopes)
             await LoadAttachableScopeNamesAsync(editor.Scopes, cancellationToken);
 
-        string? handle = SecretRevealHandle;
-        if (!string.IsNullOrEmpty(handle))
-        {
-            SecretRevealConsumeResult reveal = await _secretRevealService.ConsumeAsync(
-                new SecretRevealTarget(SecretRevealPurpose.ApiResourceSecretGenerated, ResourceName),
-                Services.SecretReveals.SecretRevealHandle.Create(handle),
-                cancellationToken);
-            if (reveal.Status == SecretRevealConsumeStatus.Revealed)
-                GeneratedSecret = reveal.Plaintext;
-        }
+        GeneratedSecret = await _secretRevealService.TryConsumePlaintextAsync(
+            SecretRevealPurpose.ApiResourceSecretGenerated,
+            ResourceName,
+            SecretRevealHandle,
+            cancellationToken);
 
         return Page();
     }
@@ -130,11 +125,12 @@ public sealed class EditorModel : PageModel
         if (!result.Success)
             return await RedisplayWithErrorsAsync(result.Errors, EditorTab.Secrets, cancellationToken);
 
-        SecretRevealTicket ticket = await _secretRevealService.IssueAsync(
-            new SecretRevealTarget(SecretRevealPurpose.ApiResourceSecretGenerated, ResourceName),
-            result.PlaintextSecret!,
-            cancellationToken);
-        SecretRevealHandle = ticket.Handle;
+        if (await _secretRevealService.IssueHandleAsync(
+                SecretRevealPurpose.ApiResourceSecretGenerated,
+                ResourceName,
+                result.PlaintextSecret,
+                cancellationToken) is { } handle)
+            SecretRevealHandle = handle;
         return RedirectToEditorTab(EditorTab.Secrets);
     }
 

@@ -33,15 +33,11 @@ public sealed class CreateModel(
         AvailablePresets = _clientPresetService.GetAvailablePresets();
         await LoadAvailableScopesAsync(cancellationToken);
 
-        string? handle = SecretRevealHandle;
-        if (!string.IsNullOrEmpty(handle) && !string.IsNullOrWhiteSpace(clientId))
-        {
-            SecretRevealConsumeResult reveal = await _secretRevealService.ConsumeAsync(
-                new SecretRevealTarget(SecretRevealPurpose.ClientCreated, clientId),
-                Services.SecretReveals.SecretRevealHandle.Create(handle), cancellationToken);
-            if (reveal.Status == SecretRevealConsumeStatus.Revealed)
-                CreatedSecret = reveal.Plaintext;
-        }
+        CreatedSecret = await _secretRevealService.TryConsumePlaintextAsync(
+            SecretRevealPurpose.ClientCreated,
+            clientId,
+            SecretRevealHandle,
+            cancellationToken);
 
         CreatedClientId = clientId;
 
@@ -70,14 +66,12 @@ public sealed class CreateModel(
             return Page();
         }
 
-        if (!string.IsNullOrEmpty(result.PlaintextSecret))
-        {
-            SecretRevealTicket ticket = await _secretRevealService.IssueAsync(
-                new SecretRevealTarget(SecretRevealPurpose.ClientCreated, result.ClientId!),
+        if (await _secretRevealService.IssueHandleAsync(
+                SecretRevealPurpose.ClientCreated,
+                result.ClientId!,
                 result.PlaintextSecret,
-                cancellationToken);
-            SecretRevealHandle = ticket.Handle;
-        }
+                cancellationToken) is { } handle)
+            SecretRevealHandle = handle;
 
         return RedirectToPage("./Create", new { clientId = result.ClientId });
     }

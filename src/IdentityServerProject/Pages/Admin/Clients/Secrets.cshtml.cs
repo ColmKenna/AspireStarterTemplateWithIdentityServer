@@ -41,15 +41,11 @@ public sealed class SecretsModel(
         if (string.IsNullOrWhiteSpace(Id))
             return NotFound();
 
-        string? handle = SecretRevealHandle;
-        if (!string.IsNullOrEmpty(handle))
-        {
-            SecretRevealConsumeResult reveal = await _secretRevealService.ConsumeAsync(
-                new SecretRevealTarget(SecretRevealPurpose.ClientSecretGenerated, Id),
-                Services.SecretReveals.SecretRevealHandle.Create(handle), cancellationToken);
-            if (reveal.Status == SecretRevealConsumeStatus.Revealed)
-                GeneratedSecret = reveal.Plaintext;
-        }
+        GeneratedSecret = await _secretRevealService.TryConsumePlaintextAsync(
+            SecretRevealPurpose.ClientSecretGenerated,
+            Id,
+            SecretRevealHandle,
+            cancellationToken);
 
         ClientSecretsModel? secrets =
             await _clientSecretsService.GetClientSecretsAsync(ClientId.Create(Id), cancellationToken);
@@ -85,14 +81,12 @@ public sealed class SecretsModel(
             return await LoadPageAsync(cancellationToken);
         }
 
-        if (!string.IsNullOrEmpty(result.PlaintextSecret))
-        {
-            SecretRevealTicket ticket = await _secretRevealService.IssueAsync(
-                new SecretRevealTarget(SecretRevealPurpose.ClientSecretGenerated, Id),
+        if (await _secretRevealService.IssueHandleAsync(
+                SecretRevealPurpose.ClientSecretGenerated,
+                Id,
                 result.PlaintextSecret,
-                cancellationToken);
-            SecretRevealHandle = ticket.Handle;
-        }
+                cancellationToken) is { } handle)
+            SecretRevealHandle = handle;
 
         return RedirectToPage(new { id = Id });
     }
