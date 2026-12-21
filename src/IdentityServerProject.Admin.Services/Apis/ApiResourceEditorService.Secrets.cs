@@ -53,7 +53,7 @@ public sealed partial class ApiResourceEditorService
             return ApiResourceAddSecretResult.ValidationFailure(errors);
         }
 
-        ApiResource? entity = await LoadResourceAsync(name, false, cancellationToken);
+        ApiResource? entity = await LoadTrackedResourceAsync(name, cancellationToken);
         if (entity is null)
         {
             await _audit.AuditDeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.NotFound, name, name,
@@ -65,6 +65,7 @@ public sealed partial class ApiResourceEditorService
         {
             string plaintextSecret = CryptoRandom.CreateUniqueId();
 
+            entity.Secrets ??= [];
             entity.Secrets.Add(new ApiResourceSecret
             {
                 Description = description,
@@ -106,7 +107,7 @@ public sealed partial class ApiResourceEditorService
         CancellationToken cancellationToken = default)
     {
         name = name?.Trim() ?? string.Empty;
-        ApiResource? entity = await LoadResourceAsync(name, false, cancellationToken);
+        ApiResource? entity = await LoadTrackedResourceWithSecretAsync(name, secretId, cancellationToken);
         ApiResourceSecret? secret = entity?.Secrets.FirstOrDefault(s => s.Id == secretId);
         if (entity is null || secret is null)
             return await DenyRevokeSecretNotFoundAsync(name, secretId, cancellationToken);
