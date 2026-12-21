@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -361,5 +362,106 @@ public sealed class SalesWebIntegrationTests
         Assert.Equal("/Orders", response.Headers.Location?.OriginalString);
         Assert.Contains("Order 22222222-2222-2222-2222-222222222201 created for Sales Starter Pack.",
             await client.GetStringAsync(response.Headers.Location));
+    }
+
+    [Theory]
+    [InlineData("br, gzip", "br")]
+    [InlineData("gzip", "gzip")]
+    public async Task Should_ReturnCompressedSiteCssWithVaryHeaderAndReducedSize_When_AcceptEncodingIsSent(
+        string acceptEncoding,
+        string expectedEncoding)
+    {
+        await using WebApplicationFactory<SalesWebEntryPoint> factory = CreateWebFactory();
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+
+        using HttpResponseMessage rawResponse = await client.GetAsync("/css/site.css");
+        Assert.Equal(HttpStatusCode.OK, rawResponse.StatusCode);
+        byte[] rawBytes = await rawResponse.Content.ReadAsByteArrayAsync();
+        Assert.True(rawBytes.Length >= 4_000, $"Unexpected raw site.css size: {rawBytes.Length} B");
+
+        using HttpRequestMessage request = new(HttpMethod.Get, "/css/site.css");
+        request.Headers.AcceptEncoding.ParseAdd(acceptEncoding);
+
+        using HttpResponseMessage response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/css", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal([expectedEncoding], [.. response.Content.Headers.ContentEncoding]);
+        Assert.Contains("Accept-Encoding", response.Headers.Vary, StringComparer.OrdinalIgnoreCase);
+
+        byte[] compressedBytes = await response.Content.ReadAsByteArrayAsync();
+        Assert.True(
+            compressedBytes.Length <= 2_000,
+            $"Expected compressed site.css ({expectedEncoding}) <= 2 KB, got {compressedBytes.Length} B.");
+
+        byte[] decompressedBytes = expectedEncoding == "br"
+            ? DecompressBrotli(compressedBytes)
+            : DecompressGzip(compressedBytes);
+        Assert.Equal(rawBytes, decompressedBytes);
+    }
+
+    [Theory]
+    [InlineData("/css/site.css?v=test-version-token", "public, max-age=31536000, immutable")]
+    [InlineData("/css/site.css", "no-cache")]
+    [InlineData("/css/site.css?v=", "no-cache")]
+    [InlineData("/css/site.css?v=%20", "no-cache")]
+    public async Task Should_SetVersionAwareCacheControl_When_RequestingSiteCss(
+        string requestPath,
+        string expectedCacheControl)
+    {
+        await using WebApplicationFactory<SalesWebEntryPoint> factory = CreateWebFactory();
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+
+        using HttpResponseMessage response = await client.GetAsync(requestPath);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(expectedCacheControl, string.Join(", ", response.Headers.GetValues("Cache-Control")));
+    }
+
+    [Theory]
+    [InlineData("/", false)]
+    [InlineData("/Orders", true)]
+    public async Task Should_KeepDynamicHtmlResponsesUncompressed_When_AcceptEncodingIsSent(
+        string pagePath,
+        bool authenticateUser)
+    {
+        await using WebApplicationFactory<SalesWebEntryPoint> factory = CreateWebFactory(authenticateUser);
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+
+        using HttpRequestMessage request = new(HttpMethod.Get, pagePath);
+        request.Headers.AcceptEncoding.ParseAdd("br, gzip");
+
+        using HttpResponseMessage response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+        Assert.Empty(response.Content.Headers.ContentEncoding);
+    }
+
+    private static byte[] DecompressBrotli(byte[] compressed)
+    {
+        using MemoryStream input = new(compressed);
+        using BrotliStream brotli = new(input, CompressionMode.Decompress);
+        using MemoryStream output = new();
+        brotli.CopyTo(output);
+        return output.ToArray();
+    }
+
+    private static byte[] DecompressGzip(byte[] compressed)
+    {
+        using MemoryStream input = new(compressed);
+        using GZipStream gzip = new(input, CompressionMode.Decompress);
+        using MemoryStream output = new();
+        gzip.CopyTo(output);
+        return output.ToArray();
     }
 }

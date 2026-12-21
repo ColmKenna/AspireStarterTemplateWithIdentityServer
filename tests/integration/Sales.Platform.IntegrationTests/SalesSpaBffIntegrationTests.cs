@@ -371,6 +371,70 @@ public sealed class SalesSpaBffIntegrationTests
         Assert.Empty(response.Content.Headers.ContentEncoding);
     }
 
+    [Fact]
+    public async Task Should_BypassAuthenticationForStaticFilesWhileAuthenticatingBffAndProtectingApi_When_Production()
+    {
+        using TemporarySpaWebRoot webRoot = new();
+        CapturingAuthenticationService authService = new();
+        await using WebApplicationFactory<SalesSpaBffEntryPoint> factory =
+            CreateProductionBffFactory(webRoot.RootPath).WithWebHostBuilder(builder =>
+                builder.ConfigureTestServices(services =>
+                {
+                    services.RemoveAll<IAuthenticationService>();
+                    services.AddSingleton<IAuthenticationService>(authService);
+                }));
+
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7204"),
+            AllowAutoRedirect = false
+        });
+
+        (string Path, string ExpectedMediaType, string ExpectedCacheControl)[] staticRequests =
+        [
+            ("/", "text/html", "no-cache"),
+            ("/index.html", "text/html", "no-cache"),
+            ("/assets/index-DZFJP04a.js", "text/javascript", "public, max-age=31536000, immutable"),
+            ("/assets/index-B9A6IieI.css", "text/css", "public, max-age=31536000, immutable")
+        ];
+
+        foreach ((string path, string expectedMediaType, string expectedCacheControl) in staticRequests)
+        {
+            using HttpRequestMessage request = new(HttpMethod.Get, path);
+            request.Headers.Add("Cookie", "Sales.Spa.Bff.Auth=fake-session-cookie");
+            request.Headers.AcceptEncoding.ParseAdd("br, gzip");
+
+            using HttpResponseMessage response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(expectedMediaType, response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(["br"], [.. response.Content.Headers.ContentEncoding]);
+            Assert.Equal(expectedCacheControl, string.Join(", ", response.Headers.GetValues("Cache-Control")));
+            Assert.Equal("nosniff", string.Join(", ", response.Headers.GetValues("X-Content-Type-Options")));
+            Assert.Equal("SAMEORIGIN", string.Join(", ", response.Headers.GetValues("X-Frame-Options")));
+            Assert.Equal("strict-origin-when-cross-origin", string.Join(", ", response.Headers.GetValues("Referrer-Policy")));
+        }
+
+        Assert.Equal(0, authService.AuthenticateCallCount);
+
+        using HttpRequestMessage bffRequest = new(HttpMethod.Get, "/bff/user");
+        bffRequest.Headers.Add("Cookie", "Sales.Spa.Bff.Auth=fake-session-cookie");
+        bffRequest.Headers.AcceptEncoding.ParseAdd("br, gzip");
+
+        using HttpResponseMessage bffResponse = await client.SendAsync(bffRequest);
+        Assert.Equal(HttpStatusCode.OK, bffResponse.StatusCode);
+        Assert.True(bffResponse.Headers.CacheControl?.NoStore);
+        Assert.Empty(bffResponse.Content.Headers.ContentEncoding);
+        Assert.True(authService.AuthenticateCallCount > 0);
+
+        using HttpRequestMessage apiRequest = new(HttpMethod.Get, "/api/v1/catalog/items");
+        apiRequest.Headers.Add("Cookie", "Sales.Spa.Bff.Auth=fake-session-cookie");
+        apiRequest.Headers.AcceptEncoding.ParseAdd("br, gzip");
+
+        using HttpResponseMessage apiResponse = await client.SendAsync(apiRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, apiResponse.StatusCode);
+        Assert.Empty(apiResponse.Content.Headers.ContentEncoding);
+    }
+
     private static byte[] DecompressBrotli(byte[] compressed)
     {
         using MemoryStream input = new(compressed);
@@ -391,11 +455,17 @@ public sealed class SalesSpaBffIntegrationTests
 
     private sealed class CapturingAuthenticationService : IAuthenticationService
     {
+        private int _authenticateCallCount;
+
+        public int AuthenticateCallCount => Volatile.Read(ref _authenticateCallCount);
         public List<string?> SignedOut { get; } = [];
         public string? LastChallengeRedirectUri { get; private set; }
 
-        public Task<AuthenticateResult> AuthenticateAsync(HttpContext context, string? scheme) =>
-            Task.FromResult(AuthenticateResult.NoResult());
+        public Task<AuthenticateResult> AuthenticateAsync(HttpContext context, string? scheme)
+        {
+            Interlocked.Increment(ref _authenticateCallCount);
+            return Task.FromResult(AuthenticateResult.NoResult());
+        }
 
         public Task ChallengeAsync(HttpContext context, string? scheme, AuthenticationProperties? properties)
         {

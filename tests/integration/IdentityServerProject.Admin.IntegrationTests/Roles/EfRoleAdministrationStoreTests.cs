@@ -1,11 +1,16 @@
+using Duende.IdentityServer.EntityFramework.DbContexts;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Data;
 using IdentityServerProject.Data.Adapters;
+using IdentityServerProject.Security;
 using IdentityServerProject.Services;
 using IdentityServerProject.Services.Roles;
+using IdentityServerProject.Services.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
+using PersistedGrant = Duende.IdentityServer.EntityFramework.Entities.PersistedGrant;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Roles;
 
@@ -34,7 +39,9 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
         var id = created.RoleId ?? throw new InvalidOperationException("Missing role ID");
         Assert.Equal("Auditor", (await store.FindRoleAsync(id))!.Name);
         Assert.Equal(RoleCreateOutcome.NameCollision, (await store.CreateRoleAsync(new() { Name = "AUDITOR" })).Status);
-        Assert.Equal(RoleDeleteOutcome.Succeeded, (await store.DeleteRoleAsync(id, "SysAdmin")).Status);
+        var deleted = await store.DeleteRoleAsync(id, "SysAdmin");
+        Assert.Equal(RoleDeleteOutcome.Succeeded, deleted.Status);
+        Assert.Empty(deleted.AffectedUserIds);
         Assert.Null(await store.FindRoleAsync(id));
         Assert.Equal(RoleDeleteOutcome.RoleNotFound, (await store.DeleteRoleAsync(id, "SysAdmin")).Status);
     });
@@ -93,7 +100,8 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
         await using var interceptedDb = new ApplicationDbContext(options);
         var store = new EfRoleAdministrationStore(
             interceptedDb,
-            sp.GetRequiredService<RoleManager<IdentityRole>>());
+            sp.GetRequiredService<RoleManager<IdentityRole>>(),
+            sp.GetRequiredService<UserManager<ApplicationUser>>());
 
         await store.GetRolesAsync(new ListQuery("  role%_[]  ", Pagination.From(1, 20)));
 
@@ -114,4 +122,188 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
                 line.StartsWith("SCAN ", StringComparison.OrdinalIgnoreCase));
         }
     });
+
+    [Fact]
+    public Task Should_RotateSecurityStampsAndEvictCacheAfterCommit_When_DeleteRoleWithAssignedUsers() =>
+        factory.RunInScopeAsync(async sp =>
+        {
+            string tag = Guid.NewGuid().ToString("N");
+            var dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            var roleManager = sp.GetRequiredService<RoleManager<IdentityRole>>();
+            var userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+
+            var role = new IdentityRole($"DeleteRevoke-{tag}");
+            Assert.True((await roleManager.CreateAsync(role)).Succeeded);
+
+            var member1 = new ApplicationUser { UserName = $"member1-{tag}", Email = $"m1-{tag}@sales.local" };
+            var member2 = new ApplicationUser { UserName = $"member2-{tag}", Email = $"m2-{tag}@sales.local" };
+            var unaffected = new ApplicationUser { UserName = $"other-{tag}", Email = $"o-{tag}@sales.local" };
+            Assert.True((await userManager.CreateAsync(member1, "Password123!")).Succeeded);
+            Assert.True((await userManager.CreateAsync(member2, "Password123!")).Succeeded);
+            Assert.True((await userManager.CreateAsync(unaffected, "Password123!")).Succeeded);
+            Assert.True((await userManager.AddToRoleAsync(member1, role.Name!)).Succeeded);
+            Assert.True((await userManager.AddToRoleAsync(member2, role.Name!)).Succeeded);
+
+            string stamp1Before = (await userManager.GetSecurityStampAsync(member1))!;
+            string stamp2Before = (await userManager.GetSecurityStampAsync(member2))!;
+            string unaffectedStampBefore = (await userManager.GetSecurityStampAsync(unaffected))!;
+
+            var evictedUserIds = new List<string>();
+            bool transactionActiveDuringEviction = false;
+            var invalidator = new Mock<ISecurityStampCacheInvalidator>();
+            invalidator
+                .Setup(i => i.InvalidateUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Callback<string, CancellationToken>((uid, _) =>
+                {
+                    if (dbContext.Database.CurrentTransaction is not null)
+                        transactionActiveDuringEviction = true;
+                    evictedUserIds.Add(uid);
+                })
+                .Returns(Task.CompletedTask);
+
+            var store = new EfRoleAdministrationStore(dbContext, roleManager, userManager, invalidator.Object);
+
+            var deleted = await store.DeleteRoleAsync(RoleId.Create(role.Id), "SysAdmin");
+
+            Assert.Equal(RoleDeleteOutcome.Succeeded, deleted.Status);
+            Assert.Equal(role.Name, deleted.TargetName);
+            Assert.Equal(
+                new[] { UserId.Create(member1.Id), UserId.Create(member2.Id) }.OrderBy(x => x.Value),
+                deleted.AffectedUserIds.OrderBy(x => x.Value));
+
+            Assert.False(transactionActiveDuringEviction);
+            Assert.Equal(
+                new[] { member1.Id, member2.Id }.OrderBy(x => x),
+                evictedUserIds.OrderBy(x => x));
+
+            dbContext.ChangeTracker.Clear();
+            string stamp1After = (await dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == member1.Id)).SecurityStamp!;
+            string stamp2After = (await dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == member2.Id)).SecurityStamp!;
+            string unaffectedStampAfter = (await dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == unaffected.Id)).SecurityStamp!;
+
+            Assert.NotEqual(stamp1Before, stamp1After);
+            Assert.NotEqual(stamp2Before, stamp2After);
+            Assert.Equal(unaffectedStampBefore, unaffectedStampAfter);
+            Assert.Null(await roleManager.FindByIdAsync(role.Id));
+        });
+
+    [Fact]
+    public Task Should_RollbackAndNotEvictCache_When_SecurityStampRotationFailsDuringDeleteRole() =>
+        factory.RunInScopeAsync(async sp =>
+        {
+            string tag = Guid.NewGuid().ToString("N");
+            var dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            var roleManager = sp.GetRequiredService<RoleManager<IdentityRole>>();
+            var realUserManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+
+            var role = new IdentityRole($"DeleteFail-{tag}");
+            Assert.True((await roleManager.CreateAsync(role)).Succeeded);
+
+            var member = new ApplicationUser { UserName = $"failmember-{tag}", Email = $"fm-{tag}@sales.local" };
+            Assert.True((await realUserManager.CreateAsync(member, "Password123!")).Succeeded);
+            Assert.True((await realUserManager.AddToRoleAsync(member, role.Name!)).Succeeded);
+
+            var invalidator = new Mock<ISecurityStampCacheInvalidator>();
+            var userStoreMock = new Mock<IUserStore<ApplicationUser>>();
+            var failingUserManager = new Mock<UserManager<ApplicationUser>>(
+                userStoreMock.Object, null!, null!, null!, null!, null!, null!, null!, null!);
+            failingUserManager
+                .Setup(m => m.UpdateSecurityStampAsync(It.IsAny<ApplicationUser>()))
+                .ReturnsAsync(IdentityResult.Failed(new IdentityError { Description = "Stamp update failed." }));
+
+            var store = new EfRoleAdministrationStore(dbContext, roleManager, failingUserManager.Object, invalidator.Object);
+
+            var deleted = await store.DeleteRoleAsync(RoleId.Create(role.Id), "SysAdmin");
+
+            Assert.Equal(RoleDeleteOutcome.ValidationFailed, deleted.Status);
+            Assert.Empty(deleted.AffectedUserIds);
+            invalidator.Verify(
+                i => i.InvalidateUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+
+            dbContext.ChangeTracker.Clear();
+            Assert.NotNull(await dbContext.Roles.AsNoTracking().SingleOrDefaultAsync(r => r.Id == role.Id));
+            Assert.True(await dbContext.UserRoles.AsNoTracking()
+                .AnyAsync(ur => ur.RoleId == role.Id && ur.UserId == member.Id));
+        });
+
+    [Fact]
+    public Task Should_RevokeStampsCacheGrantsAndSendBackChannelLogout_When_RoleServiceDeletesAssignedRole() =>
+        factory.RunInScopeAsync(async sp =>
+        {
+            string tag = Guid.NewGuid().ToString("N");
+            var roleManager = sp.GetRequiredService<RoleManager<IdentityRole>>();
+            var userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            var stampCache = sp.GetRequiredService<ISecurityStampCache>();
+            var grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            var roleService = sp.GetRequiredService<IRoleService>();
+
+            var role = new IdentityRole($"E2ERevoke-{tag}");
+            Assert.True((await roleManager.CreateAsync(role)).Succeeded);
+
+            var member = new ApplicationUser { UserName = $"e2emember-{tag}", Email = $"e2e-{tag}@sales.local" };
+            var unaffected = new ApplicationUser { UserName = $"e2eother-{tag}", Email = $"e2eo-{tag}@sales.local" };
+            Assert.True((await userManager.CreateAsync(member, "Password123!")).Succeeded);
+            Assert.True((await userManager.CreateAsync(unaffected, "Password123!")).Succeeded);
+            Assert.True((await userManager.AddToRoleAsync(member, role.Name!)).Succeeded);
+
+            string stampBefore = (await userManager.GetSecurityStampAsync(member))!;
+
+            // Prime MemorySecurityStampCache with the pre-deletion stamp.
+            string? cachedBefore = await stampCache.GetOrFetchAsync(
+                member.Id,
+                _ => Task.FromResult<string?>(stampBefore));
+            Assert.Equal(stampBefore, cachedBefore);
+
+            grantDb.PersistedGrants.AddRange(
+                new PersistedGrant
+                {
+                    Key = $"grant-member-{tag}",
+                    Type = "refresh_token",
+                    SubjectId = member.Id,
+                    ClientId = $"client-a-{tag}",
+                    CreationTime = DateTime.UtcNow,
+                    Data = "{}"
+                },
+                new PersistedGrant
+                {
+                    Key = $"grant-other-{tag}",
+                    Type = "refresh_token",
+                    SubjectId = unaffected.Id,
+                    ClientId = $"client-b-{tag}",
+                    CreationTime = DateTime.UtcNow,
+                    Data = "{}"
+                });
+            await grantDb.SaveChangesAsync();
+
+            var result = await roleService.DeleteRoleAsync(RoleId.Create(role.Id));
+
+            Assert.True(result.Succeeded);
+
+            // Security stamp rotated in DB
+            var dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            dbContext.ChangeTracker.Clear();
+            string stampAfter = (await dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == member.Id)).SecurityStamp!;
+            Assert.NotEqual(stampBefore, stampAfter);
+
+            // Cache was evicted so next lookup fetches the new stamp instead of returning stale stampBefore
+            bool fetchedFromDb = false;
+            string? cachedAfter = await stampCache.GetOrFetchAsync(member.Id, _ =>
+            {
+                fetchedFromDb = true;
+                return Task.FromResult<string?>(stampAfter);
+            });
+            Assert.True(fetchedFromDb);
+            Assert.Equal(stampAfter, cachedAfter);
+
+            // Member's persisted grants deleted, unaffected user's grant untouched
+            Assert.False(await grantDb.PersistedGrants.AsNoTracking().AnyAsync(g => g.SubjectId == member.Id));
+            Assert.True(await grantDb.PersistedGrants.AsNoTracking().AnyAsync(g => g.SubjectId == unaffected.Id));
+
+            // Back-channel logout notification sent for member with their client ID
+            Assert.Contains(factory.BackChannelLogout.Calls, call =>
+                call.SubjectId == member.Id &&
+                call.ClientIds is not null &&
+                call.ClientIds.Contains($"client-a-{tag}"));
+        });
 }
