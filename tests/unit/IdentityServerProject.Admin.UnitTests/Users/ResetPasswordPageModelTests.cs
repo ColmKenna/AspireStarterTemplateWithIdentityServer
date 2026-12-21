@@ -12,12 +12,8 @@ namespace IdentityServerProject.Admin.UnitTests.Users;
 
 public class ResetPasswordPageModelTests
 {
-    private static UserDetailsModel Account(string fullName = "Ada Admin") => new()
-    {
-        Id = "user-1",
-        UserName = "ada",
-        FullName = fullName
-    };
+    private static UserDisplaySummary Account(string? fullName = "Ada Admin", string userName = "ada") =>
+        new(UserId.Create("user-1"), userName, fullName);
 
     private static ResetPasswordModel CreateModel(Mock<IUserDetailsService> service)
     {
@@ -37,12 +33,41 @@ public class ResetPasswordPageModelTests
     }
 
     [Fact]
+    public async Task OnGetAsync_ExistingUser_LoadsLightweightSummaryWithoutFullDetails()
+    {
+        var service = new Mock<IUserDetailsService>();
+        service.Setup(s => s.GetUserDisplaySummaryAsync(UserId.Create("user-1"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Account(fullName: null, userName: "ada"));
+        ResetPasswordModel model = CreateModel(service);
+        model.Id = "user-1";
+
+        IActionResult result = await model.OnGetAsync(CancellationToken.None);
+
+        Assert.IsType<PageResult>(result);
+        Assert.Equal("ada", model.UserNameDisplay);
+        service.Verify(s => s.GetUserDetailsAsync(It.IsAny<UserActionContext>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task OnGetAsync_MissingUser_ReturnsNotFound()
+    {
+        var service = new Mock<IUserDetailsService>();
+        service.Setup(s => s.GetUserDisplaySummaryAsync(UserId.Create("missing"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((UserDisplaySummary?)null);
+        ResetPasswordModel model = CreateModel(service);
+        model.Id = "missing";
+
+        IActionResult result = await model.OnGetAsync(CancellationToken.None);
+
+        Assert.IsType<NotFoundResult>(result);
+    }
+
+    [Fact]
     public async Task OnPostAsync_InvalidModelState_ReloadsDisplayNameWithoutCallingResetService()
     {
         var service = new Mock<IUserDetailsService>();
-        service.Setup(s =>
-                s.GetUserDetailsAsync(new UserActionContext(UserId.Create("user-1"), null),
-                    It.IsAny<CancellationToken>()))
+        service.Setup(s => s.GetUserDisplaySummaryAsync(UserId.Create("user-1"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Account());
         ResetPasswordModel model = CreateModel(service);
         model.Id = "user-1";
@@ -54,6 +79,8 @@ public class ResetPasswordPageModelTests
         Assert.Equal("Ada Admin", model.UserNameDisplay);
         service.Verify(s => s.ResetPasswordAsync(It.IsAny<UserId>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
+        service.Verify(s => s.GetUserDetailsAsync(It.IsAny<UserActionContext>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]
@@ -62,9 +89,7 @@ public class ResetPasswordPageModelTests
         var service = new Mock<IUserDetailsService>();
         service.Setup(s => s.ResetPasswordAsync(UserId.Create("user-1"), "new-password", It.IsAny<CancellationToken>()))
             .ReturnsAsync(PasswordResetResult.Failed("The password does not meet the configured policy."));
-        service.Setup(s =>
-                s.GetUserDetailsAsync(new UserActionContext(UserId.Create("user-1"), null),
-                    It.IsAny<CancellationToken>()))
+        service.Setup(s => s.GetUserDisplaySummaryAsync(UserId.Create("user-1"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Account());
         ResetPasswordModel model = CreateModel(service);
         model.Id = "user-1";
@@ -76,6 +101,8 @@ public class ResetPasswordPageModelTests
         Assert.Equal("Ada Admin", model.UserNameDisplay);
         Assert.Equal("The password does not meet the configured policy.",
             model.ModelState[string.Empty]!.Errors.Single().ErrorMessage);
+        service.Verify(s => s.GetUserDetailsAsync(It.IsAny<UserActionContext>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]

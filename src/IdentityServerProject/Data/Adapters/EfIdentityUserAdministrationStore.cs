@@ -117,14 +117,41 @@ public sealed class EfIdentityUserAdministrationStore(
         CancellationToken cancellationToken = default)
     {
         string userIdValue = userId.Value ?? string.Empty;
-        ApplicationUser? user = await _userManager.FindByIdAsync(userIdValue);
+
+        var user = await _dbContext.Users
+            .AsNoTracking()
+            .Where(u => u.Id == userIdValue)
+            .Select(u => new
+            {
+                u.Id,
+                u.UserName,
+                u.Email,
+                u.FullName,
+                u.LockoutEnd,
+                AssignedRoles = _dbContext.UserRoles
+                    .Where(ur => ur.UserId == u.Id)
+                    .Join(_dbContext.Roles, ur => ur.RoleId, r => r.Id, (_, r) => r.Name)
+                    .Where(name => name != null)
+                    .Select(name => name!)
+                    .ToList(),
+                Claims = _dbContext.UserClaims
+                    .Where(c => c.UserId == u.Id && c.ClaimType != null && c.ClaimValue != null)
+                    .Select(c => new UserClaim(c.ClaimType!, c.ClaimValue!))
+                    .ToList()
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
         if (user is null) return null;
 
-        var assignedRoles = (await _userManager.GetRolesAsync(user)).OrderBy(r => r).ToList();
-        List<string> allRoles =
-            await _roleManager.Roles.Select(r => r.Name!).OrderBy(r => r).ToListAsync(cancellationToken);
-        var claims = (await _userManager.GetClaimsAsync(user))
-            .Select(c => new UserClaim(c.Type, c.Value))
+        List<string> allRoles = await _dbContext.Roles
+            .AsNoTracking()
+            .Where(r => r.Name != null)
+            .Select(r => r.Name!)
+            .OrderBy(r => r)
+            .ToListAsync(cancellationToken);
+
+        List<string> assignedRoles = user.AssignedRoles
+            .OrderBy(r => r)
             .ToList();
 
         return new UserAccountDetails(
@@ -136,7 +163,22 @@ public sealed class EfIdentityUserAdministrationStore(
             user.LockoutEnd,
             assignedRoles,
             allRoles,
-            claims);
+            user.Claims);
+    }
+
+    public async Task<UserDisplaySummary?> FindUserDisplaySummaryAsync(UserId userId,
+        CancellationToken cancellationToken = default)
+    {
+        string userIdValue = userId.Value ?? string.Empty;
+
+        return await _dbContext.Users
+            .AsNoTracking()
+            .Where(u => u.Id == userIdValue)
+            .Select(u => new UserDisplaySummary(
+                UserId.Create(u.Id),
+                u.UserName ?? u.Id,
+                u.FullName))
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     public Task<RoleAdditionOutcome> AddRoleAsync(UserId userId, string role,

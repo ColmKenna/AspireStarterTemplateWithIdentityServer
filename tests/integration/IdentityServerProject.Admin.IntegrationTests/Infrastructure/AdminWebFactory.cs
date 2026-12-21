@@ -26,7 +26,9 @@ namespace IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 
 public class AdminWebFactory : WebApplicationFactory<Program>
 {
+    private SqliteConnection? _operationalConnection;
     internal string DatabaseConnectionString { get; init; } = "DataSource=:memory:";
+    public ConfigurationDbCommandCounter IdentityCommands { get; } = new();
     public ConfigurationDbCommandCounter ConfigurationCommands { get; } = new();
     public ConfigurationDbCommandCounter PersistedGrantCommands { get; } = new();
     public RecordingBackChannelLogoutService BackChannelLogout { get; } = new();
@@ -86,11 +88,19 @@ public class AdminWebFactory : WebApplicationFactory<Program>
                     .UseSqlite(connection.Value)
                     .AddInterceptors(ConfigurationCommands);
 
+            var operationalConnection = new Lazy<SqliteConnection>(() =>
+            {
+                var database = new SqliteConnection("DataSource=:memory:");
+                database.Open();
+                _operationalConnection = database;
+                return database;
+            });
+
             ServiceDescriptor? opStoreOptions =
                 services.FirstOrDefault(d => d.ServiceType == typeof(OperationalStoreOptions));
             if (opStoreOptions?.ImplementationInstance is OperationalStoreOptions opOptions)
                 opOptions.ConfigureDbContext = b => b
-                    .UseSqlite(connection.Value)
+                    .UseSqlite(operationalConnection.Value)
                     .AddInterceptors(PersistedGrantCommands);
 
             // Remove ApplicationDbContext to re-register it
@@ -101,7 +111,9 @@ public class AdminWebFactory : WebApplicationFactory<Program>
             services.AddScoped<ApplicationDbContext>(sp =>
             {
                 var optionsBuilder = new DbContextOptionsBuilder<ApplicationDbContext>();
-                optionsBuilder.UseSqlite(sp.GetRequiredService<SqliteConnection>());
+                optionsBuilder
+                    .UseSqlite(sp.GetRequiredService<SqliteConnection>())
+                    .AddInterceptors(IdentityCommands);
                 return new ApplicationDbContext(optionsBuilder.Options);
             });
 
@@ -134,10 +146,30 @@ public class AdminWebFactory : WebApplicationFactory<Program>
         if (scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Database.EnsureCreated())
         {
             CreateTablesForSharedConnection(scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>());
-            CreateTablesForSharedConnection(scope.ServiceProvider.GetRequiredService<PersistedGrantDbContext>());
         }
 
+        scope.ServiceProvider.GetRequiredService<PersistedGrantDbContext>().Database.EnsureCreated();
+
         return host;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing)
+        {
+            Interlocked.Exchange(ref _operationalConnection, null)?.Dispose();
+        }
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        SqliteConnection? connection = Interlocked.Exchange(ref _operationalConnection, null);
+        if (connection is not null)
+        {
+            await connection.DisposeAsync();
+        }
     }
 
     private static void CreateTablesForSharedConnection(DbContext context)
