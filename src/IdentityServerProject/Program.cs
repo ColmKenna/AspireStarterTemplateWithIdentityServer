@@ -81,8 +81,11 @@ IdentityServerCachingOptions cachingOptions = builder.Configuration
 builder.Services.AddOptions<BackChannelLogoutOptions>()
     .Bind(builder.Configuration.GetSection(BackChannelLogoutOptions.SectionName))
     .Validate(
-        options => options.IsValid,
+        options => options.IsTimeoutValid,
         $"IdentityServer:BackChannelLogout:TimeoutSeconds must be between {BackChannelLogoutOptions.MinTimeoutSeconds} and {BackChannelLogoutOptions.MaxTimeoutSeconds}.")
+    .Validate(
+        options => options.IsMaxConcurrencyValid,
+        $"IdentityServer:BackChannelLogout:MaxConcurrency must be between {BackChannelLogoutOptions.MinMaxConcurrency} and {BackChannelLogoutOptions.MaxMaxConcurrency}.")
     .ValidateOnStart();
 
 BackChannelLogoutOptions backChannelLogoutOptions = builder.Configuration

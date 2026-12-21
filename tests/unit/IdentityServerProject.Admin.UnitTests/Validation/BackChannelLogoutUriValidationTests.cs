@@ -294,4 +294,51 @@ public class BackChannelLogoutUriValidationTests
             Assert.False(policy.IsHostAllowed(""));
         }
     }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(-1, false)]
+    [InlineData(1, true)]
+    [InlineData(8, true)]
+    [InlineData(32, true)]
+    [InlineData(33, false)]
+    public void Should_ValidateMaxConcurrencyBounds_When_EvaluatingOptions(int maxConcurrency, bool expectedValid)
+    {
+        var options = new BackChannelLogoutOptions { MaxConcurrency = maxConcurrency };
+
+        Assert.Equal(expectedValid, options.IsMaxConcurrencyValid);
+        Assert.Equal(expectedValid, options.IsValid);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(33)]
+    public void Should_ThrowArgumentOutOfRangeException_When_MaxConcurrencyIsOutOfRange(int maxConcurrency)
+    {
+        ArgumentOutOfRangeException ex = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new BackChannelLogoutPolicy(
+                requireHttps: true,
+                allowLoopback: false,
+                maxConcurrency: maxConcurrency));
+
+        Assert.Equal("maxConcurrency", ex.ParamName);
+    }
+
+    [Fact]
+    public void Should_ApplyConfiguredMaxConcurrencyAndFallbackWhenInvalid_When_CreatePolicy()
+    {
+        BackChannelLogoutPolicy defaultPolicy = BackChannelLogoutPolicy.Create(isDevelopmentOrTesting: false);
+        Assert.Equal(BackChannelLogoutOptions.DefaultMaxConcurrency, defaultPolicy.MaxConcurrency);
+
+        BackChannelLogoutPolicy customPolicy = BackChannelLogoutPolicy.Create(
+            isDevelopmentOrTesting: false,
+            new BackChannelLogoutOptions { MaxConcurrency = 16 });
+        Assert.Equal(16, customPolicy.MaxConcurrency);
+
+        BackChannelLogoutPolicy fallbackPolicy = BackChannelLogoutPolicy.Create(
+            isDevelopmentOrTesting: false,
+            new BackChannelLogoutOptions { MaxConcurrency = 0 });
+        Assert.Equal(BackChannelLogoutOptions.DefaultMaxConcurrency, fallbackPolicy.MaxConcurrency);
+    }
 }

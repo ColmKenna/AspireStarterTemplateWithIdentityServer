@@ -11,6 +11,9 @@ public sealed class BackChannelLogoutOptions
     public const int DefaultTimeoutSeconds = 10;
     public const int MinTimeoutSeconds = 1;
     public const int MaxTimeoutSeconds = 60;
+    public const int DefaultMaxConcurrency = 8;
+    public const int MinMaxConcurrency = 1;
+    public const int MaxMaxConcurrency = 32;
 
     /// <summary>
     ///     Optional explicit list of hostnames or IP literals allowed for back-channel logout
@@ -24,7 +27,16 @@ public sealed class BackChannelLogoutOptions
     /// </summary>
     public int TimeoutSeconds { get; set; } = DefaultTimeoutSeconds;
 
-    public bool IsValid => TimeoutSeconds is >= MinTimeoutSeconds and <= MaxTimeoutSeconds;
+    /// <summary>
+    ///     Maximum number of concurrent back-channel logout notifications dispatched in parallel.
+    /// </summary>
+    public int MaxConcurrency { get; set; } = DefaultMaxConcurrency;
+
+    public bool IsTimeoutValid => TimeoutSeconds is >= MinTimeoutSeconds and <= MaxTimeoutSeconds;
+
+    public bool IsMaxConcurrencyValid => MaxConcurrency is >= MinMaxConcurrency and <= MaxMaxConcurrency;
+
+    public bool IsValid => IsTimeoutValid && IsMaxConcurrencyValid;
 }
 
 /// <summary>
@@ -46,7 +58,8 @@ public sealed class BackChannelLogoutPolicy
         allowLoopback: false,
         allowedHosts: null,
         requestTimeout: DefaultRequestTimeout,
-        connectTimeout: DefaultConnectTimeout);
+        connectTimeout: DefaultConnectTimeout,
+        maxConcurrency: BackChannelLogoutOptions.DefaultMaxConcurrency);
 
     private readonly FrozenSet<string> _allowedHosts;
 
@@ -55,7 +68,8 @@ public sealed class BackChannelLogoutPolicy
         bool allowLoopback,
         IEnumerable<string>? allowedHosts = null,
         TimeSpan? requestTimeout = null,
-        TimeSpan? connectTimeout = null)
+        TimeSpan? connectTimeout = null,
+        int maxConcurrency = BackChannelLogoutOptions.DefaultMaxConcurrency)
     {
         RequireHttps = requireHttps;
         AllowLoopback = allowLoopback;
@@ -72,10 +86,20 @@ public sealed class BackChannelLogoutPolicy
             TimeSpan.Zero,
             nameof(connectTimeout));
 
+        ArgumentOutOfRangeException.ThrowIfLessThan(
+            maxConcurrency,
+            BackChannelLogoutOptions.MinMaxConcurrency,
+            nameof(maxConcurrency));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            maxConcurrency,
+            BackChannelLogoutOptions.MaxMaxConcurrency,
+            nameof(maxConcurrency));
+
         RequestTimeout = resolvedRequestTimeout;
         ConnectTimeout = resolvedConnectTimeout <= resolvedRequestTimeout
             ? resolvedConnectTimeout
             : resolvedRequestTimeout;
+        MaxConcurrency = maxConcurrency;
 
         _allowedHosts = allowedHosts is null
             ? FrozenSet<string>.Empty
@@ -90,19 +114,25 @@ public sealed class BackChannelLogoutPolicy
     public IReadOnlySet<string> AllowedHosts => _allowedHosts;
     public TimeSpan RequestTimeout { get; }
     public TimeSpan ConnectTimeout { get; }
+    public int MaxConcurrency { get; }
 
     public static BackChannelLogoutPolicy Create(bool isDevelopmentOrTesting, BackChannelLogoutOptions? options = null)
     {
-        TimeSpan requestTimeout = options is not null && options.IsValid
+        TimeSpan requestTimeout = options is not null && options.IsTimeoutValid
             ? TimeSpan.FromSeconds(options.TimeoutSeconds)
             : DefaultRequestTimeout;
+
+        int maxConcurrency = options is not null && options.IsMaxConcurrencyValid
+            ? options.MaxConcurrency
+            : BackChannelLogoutOptions.DefaultMaxConcurrency;
 
         return new BackChannelLogoutPolicy(
             requireHttps: !isDevelopmentOrTesting,
             allowLoopback: isDevelopmentOrTesting,
             allowedHosts: options?.AllowedHosts,
             requestTimeout: requestTimeout,
-            connectTimeout: DefaultConnectTimeout);
+            connectTimeout: DefaultConnectTimeout,
+            maxConcurrency: maxConcurrency);
     }
 
     public bool IsHostAllowed(string? host)
