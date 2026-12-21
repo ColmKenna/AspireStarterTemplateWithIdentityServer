@@ -212,13 +212,14 @@ project-specific identity, so the rename script leaves them alone.
 Before launching via Aspire, configure the required development secrets for `AppHost`:
 
 ```pwsh
-cd src/AppHost
+Push-Location src/AppHost
 
 dotnet user-secrets set "Parameters:sql-password"            "YourStrong@SA!Password"
 dotnet user-secrets set "Parameters:razor-client-secret"     "dev-secret-for-sales-web"
 dotnet user-secrets set "Parameters:spa-bff-client-secret"   "dev-secret-for-spa-bff"
 dotnet user-secrets set "Parameters:seed-sysadmin-password"  "SysAdminPass123!"
 dotnet user-secrets set "Parameters:seed-test-user-password" "TestUserPass123!"
+Pop-Location
 ```
 
 None of these have a built-in default. AppHost fails fast naming the missing key rather than
@@ -389,7 +390,23 @@ dotnet test tests/integration/Sales.Platform.IntegrationTests
 
 Tests are grouped by what they need to run. `tests/unit` holds tests that run in process with no web host or
 database server (in-memory SQLite is allowed). `tests/integration` holds tests that start the app through
-`WebApplicationFactory` or use SQL Server. `tests/e2e` is reserved for browser tests against the running app.
+`WebApplicationFactory` or use SQL Server. [Playwright tests](tests/e2e/README.md) cover browser
+sign-in, sign-out, admin user details and order creation.
+
+### Verify a fresh template instance
+
+From the template root, stop any local AppHost using the default ports. With Docker running,
+the Aspire CLI installed, a trusted HTTPS development certificate, Node 24.24.0 and PowerShell
+7.3 or later, run:
+
+```pwsh
+pwsh -NoProfile -File scripts/tests/test-first-run.ps1
+```
+
+The check clones the current commit into a temporary directory, renames the projects, builds
+the solution and starts Aspire with generated development credentials. It waits for discovery,
+catalog, Razor and SPA endpoints, then runs the Chromium journeys. It stops that AppHost and
+removes the temporary SQL volume and clone. Your working tree and user secrets stay separate.
 
 **Docker must be running** for the integration tests. A portion of them provisions real SQL Server containers via
 Testcontainers to cover migration adoption, concurrency, and cross-instance behaviour that an
