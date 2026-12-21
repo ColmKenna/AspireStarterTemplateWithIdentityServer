@@ -88,20 +88,15 @@ public sealed class IdentityResourceListService(
 
         try
         {
-            IExecutionStrategy strategy = _configurationDbContext.Database.CreateExecutionStrategy();
-            await strategy.ExecuteAsync(async () =>
+            await _configurationDbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
             {
-                _configurationDbContext.ChangeTracker.Clear();
-                await using IDbContextTransaction transaction =
-                    await _configurationDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable,
-                        cancellationToken);
                 IdentityResource? resource = await _configurationDbContext.IdentityResources
                     .Include(r => r.UserClaims)
-                    .FirstOrDefaultAsync(r => r.Name == name, cancellationToken);
+                    .FirstOrDefaultAsync(r => r.Name == name, ct);
 
                 if (resource is null)
                 {
-                    await transaction.RollbackAsync(cancellationToken);
+                    await transaction.RollbackAsync(ct);
                     outcome = IdentityResourceDeleteResult.NotFound;
                     deniedReason = AuditReasonCode.NotFound;
                     deniedDetails = $"Identity Resource '{name}' was not found.";
@@ -112,7 +107,7 @@ public sealed class IdentityResourceListService(
 
                 if (resource.NonEditable)
                 {
-                    await transaction.RollbackAsync(cancellationToken);
+                    await transaction.RollbackAsync(ct);
                     outcome = IdentityResourceDeleteResult.Blocked;
                     deniedReason = AuditReasonCode.ProtectedResource;
                     deniedDetails = $"Identity Resource '{name}' is not editable.";
@@ -120,10 +115,10 @@ public sealed class IdentityResourceListService(
                 }
 
                 ScopeUsageCounts referenceCounts = await _scopeUsageService.GetClientReferenceCountsAsync(
-                    ScopeSet.FromStrings(new[] { name }), cancellationToken);
+                    ScopeSet.FromStrings(new[] { name }), ct);
                 if (referenceCounts[ScopeName.Create(name)] > 0)
                 {
-                    await transaction.RollbackAsync(cancellationToken);
+                    await transaction.RollbackAsync(ct);
                     outcome = IdentityResourceDeleteResult.Blocked;
                     deniedReason = AuditReasonCode.ReferencedResource;
                     deniedDetails = $"Identity Resource '{name}' is referenced by one or more clients.";
@@ -131,11 +126,11 @@ public sealed class IdentityResourceListService(
                 }
 
                 _configurationDbContext.IdentityResources.Remove(resource);
-                await _configurationDbContext.SaveChangesAsync(cancellationToken);
+                await _configurationDbContext.SaveChangesAsync(ct);
 
-                await transaction.CommitAsync(cancellationToken);
+                await transaction.CommitAsync(ct);
                 outcome = IdentityResourceDeleteResult.Deleted;
-            });
+            }, IsolationLevel.Serializable, cancellationToken);
 
             if (outcome != IdentityResourceDeleteResult.Deleted)
             {

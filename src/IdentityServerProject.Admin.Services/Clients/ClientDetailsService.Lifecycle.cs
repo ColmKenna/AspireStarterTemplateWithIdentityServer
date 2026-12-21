@@ -149,24 +149,19 @@ public sealed partial class ClientDetailsService
         DateTimeOffset now = _timeProvider.GetUtcNow();
         try
         {
-            IExecutionStrategy strategy = _configurationDbContext.Database.CreateExecutionStrategy();
-            await strategy.ExecuteAsync(async () =>
+            await _configurationDbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
             {
-                _configurationDbContext.ChangeTracker.Clear();
                 found = false;
                 corsOrigins = [];
-                await using IDbContextTransaction transaction =
-                    await _configurationDbContext.Database.BeginTransactionAsync(
-                        IsolationLevel.Serializable, cancellationToken);
 
                 Client? client = await _configurationDbContext.Clients
                     .AsSplitQuery()
                     .Include(c => c.Properties.Where(p => p.Key == DisabledAtPropertyKey))
                     .Include(c => c.AllowedCorsOrigins)
-                    .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken);
+                    .FirstOrDefaultAsync(c => c.ClientId == clientId, ct);
                 if (client is null)
                 {
-                    await transaction.RollbackAsync(cancellationToken);
+                    await transaction.RollbackAsync(ct);
                     return;
                 }
 
@@ -189,9 +184,9 @@ public sealed partial class ClientDetailsService
                         Value = now.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)
                     });
 
-                await _configurationDbContext.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
-            });
+                await _configurationDbContext.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+            }, IsolationLevel.Serializable, cancellationToken);
 
             if (!found)
                 return await _audit.AuditDeniedAsync(
@@ -242,25 +237,20 @@ public sealed partial class ClientDetailsService
         DateTimeOffset now = _timeProvider.GetUtcNow();
         try
         {
-            IExecutionStrategy strategy = _configurationDbContext.Database.CreateExecutionStrategy();
-            await strategy.ExecuteAsync(async () =>
+            await _configurationDbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
             {
-                _configurationDbContext.ChangeTracker.Clear();
                 corsOrigins = [];
-                await using IDbContextTransaction transaction =
-                    await _configurationDbContext.Database.BeginTransactionAsync(
-                        IsolationLevel.Serializable, cancellationToken);
 
                 Client? client = await _configurationDbContext.Clients
                     .AsSplitQuery()
                     .Include(c => c.Properties.Where(p => p.Key == DisabledAtPropertyKey))
                     .Include(c => c.AllowedCorsOrigins)
-                    .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken);
+                    .FirstOrDefaultAsync(c => c.ClientId == clientId, ct);
                 if (client is null)
                 {
                     outcome = ClientDeleteResult.Failed(
                         ClientNotFoundMessage, AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
-                    await transaction.RollbackAsync(cancellationToken);
+                    await transaction.RollbackAsync(ct);
                     return;
                 }
 
@@ -273,15 +263,15 @@ public sealed partial class ClientDetailsService
                         ? AuditReasonCode.ClientEnabled
                         : AuditReasonCode.RetentionPeriod;
                     outcome = ClientDeleteResult.Failed(deleteBlockReason!, reasonCode);
-                    await transaction.RollbackAsync(cancellationToken);
+                    await transaction.RollbackAsync(ct);
                     return;
                 }
 
                 _configurationDbContext.Clients.Remove(client);
-                await _configurationDbContext.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
+                await _configurationDbContext.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
                 outcome = ClientDeleteResult.Succeeded();
-            });
+            }, IsolationLevel.Serializable, cancellationToken);
 
             if (!outcome.Success)
                 return await _audit.AuditDeniedAsync(

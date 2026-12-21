@@ -1,8 +1,8 @@
 using System.Data;
+using IdentityServerProject.Services;
 using IdentityServerProject.Services.SecretReveals;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace IdentityServerProject.Data.Adapters;
 
@@ -58,19 +58,14 @@ public sealed class EfSecretRevealStore(ApplicationDbContext dbContext) : ISecre
         string targetId = securityContext.TargetId;
         var lookup = SecretRevealLookup.NotFound();
 
-        IExecutionStrategy strategy = _dbContext.Database.CreateExecutionStrategy();
-        await strategy.ExecuteAsync(async () =>
+        await _dbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
         {
-            // A retry must not reuse entities tracked from the failed attempt.
-            _dbContext.ChangeTracker.Clear();
             lookup = SecretRevealLookup.NotFound();
 
-            await using IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable, cancellationToken);
-            SecretRevealRecord? record = await LoadForConsumeAsync(handleDigest, cancellationToken);
+            SecretRevealRecord? record = await LoadForConsumeAsync(handleDigest, ct);
             if (record is null)
             {
-                await transaction.CommitAsync(cancellationToken);
+                await transaction.CommitAsync(ct);
                 return;
             }
 
@@ -79,7 +74,7 @@ public sealed class EfSecretRevealStore(ApplicationDbContext dbContext) : ISecre
                 || !string.Equals(record.TargetId, targetId, StringComparison.Ordinal))
             {
                 lookup = SecretRevealLookup.WrongContext();
-                await transaction.RollbackAsync(cancellationToken);
+                await transaction.RollbackAsync(ct);
                 return;
             }
 
@@ -87,16 +82,16 @@ public sealed class EfSecretRevealStore(ApplicationDbContext dbContext) : ISecre
             {
                 lookup = SecretRevealLookup.Expired();
                 _dbContext.SecretRevealRecords.Remove(record);
-                await _dbContext.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
+                await _dbContext.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
                 return;
             }
 
             lookup = SecretRevealLookup.Revealed(record.ProtectedPayload);
             _dbContext.SecretRevealRecords.Remove(record);
-            await _dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-        });
+            await _dbContext.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }, IsolationLevel.Serializable, cancellationToken);
 
         return lookup;
     }

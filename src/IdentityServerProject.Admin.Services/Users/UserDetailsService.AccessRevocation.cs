@@ -77,24 +77,20 @@ public sealed partial class UserDetailsService
         int revokedCount = 0;
         var clientIds = new List<string>();
 
-        IExecutionStrategy grantStrategy = _persistedGrantDbContext.Database.CreateExecutionStrategy();
-        await grantStrategy.ExecuteAsync(async () =>
+        await _persistedGrantDbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
         {
-            _persistedGrantDbContext.ChangeTracker.Clear();
-            await using IDbContextTransaction transaction =
-                await _persistedGrantDbContext.Database.BeginTransactionAsync(cancellationToken);
             clientIds = await _persistedGrantDbContext.PersistedGrants
                 .Where(g => g.SubjectId == userId && g.ClientId != null && g.ClientId != "")
                 .Select(g => g.ClientId!)
                 .Distinct()
-                .ToListAsync(cancellationToken);
+                .ToListAsync(ct);
 
             revokedCount = await _persistedGrantDbContext.PersistedGrants
                 .Where(g => g.SubjectId == userId)
-                .ExecuteDeleteAsync(cancellationToken);
+                .ExecuteDeleteAsync(ct);
 
-            await transaction.CommitAsync(cancellationToken);
-        });
+            await transaction.CommitAsync(ct);
+        }, cancellationToken: cancellationToken);
 
         return (revokedCount, clientIds);
     }
