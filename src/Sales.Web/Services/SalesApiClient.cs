@@ -1,3 +1,6 @@
+using System.Runtime.CompilerServices;
+using Microsoft.Extensions.Caching.Memory;
+
 namespace Sales.Web.Services;
 
 public sealed record CatalogItemDto(Guid Id, string Sku, string Name, decimal UnitPrice);
@@ -22,10 +25,14 @@ public sealed record OrderPageDto(IReadOnlyList<OrderDto> Items, string? NextCur
 
 public sealed record ApiCallResult<T>(bool Succeeded, T? Value, string? ErrorMessage);
 
-public sealed class SalesPublicApiClient(HttpClient httpClient)
+public sealed class SalesPublicApiClient(HttpClient httpClient, IMemoryCache? memoryCache = null)
 {
     public const int DefaultCatalogPageLimit = 50;
     public const string NextCursorHeaderName = SalesApiClientHelper.NextCursorHeaderName;
+    public static readonly TimeSpan ApiInfoCacheDuration = TimeSpan.FromMinutes(5);
+
+    private static readonly object ApiInfoCacheKey = new();
+    private static readonly ConditionalWeakTable<IMemoryCache, SemaphoreSlim> ApiInfoSingleFlightLocks = new();
 
     public Task<ApiCallResult<IReadOnlyList<CatalogItemDto>>> GetCatalogItemsAsync(CancellationToken cancellationToken) =>
         GetCatalogItemsAsync(DefaultCatalogPageLimit, cursor: null, cancellationToken);
@@ -52,6 +59,41 @@ public sealed class SalesPublicApiClient(HttpClient httpClient)
             cancellationToken);
 
     public async Task<ApiInfoDto?> GetApiInfoAsync(CancellationToken cancellationToken)
+    {
+        if (memoryCache is null)
+            return await FetchApiInfoAsync(cancellationToken);
+
+        if (memoryCache.TryGetValue(ApiInfoCacheKey, out ApiInfoDto? cached) && cached is not null)
+            return cached;
+
+        SemaphoreSlim gate = ApiInfoSingleFlightLocks.GetValue(memoryCache, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (memoryCache.TryGetValue(ApiInfoCacheKey, out cached) && cached is not null)
+                return cached;
+
+            ApiInfoDto? info = await FetchApiInfoAsync(cancellationToken);
+            if (info is not null)
+            {
+                memoryCache.Set(
+                    ApiInfoCacheKey,
+                    info,
+                    new MemoryCacheEntryOptions
+                    {
+                        AbsoluteExpirationRelativeToNow = ApiInfoCacheDuration
+                    });
+            }
+
+            return info;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task<ApiInfoDto?> FetchApiInfoAsync(CancellationToken cancellationToken)
     {
         try
         {

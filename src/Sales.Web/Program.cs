@@ -7,6 +7,8 @@ builder.AddServiceDefaults();
 builder.AddStaticAssetCompression();
 builder.AddOidcClientAuthentication("sales-web", "Sales.Web.Auth");
 
+builder.Services.AddMemoryCache();
+
 builder.Services.AddHttpClient<SalesPublicApiClient>(client =>
 {
     client.BaseAddress = new Uri("https+http://sales-api");

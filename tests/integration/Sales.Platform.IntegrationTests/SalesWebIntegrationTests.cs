@@ -416,12 +416,58 @@ public sealed class SalesWebIntegrationTests
         Assert.DoesNotContain("Next catalog page", ordersPage2Html);
     }
 
+    [Fact]
+    public async Task Should_CacheApiInfoAcrossRepeatedAndPaginatedCatalogLoads_When_HomePageRequested()
+    {
+        var handler = new PaginatedStubCatalogHandler();
+        await using WebApplicationFactory<SalesWebEntryPoint> factory = CreateWebFactory()
+            .WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureTestServices(services =>
+                {
+                    services.AddHttpClient<SalesPublicApiClient>(client =>
+                            client.BaseAddress = new Uri("https://sales-api.test"))
+                        .ConfigurePrimaryHttpMessageHandler(() => handler);
+                });
+            });
+
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+
+        string page1FirstLoad = await client.GetStringAsync("/");
+        string page2FirstLoad = await client.GetStringAsync("/?cursor=page-2-token");
+        string page1SecondLoad = await client.GetStringAsync("/");
+        string page2SecondLoad = await client.GetStringAsync("/?cursor=page-2-token");
+
+        Assert.Contains("SKU-100", page1FirstLoad);
+        Assert.Contains("Catalog, Orders", page1FirstLoad);
+        Assert.Contains("SKU-200", page2FirstLoad);
+        Assert.Contains("Catalog, Orders", page2FirstLoad);
+        Assert.Contains("SKU-100", page1SecondLoad);
+        Assert.Contains("Catalog, Orders", page1SecondLoad);
+        Assert.Contains("SKU-200", page2SecondLoad);
+        Assert.Contains("Catalog, Orders", page2SecondLoad);
+
+        Assert.Equal(4, handler.CatalogRequestCount);
+        Assert.Equal(1, handler.InfoRequestCount);
+    }
+
     private sealed class PaginatedStubCatalogHandler : HttpMessageHandler
     {
+        private int _catalogRequestCount;
+        private int _infoRequestCount;
+
+        public int CatalogRequestCount => Volatile.Read(ref _catalogRequestCount);
+        public int InfoRequestCount => Volatile.Read(ref _infoRequestCount);
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.RequestUri?.AbsolutePath == "/api/v1/catalog/items")
             {
+                Interlocked.Increment(ref _catalogRequestCount);
                 string query = request.RequestUri.Query;
                 if (query.Contains("cursor=page-2-token", StringComparison.Ordinal))
                 {
@@ -449,6 +495,7 @@ public sealed class SalesWebIntegrationTests
 
             if (request.RequestUri?.AbsolutePath == "/api/v1/info")
             {
+                Interlocked.Increment(ref _infoRequestCount);
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = JsonContent.Create(new
