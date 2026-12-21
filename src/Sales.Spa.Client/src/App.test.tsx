@@ -614,6 +614,12 @@ describe('Order form validation and alerts', () => {
     expect(select.getAttribute('aria-describedby')).toBe('catalog-select-error');
     expect(document.activeElement).toBe(select);
 
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toBe(
+        'Please fix the highlighted order form errors before submitting (1 error): Select a catalog item before placing an order.'
+      );
+    });
+
     // Did not POST to /api/v1/orders
     expect(
       fetchMock.mock.calls.some(([url, init]) => String(url) === '/api/v1/orders' && init?.method === 'POST')
@@ -659,6 +665,27 @@ describe('Order form validation and alerts', () => {
     expect(document.getElementById('qty-input-error')?.textContent).toContain('whole number');
   });
 
+  it('announces multi-field client-side validation summary via status live region while keeping focus on first invalid field', async () => {
+    await renderSignedInApp({ catalog: sampleCatalog });
+
+    const select = screen.getByLabelText('Catalog Item') as HTMLSelectElement;
+    const qtyInput = screen.getByLabelText('Quantity') as HTMLInputElement;
+
+    fireEvent.change(select, { target: { value: '' } });
+    fireEvent.change(qtyInput, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Order' }));
+
+    expect(document.activeElement).toBe(select);
+    expect(document.getElementById('catalog-select-error')?.textContent).toContain('Select a catalog item');
+    expect(document.getElementById('qty-input-error')?.textContent).toContain('Enter a quantity between 1 and 1000');
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toBe(
+        'Please fix the highlighted order form errors before submitting (2 errors): Select a catalog item before placing an order. Enter a quantity between 1 and 1000.'
+      );
+    });
+  });
+
   it('maps HTTP 400 Problem Details field errors to inline field errors and focuses first invalid field', async () => {
     await renderSignedInApp({
       catalog: sampleCatalog,
@@ -688,6 +715,49 @@ describe('Order form validation and alerts', () => {
     expect(select.getAttribute('aria-describedby')).toBe('catalog-select-error');
     expect(document.activeElement).toBe(select);
     expect(screen.getByText('One or more validation errors occurred.')).toBeTruthy();
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toBe(
+        "One or more validation errors occurred (1 error): Catalog item 'item-1' was not found."
+      );
+    });
+  });
+
+  it('announces HTTP 400 multi-field Problem Details errors via status live region while keeping focus on first invalid field', async () => {
+    await renderSignedInApp({
+      catalog: sampleCatalog,
+      onCreateOrder: () =>
+        jsonResponse(
+          {
+            title: 'One or more validation errors occurred.',
+            status: 400,
+            errors: {
+              CatalogItemId: ["Catalog item 'item-1' was not found."],
+              Quantity: ['Quantity must be between 1 and 1000.']
+            }
+          },
+          400
+        )
+    });
+
+    const select = screen.getByLabelText('Catalog Item') as HTMLSelectElement;
+    fireEvent.click(screen.getByRole('button', { name: 'Create Order' }));
+
+    await waitFor(() => {
+      expect(document.getElementById('catalog-select-error')?.textContent).toBe(
+        "Catalog item 'item-1' was not found."
+      );
+      expect(document.getElementById('qty-input-error')?.textContent).toBe(
+        'Quantity must be between 1 and 1000.'
+      );
+    });
+
+    expect(document.activeElement).toBe(select);
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toBe(
+        "One or more validation errors occurred (2 errors): Catalog item 'item-1' was not found. Quantity must be between 1 and 1000."
+      );
+    });
   });
 
   it('shows fallback message in order error summary and focuses summary for non-Problem-Details failures', async () => {
@@ -709,6 +779,10 @@ describe('Order form validation and alerts', () => {
     expect(summaryContainer).toBeTruthy();
     expect(summaryContainer.getAttribute('tabindex')).toBe('-1');
     expect(document.activeElement).toBe(summaryContainer);
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toBe('');
+    });
   });
 });
 
@@ -781,6 +855,25 @@ describe('App render isolation and DataTable memoization', () => {
 
     // 2. Editing #qty-input multiple times should not re-render either DataTable.
     const qtyInput = screen.getByLabelText('Quantity') as HTMLInputElement;
+    fireEvent.change(qtyInput, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Order' }));
+    flushAnimationFrames();
+    expect(screen.getByRole('status').textContent).toBe(
+      'Please fix the highlighted order form errors before submitting (1 error): Enter a quantity between 1 and 1000.'
+    );
+    expect(dataTableRenderCounts.get('Public catalog items')).toBe(catalogBefore);
+    expect(dataTableRenderCounts.get('Your orders')).toBe(ordersBefore);
+
+    // Repeating an identical invalid submission clears then re-announces on the next animation frame.
+    fireEvent.click(screen.getByRole('button', { name: 'Create Order' }));
+    expect(screen.getByRole('status').textContent).toBe('');
+    flushAnimationFrames();
+    expect(screen.getByRole('status').textContent).toBe(
+      'Please fix the highlighted order form errors before submitting (1 error): Enter a quantity between 1 and 1000.'
+    );
+    expect(dataTableRenderCounts.get('Public catalog items')).toBe(catalogBefore);
+    expect(dataTableRenderCounts.get('Your orders')).toBe(ordersBefore);
+
     fireEvent.change(qtyInput, { target: { value: '3' } });
     fireEvent.change(qtyInput, { target: { value: '5' } });
     expect(qtyInput.value).toBe('5');
