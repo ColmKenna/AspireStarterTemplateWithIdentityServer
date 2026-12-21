@@ -164,6 +164,19 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   return (await response.json()) as T;
 }
 
+export interface CatalogPageOptions {
+  limit?: number;
+  cursor?: string | null;
+  signal?: AbortSignal;
+}
+
+export interface CatalogPage {
+  items: CatalogItem[];
+  nextCursor: string | null;
+}
+
+export const DEFAULT_CATALOG_PAGE_LIMIT = 50;
+
 export interface OrdersPageOptions {
   limit?: number;
   cursor?: string | null;
@@ -177,8 +190,43 @@ export interface OrdersPage {
 
 export const DEFAULT_ORDERS_PAGE_LIMIT = 50;
 
-export function getCatalogItems(signal?: AbortSignal): Promise<CatalogItem[]> {
-  return apiFetch<CatalogItem[]>('/api/v1/catalog/items', signal ? { signal } : undefined);
+function buildCatalogPath(options?: CatalogPageOptions): string {
+  const params = new URLSearchParams();
+  params.set('limit', String(options?.limit ?? DEFAULT_CATALOG_PAGE_LIMIT));
+  if (options?.cursor) {
+    params.set('cursor', options.cursor);
+  }
+
+  return `/api/v1/catalog/items?${params.toString()}`;
+}
+
+export async function getCatalogPage(options?: CatalogPageOptions): Promise<CatalogPage> {
+  const path = buildCatalogPath(options);
+  const headers = new Headers();
+  headers.set('X-CSRF', '1');
+
+  const response = await fetch(path, {
+    credentials: 'same-origin',
+    headers,
+    ...(options?.signal ? { signal: options.signal } : {})
+  });
+
+  if (!response.ok) {
+    throw new Error(`API request to ${path} failed (HTTP ${response.status}).`);
+  }
+
+  const items = (await response.json()) as CatalogItem[];
+  const nextCursor = response.headers.get('X-Next-Cursor');
+  return { items, nextCursor };
+}
+
+export async function getCatalogItems(
+  optionsOrSignal?: CatalogPageOptions | AbortSignal
+): Promise<CatalogItem[]> {
+  const options =
+    optionsOrSignal instanceof AbortSignal ? { signal: optionsOrSignal } : optionsOrSignal;
+  const page = await getCatalogPage(options);
+  return page.items;
 }
 
 function buildOrdersPath(options?: OrdersPageOptions): string {

@@ -50,6 +50,9 @@ function validateOrderForm(
 
 export interface OrderFormProps {
   catalog: readonly CatalogItem[];
+  hasMoreCatalog?: boolean;
+  loadingMoreCatalog?: boolean;
+  onLoadMoreCatalog?: () => void;
   onOrderCreated: (order: OrderSummary) => void;
   onError: (message: string | null) => void;
   onStatus: (message: string) => void;
@@ -57,6 +60,9 @@ export interface OrderFormProps {
 
 function OrderFormComponent({
   catalog,
+  hasMoreCatalog = false,
+  loadingMoreCatalog = false,
+  onLoadMoreCatalog,
   onOrderCreated,
   onError,
   onStatus
@@ -249,6 +255,16 @@ function OrderFormComponent({
         <button type="submit" className="btn btn-primary" disabled={submitting}>
           {submitting ? 'Placing...' : 'Create Order'}
         </button>
+        {hasMoreCatalog && onLoadMoreCatalog && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={onLoadMoreCatalog}
+            disabled={loadingMoreCatalog}
+          >
+            {loadingMoreCatalog ? 'Loading more...' : 'Load more items'}
+          </button>
+        )}
       </form>
     </>
   );

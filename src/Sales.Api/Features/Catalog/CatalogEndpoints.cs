@@ -1,3 +1,4 @@
+using System.Globalization;
 using Sales.Api.Auth;
 
 namespace Sales.Api.Features.Catalog;
@@ -7,6 +8,10 @@ namespace Sales.Api.Features.Catalog;
 /// </summary>
 public static class CatalogEndpoints
 {
+    public const int DefaultPageLimit = InMemoryCatalogStore.DefaultPageLimit;
+    public const int MaxPageLimit = InMemoryCatalogStore.MaxPageLimit;
+    public const string NextCursorHeaderName = "X-Next-Cursor";
+
     public static IServiceCollection AddCatalogFeature(this IServiceCollection services)
     {
         services.AddSingleton<InMemoryCatalogStore>();
@@ -20,7 +25,39 @@ public static class CatalogEndpoints
             .MapGroup("/api/v1/catalog")
             .WithTags("Catalog");
 
-        group.MapGet("/items", (InMemoryCatalogStore store) => Results.Ok(store.List()))
+        group.MapGet("/items", (
+            HttpContext httpContext,
+            string? limit,
+            string? cursor,
+            InMemoryCatalogStore store) =>
+        {
+            Dictionary<string, string[]>? validationErrors = null;
+            int effectiveLimit = DefaultPageLimit;
+
+            if (limit is not null &&
+                (!int.TryParse(limit, NumberStyles.Integer, CultureInfo.InvariantCulture, out effectiveLimit) ||
+                 effectiveLimit is < 1 or > MaxPageLimit))
+            {
+                validationErrors ??= new Dictionary<string, string[]>();
+                validationErrors["limit"] = [$"Limit must be an integer between 1 and {MaxPageLimit}."];
+            }
+
+            if (cursor is not null && !InMemoryCatalogStore.TryParseCursor(cursor, out _))
+            {
+                validationErrors ??= new Dictionary<string, string[]>();
+                validationErrors["cursor"] = ["Cursor is invalid."];
+            }
+
+            if (validationErrors is not null)
+                return Results.ValidationProblem(validationErrors);
+
+            CatalogPage page = store.List(effectiveLimit, cursor);
+
+            if (page.NextCursor is not null)
+                httpContext.Response.Headers[NextCursorHeaderName] = page.NextCursor;
+
+            return Results.Ok(page.Items);
+        })
             .AllowAnonymous();
 
         group.MapGet("/items/{id:guid}", async (Guid id, InMemoryCatalogStore store, CancellationToken cancellationToken) =>
