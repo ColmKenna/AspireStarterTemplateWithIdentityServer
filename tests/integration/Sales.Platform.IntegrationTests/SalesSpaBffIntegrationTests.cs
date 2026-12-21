@@ -714,10 +714,72 @@ public sealed class SalesSpaBffIntegrationTests
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "inbound-client-token");
         if (anonymous) request.Headers.Add("X-Test-Anonymous", "1");
         using var response = await client.SendAsync(request);
+        if (anonymous)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+            Assert.Equal(0, manager.GetAccessTokenCallCount);
+            Assert.Empty(downstream.DrainRequests());
+            return;
+        }
+
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(anonymous ? 0 : 1, manager.GetAccessTokenCallCount);
+        Assert.Equal(1, manager.GetAccessTokenCallCount);
         var captured = Assert.Single(downstream.DrainRequests());
         Assert.Null(captured.Authorization);
         Assert.False(captured.HasCookieHeader);
+    }
+
+    [Fact]
+    public async Task Should_ReturnUnauthorizedWithoutRedirect_When_AnonymousProtectedApiRequestWithDefaultAuthSchemes()
+    {
+        await using WebApplicationFactory<SalesSpaBffEntryPoint> factory = CreateBffFactory();
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7204"),
+            AllowAutoRedirect = false
+        });
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/orders");
+        request.Headers.Add("X-CSRF", "1");
+
+        using HttpResponseMessage response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Null(response.Headers.Location);
+        Assert.False(response.Headers.Contains("Location"));
+    }
+
+    [Fact]
+    public async Task Should_ProxyAnonymousPublicGetAndShortCircuitAnonymousNonGet_When_PublicCatalogPath()
+    {
+        var manager = new SpyUserTokenManager();
+        var downstream = new CapturingForwarderHttpHandler();
+        await using WebApplicationFactory<SalesSpaBffEntryPoint> factory =
+            CreateAuthenticatedProxyBffFactory(manager, downstream);
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7204"),
+            AllowAutoRedirect = false
+        });
+
+        using var getRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/catalog/items");
+        getRequest.Headers.Add("X-CSRF", "1");
+        getRequest.Headers.Add("X-Test-Anonymous", "1");
+        using HttpResponseMessage getResponse = await client.SendAsync(getRequest);
+        Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
+        Assert.Equal(0, manager.GetAccessTokenCallCount);
+        CapturedDownstreamRequest captured = Assert.Single(downstream.DrainRequests());
+        Assert.Equal(HttpMethod.Get, captured.Method);
+        Assert.Equal("/api/v1/catalog/items", captured.Path);
+
+        using var postRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v1/catalog/items")
+        {
+            Content = JsonContent.Create(new { Sku = "SKU-901", Name = "Widget", UnitPrice = 9.99m })
+        };
+        postRequest.Headers.Add("X-CSRF", "1");
+        postRequest.Headers.Add("X-Test-Anonymous", "1");
+        using HttpResponseMessage postResponse = await client.SendAsync(postRequest);
+        Assert.Equal(HttpStatusCode.Unauthorized, postResponse.StatusCode);
+        Assert.Equal(0, manager.GetAccessTokenCallCount);
+        Assert.Empty(downstream.DrainRequests());
     }
 }
