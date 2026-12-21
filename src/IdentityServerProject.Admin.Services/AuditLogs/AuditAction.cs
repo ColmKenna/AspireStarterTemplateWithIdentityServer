@@ -42,7 +42,6 @@ public readonly record struct AuditAction(string Value)
 
     // Grant
     public static readonly AuditAction Revoke = new("Revoke");
-    public static readonly AuditAction BulkRevoke = new("BulkRevoke");
 
     // ApiResource
     public static readonly AuditAction AttachScope = new("AttachScope");
