@@ -99,48 +99,7 @@ public sealed partial class UserDetailsService
     }
 
     public Task<UserUnlockResult> UnlockUserAsync(UserId userId, CancellationToken cancellationToken = default) =>
-        UnlockUserCoreAsync(userId, cancellationToken);
-
-    private async Task<UserUnlockResult> UnlockUserCoreAsync(UserId userId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            UserUnlockOutcome outcome = await _store.UnlockUserAsync(userId, cancellationToken);
-            UserUnlockResult result = outcome.Result;
-            string targetName = outcome.TargetName;
-
-            switch (result.Status)
-            {
-                case UserUnlockStatus.NotFound:
-                    await _auditWriter.WriteAsync(new AdminAuditEvent(
-                        AuditCategory.User, AuditAction.Unlock, AuditOutcome.Denied, AuditReasonCode.NotFound,
-                        userId, targetName, Details: "User not found."), cancellationToken);
-                    return result;
-
-                case UserUnlockStatus.Failed:
-                    await _auditWriter.WriteAsync(new AdminAuditEvent(
-                        AuditCategory.User, AuditAction.Unlock, AuditOutcome.Denied, AuditReasonCode.ValidationFailed,
-                        userId, targetName,
-                        Details: string.Join(" ", result.Errors)), cancellationToken);
-                    return result;
-            }
-
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.User, AuditAction.Unlock, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                userId, targetName,
-                Details: $"Unlocked user '{targetName}'"), cancellationToken);
-
-            return result;
-        }
-        catch (Exception ex)
-        {
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.User, AuditAction.Unlock, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
-                userId, userId,
-                Details: $"Unexpected error ({ex.GetType().Name})"), cancellationToken);
-            throw;
-        }
-    }
+        UserUnlockWorkflow.UnlockAsync(_store, _auditWriter, userId, cancellationToken);
 
     public Task<UserDeleteResult> DeleteUserAsync(UserActionContext context,
         CancellationToken cancellationToken = default) =>
