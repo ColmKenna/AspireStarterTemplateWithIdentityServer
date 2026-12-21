@@ -1519,10 +1519,16 @@ ck-responsive-col.actions-cell {
     border-radius: 4px;
     background: var(--danger-soft);
     color: var(--danger-strong);
-    border: 1px solid rgba(200, 67, 59, 0.25);
+    border: 1px solid var(--border-danger-control);
     letter-spacing: 0.04em;
     text-transform: uppercase;
     cursor: pointer;
+    transition: border-color 0.15s ease;
+}
+
+button.badge-reserved:hover,
+button.badge-reserved:focus-visible {
+    border-color: var(--danger-strong);
 }
 
 .badge-success {
@@ -1662,14 +1668,28 @@ ck-responsive-col.actions-cell {
     background: transparent;
     border: 0;
     border-radius: 4px;
+    color: var(--text-muted-light);
     cursor: pointer;
     text-decoration: none;
     line-height: 1;
+    transition: color 0.15s ease;
 }
 
 .scope-chip-lock:hover,
 .scope-chip-lock:focus-visible {
+    color: var(--ink);
     text-decoration: none;
+}
+
+.scope-chip-lock-icon {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .danger-zone {
