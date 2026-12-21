@@ -6,7 +6,7 @@ public sealed class UserListService(
     IIdentityUserAdministrationStore store,
     IAuditWriter auditWriter) : IUserListService
 {
-    private readonly IAuditWriter _auditWriter = auditWriter;
+    private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.User);
     private readonly IIdentityUserAdministrationStore _store = store;
 
     public Task<ListResult<UserListItem>> GetUsersAsync(
@@ -17,5 +17,5 @@ public sealed class UserListService(
     public Task<UserUnlockResult> UnlockUserAsync(
         UserId userId,
         CancellationToken cancellationToken = default) =>
-        UserUnlockWorkflow.UnlockAsync(_store, _auditWriter, userId, cancellationToken);
+        UserUnlockWorkflow.UnlockAsync(_store, _audit, userId, cancellationToken);
 }

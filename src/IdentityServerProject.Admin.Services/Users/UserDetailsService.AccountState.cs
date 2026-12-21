@@ -97,7 +97,7 @@ public sealed partial class UserDetailsService
     }
 
     public Task<UserUnlockResult> UnlockUserAsync(UserId userId, CancellationToken cancellationToken = default) =>
-        UserUnlockWorkflow.UnlockAsync(_store, _auditWriter, userId, cancellationToken);
+        UserUnlockWorkflow.UnlockAsync(_store, _audit, userId, cancellationToken);
 
     public Task<UserDeleteResult> DeleteUserAsync(UserActionContext context,
         CancellationToken cancellationToken = default) =>
