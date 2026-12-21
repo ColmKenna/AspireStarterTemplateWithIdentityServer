@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ApiHttpError,
   BffUser,
   CatalogItem,
   DEFAULT_CATALOG_PAGE_LIMIT,
@@ -98,20 +99,46 @@ export default function App() {
 
     async function loadSessionAndOrders() {
       try {
-        const sessionUser = await fetchBffUser(signal);
+        const [userResult, ordersResult] = await Promise.allSettled([
+          fetchBffUser(signal),
+          getOrders({ signal })
+        ]);
         if (signal.aborted) return;
 
+        if (userResult.status === 'rejected') {
+          if (!isAbortError(userResult.reason)) {
+            setError(
+              userResult.reason instanceof Error
+                ? userResult.reason.message
+                : 'Unable to load application data.'
+            );
+          }
+          return;
+        }
+
+        const sessionUser = userResult.value;
         setUser(sessionUser);
 
         if (sessionUser.isAuthenticated) {
-          const userOrders = await getOrders({ signal });
-          if (!signal.aborted) {
-            setOrders(userOrders);
+          if (ordersResult.status === 'fulfilled') {
+            setOrders(ordersResult.value);
+          } else if (!isAbortError(ordersResult.reason)) {
+            setError(
+              ordersResult.reason instanceof Error
+                ? ordersResult.reason.message
+                : 'Unable to load application data.'
+            );
           }
-        }
-      } catch (err) {
-        if (!signal.aborted && !isAbortError(err)) {
-          setError(err instanceof Error ? err.message : 'Unable to load application data.');
+        } else if (
+          ordersResult.status === 'rejected' &&
+          !isAbortError(ordersResult.reason) &&
+          !(ordersResult.reason instanceof ApiHttpError && ordersResult.reason.status === 401)
+        ) {
+          setError(
+            ordersResult.reason instanceof Error
+              ? ordersResult.reason.message
+              : 'Unable to load application data.'
+          );
         }
       } finally {
         if (!signal.aborted) {

@@ -7,6 +7,8 @@
  *     and allow .tab-headings to wrap cleanly at 320px width and 200% zoom.
  *  4. Decouple .tab-heading.active colors into --tab-active-bg, --tab-active-text, and --tab-active-border
  *     with fallbacks to --primary-hover, --text-light, and --primary-color to maintain WCAG AA contrast.
+ *  5. Expose --tab-panel-padding on .panel-content (default 20px 30px 30px) so host pages can reduce
+ *     nested panel padding at narrow viewports (320px / 400% zoom) for WCAG SC 1.4.10 Reflow.
  * Based on @colmkenna/ck-tabs 1.0.4. Preserve these changes when updating the vendored file.
  */
 /**
@@ -186,7 +188,7 @@ class CKTabs extends HTMLElement {
       .panel-content {
         width: 100%;
         height: auto;
-        padding: 20px 30px 30px;
+        padding: var(--tab-panel-padding, 20px 30px 30px);
         overflow: visible;
         color: var(--tab-content-text, #333333);
         box-sizing: border-box;

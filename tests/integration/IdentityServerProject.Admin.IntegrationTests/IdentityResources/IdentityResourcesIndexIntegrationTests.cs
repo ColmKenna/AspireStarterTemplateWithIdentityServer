@@ -22,7 +22,7 @@ public class IdentityResourcesIndexIntegrationTests(AdminPageFactory<IIdentityRe
 
     private static ListResult<IdentityResourceListItem> EmptyResult(int pageNumber = 1, int pageSize = 10) => new()
     {
-        Items = Array.Empty<IdentityResourceListItem>(),
+        Items = [],
         TotalCount = 0,
         PageNumber = pageNumber,
         PageSize = pageSize

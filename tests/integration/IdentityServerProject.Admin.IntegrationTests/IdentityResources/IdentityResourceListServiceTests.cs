@@ -1,9 +1,12 @@
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
+using Duende.IdentityServer.EntityFramework.Options;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Data;
 using IdentityServerProject.Services.AuditLogs;
+using IdentityServerProject.Services.Caching;
 using IdentityServerProject.Services.IdentityResources;
+using IdentityServerProject.Services.Scopes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -167,6 +170,77 @@ public class IdentityResourceListServiceTests : IClassFixture<AdminWebFactory>
             IdentityResourceDeleteResult result = await service.DeleteIdentityResourceAsync("openid");
 
             Assert.Equal(IdentityResourceDeleteResult.Blocked, result);
+        });
+    }
+
+    [Fact]
+    public async Task Should_MatchPrefixOnNameAndDisplayNameAndExcludeMidString_When_GetIdentityResourcesWithFilter()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        IdentityResource nameMatch = MakeIdentityResource(tag, "name-only");
+        nameMatch.Name = $"{tag}-prefix-idres";
+        nameMatch.DisplayName = "Unrelated Identity Resource";
+
+        IdentityResource displayMatch = MakeIdentityResource(tag, "display-only");
+        displayMatch.Name = $"unrelated-{tag}-mid";
+        displayMatch.DisplayName = $"{tag} Prefix Display";
+
+        IdentityResource midStringOnly = MakeIdentityResource(tag, "mid-only");
+        midStringOnly.Name = $"other-{tag}-suffix";
+        midStringOnly.DisplayName = $"Other {tag} Suffix";
+
+        await SeedAsync(new[] { nameMatch, displayMatch, midStringOnly });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IIdentityResourceListService service = sp.GetRequiredService<IIdentityResourceListService>();
+
+            ListResult<IdentityResourceListItem> nameResult =
+                await service.GetIdentityResourcesAsync(new ListQuery($"  {tag.ToUpperInvariant()}-PREFIX  ", Pagination.From(1, 10)));
+            Assert.Equal(nameMatch.Name, Assert.Single(nameResult.Items).Name);
+
+            ListResult<IdentityResourceListItem> displayResult =
+                await service.GetIdentityResourcesAsync(new ListQuery($"  {tag.ToUpperInvariant()} PREFIX  ", Pagination.From(1, 10)));
+            Assert.Equal(displayMatch.Name, Assert.Single(displayResult.Items).Name);
+
+            ListResult<IdentityResourceListItem> midResult =
+                await service.GetIdentityResourcesAsync(new ListQuery(tag, Pagination.From(1, 10)));
+            Assert.Equal(2, midResult.TotalCount);
+            Assert.DoesNotContain(midResult.Items, item => item.Name == midStringOnly.Name);
+        });
+    }
+
+    [Fact]
+    public async Task Should_EmitPrefixLikeWithoutLeadingWildcardAndEscapeWildcards_When_GetIdentityResourcesWithFilter()
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext db = sp.GetRequiredService<ConfigurationDbContext>();
+            await using var connection = SqlitePlanDatabase.Snapshot(db.Database.GetDbConnection());
+            using ServiceProvider storeProvider = new ServiceCollection()
+                .AddSingleton(new ConfigurationStoreOptions())
+                .BuildServiceProvider();
+
+            var capture = new ListQuerySqlCaptureInterceptor();
+            DbContextOptions<ConfigurationDbContext> options = new DbContextOptionsBuilder<ConfigurationDbContext>()
+                .UseApplicationServiceProvider(storeProvider)
+                .UseSqlite(connection)
+                .AddInterceptors(capture)
+                .Options;
+
+            await using var interceptedDb = new ConfigurationDbContext(options);
+            var service = new IdentityResourceListService(
+                interceptedDb,
+                sp.GetRequiredService<IScopeUsageService>(),
+                sp.GetRequiredService<IAuditWriter>(),
+                sp.GetRequiredService<IConfigurationStoreCacheInvalidator>());
+
+            await service.GetIdentityResourcesAsync(new ListQuery("  idres%_[]  ", Pagination.From(1, 20)));
+
+            Assert.Equal(2, capture.Commands.Count);
+            ListQuerySqlCaptureInterceptor.AssertAllLikePatternsArePrefixOnly(
+                capture.Commands,
+                expectedPattern: "idres[%][_][[][]]%");
         });
     }
 }

@@ -1,26 +1,5 @@
 const DELETE_CONFIRM_ERROR_ID = 'delete-confirm-error';
 
-function addDescribedByToken(element, token) {
-    const existing = (element.getAttribute('aria-describedby') || '')
-        .split(/\s+/)
-        .filter(Boolean);
-    if (!existing.includes(token)) {
-        existing.push(token);
-        element.setAttribute('aria-describedby', existing.join(' '));
-    }
-}
-
-function removeDescribedByToken(element, token) {
-    const remaining = (element.getAttribute('aria-describedby') || '')
-        .split(/\s+/)
-        .filter(id => id && id !== token);
-    if (remaining.length > 0) {
-        element.setAttribute('aria-describedby', remaining.join(' '));
-    } else {
-        element.removeAttribute('aria-describedby');
-    }
-}
-
 function clearDeleteConfirmationError(input, errorEl) {
     input.removeAttribute('aria-invalid');
     removeDescribedByToken(input, DELETE_CONFIRM_ERROR_ID);

@@ -60,7 +60,7 @@ public sealed class ClientListService(ConfigurationDbContext configurationDbCont
             return query;
 
         string? escaped = LikeExtensions.EscapeLikePattern(filter.Trim());
-        string pattern = $"%{escaped}%";
+        string pattern = $"{escaped}%";
 
         return query.Where(c =>
             (c.ClientName != null && EF.Functions.Like(c.ClientName, pattern)) ||

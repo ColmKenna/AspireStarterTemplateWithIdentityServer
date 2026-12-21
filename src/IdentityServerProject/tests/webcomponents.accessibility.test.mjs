@@ -114,6 +114,11 @@ test('ck-tabs uses flexible auto height and visible overflow instead of fixed 45
     assert.match(cssText, /\.panel\s*\{[^}]*height:\s*auto/s);
     assert.match(cssText, /\.panel\s*\{[^}]*overflow:\s*visible/s);
     assert.match(cssText, /\.panel-content\s*\{[^}]*overflow:\s*visible/s);
+    assert.match(
+        cssText,
+        /\.panel-content\s*\{[^}]*padding:\s*var\(--tab-panel-padding,\s*20px\s+30px\s+30px\)/s,
+        '.panel-content should expose --tab-panel-padding with default 20px 30px 30px'
+    );
 });
 
 test('ck-tabs styles .tab-heading.active with semantic active tab tokens and fallbacks on mobile and desktop', async () => {
@@ -244,6 +249,33 @@ test('ck-responsive-table adds scope="col", preserves accessible names, and expo
     const styles = getDocumentCssText(dom.window.document);
     assert.doesNotMatch(styles, /thead\s*\{\s*display:\s*none/);
     assert.match(styles, /thead\s*\{[^}]*clip:\s*rect\(0(px)?,\s*0(px)?,\s*0(px)?,\s*0(px)?\)/s);
+
+    const scopeClass = [...table.classList].find(cls => /^responsive-table-\d+$/.test(cls));
+    assert.ok(scopeClass, 'Expected unique scoped class on generated <table>');
+    const mobileMediaMatch = styles.match(/@media\s*\(\s*max-width:\s*768px\s*\)\s*\{([\s\S]*)\}/);
+    assert.ok(mobileMediaMatch, 'Expected mobile media query at 768px breakpoint');
+    const mobileCss = mobileMediaMatch[1];
+
+    assert.match(
+        mobileCss,
+        new RegExp(`\\.${scopeClass}\\s*\\{[^}]*display:\\s*block[^}]*width:\\s*100%`, 's'),
+        'Table element should switch to display: block and width: 100% below mobile-breakpoint'
+    );
+    assert.match(
+        mobileCss,
+        new RegExp(`\\.${scopeClass}\\s+tbody\\s*\\{[^}]*display:\\s*block[^}]*width:\\s*100%`, 's'),
+        'tbody should switch to display: block and width: 100% below mobile-breakpoint'
+    );
+    assert.match(
+        mobileCss,
+        new RegExp(`\\.${scopeClass}\\s+td\\s*\\{[^}]*min-width:\\s*0[^}]*max-width:\\s*100%[^}]*overflow-wrap:\\s*anywhere`, 's'),
+        'td should set min-width: 0, max-width: 100%, and overflow-wrap: anywhere below mobile-breakpoint'
+    );
+    assert.match(
+        mobileCss,
+        new RegExp(`\\.${scopeClass}\\s+td\\s+span\\.content\\s*\\{[^}]*min-width:\\s*0[^}]*max-width:\\s*100%[^}]*overflow-wrap:\\s*anywhere`, 's'),
+        'td span.content should set min-width: 0, max-width: 100%, and overflow-wrap: anywhere below mobile-breakpoint'
+    );
 });
 
 test('ck-responsive-table preserves <caption> child and caption attribute', async () => {

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
@@ -126,6 +127,24 @@ public static class Extensions
                 Predicate = r => r.Tags.Contains("live")
             }).AllowAnonymous();
         }
+
+        return app;
+    }
+
+    public static IApplicationBuilder UseDefaultSecurityHeaders(
+        this IApplicationBuilder app,
+        bool includeFrameOptions = true)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        app.Use(async (context, next) =>
+        {
+            context.Response.Headers.Append("X-Content-Type-Options", "nosniff");
+            if (includeFrameOptions)
+                context.Response.Headers.Append("X-Frame-Options", "SAMEORIGIN");
+            context.Response.Headers.Append("Referrer-Policy", "strict-origin-when-cross-origin");
+            await next();
+        });
 
         return app;
     }
