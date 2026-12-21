@@ -16,14 +16,8 @@ public class UsersResetPasswordIntegrationTests(AdminPageFactory<IUserDetailsSer
     private static IUserDetailsService MockService()
     {
         var mock = new Mock<IUserDetailsService>();
-        mock.Setup(s => s.GetUserDetailsAsync(It.IsAny<UserActionContext>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((UserActionContext context, CancellationToken _) => new UserDetailsModel
-            {
-                Id = context.Target.Value,
-                UserName = "jane.doe",
-                Email = "jane.doe@example.com",
-                FullName = "Jane Doe"
-            });
+        mock.Setup(s => s.GetUserDisplaySummaryAsync(It.IsAny<UserId>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((UserId userId, CancellationToken _) => new UserDisplaySummary(userId, "jane.doe", "Jane Doe"));
         return mock.Object;
     }
 
