@@ -34,21 +34,25 @@ public sealed class LoginModel(
 
         if (!ModelState.IsValid) return Page();
 
-        SignInResult result = await _signInManager.PasswordSignInAsync(
-            Input.Username, Input.Password, false, true);
+        ApplicationUser? user = await _signInManager.UserManager.FindByNameAsync(Input.Username);
 
-        if (result.Succeeded)
+        if (user is not null)
         {
-            ApplicationUser? user = await _signInManager.UserManager.FindByNameAsync(Input.Username);
-            await _events.RaiseAsync(new UserLoginSuccessEvent(Input.Username, user!.Id, Input.Username),
-                HttpContext.RequestAborted);
+            SignInResult result = await _signInManager.PasswordSignInAsync(
+                user, Input.Password, false, true);
 
-            if (returnUrl is not null && (_interaction.IsValidReturnUrl(returnUrl) || Url.IsLocalUrl(returnUrl)))
+            if (result.Succeeded)
             {
-                return Redirect(returnUrl);
-            }
+                await _events.RaiseAsync(new UserLoginSuccessEvent(Input.Username, user.Id, Input.Username),
+                    HttpContext.RequestAborted);
 
-            return Redirect("~/");
+                if (returnUrl is not null && (_interaction.IsValidReturnUrl(returnUrl) || Url.IsLocalUrl(returnUrl)))
+                {
+                    return Redirect(returnUrl);
+                }
+
+                return Redirect("~/");
+            }
         }
 
         await _events.RaiseAsync(new UserLoginFailureEvent(Input.Username, "invalid credentials"),
