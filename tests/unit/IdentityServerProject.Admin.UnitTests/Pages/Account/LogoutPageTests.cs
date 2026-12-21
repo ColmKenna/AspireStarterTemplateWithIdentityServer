@@ -146,5 +146,157 @@ public class LogoutPageTests
         var times = trusted ? Times.Once() : Times.Never();
         mockSignInManager.Verify(s => s.SignOutAsync(), times);
         mockEvents.Verify(e => e.RaiseAsync(It.IsAny<UserLogoutSuccessEvent>(), It.IsAny<CancellationToken>()), times);
+        mockInteraction.Verify(
+            i => i.GetLogoutContextAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            hasContext ? Times.Once() : Times.Never());
+    }
+
+    [Fact]
+    public async Task Should_LookupLogoutContextOnceAndRenderIFrame_When_TrustedOnGetHasPostLogoutRedirectAndIFrameUrl()
+    {
+        var mockSignInManager = new Mock<SignInManager<ApplicationUser>>(
+            new Mock<UserManager<ApplicationUser>>(
+                new Mock<IUserStore<ApplicationUser>>().Object, null!, null!, null!, null!, null!, null!, null!, null!).Object,
+            new Mock<IHttpContextAccessor>().Object,
+            new Mock<IUserClaimsPrincipalFactory<ApplicationUser>>().Object,
+            null!, null!, null!, null!);
+
+        var mockInteraction = new Mock<IIdentityServerInteractionService>();
+        var mockEvents = new Mock<IEventService>();
+
+        const string logoutId = "logout-trusted-iframe";
+        const string expectedIFrameUrl = "https://client.local/signout-oidc";
+        const string expectedRedirectUri = "https://client.local/after";
+
+        var context = new DefaultHttpContext
+        {
+            User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                [new("sub", "user-1"), new("name", "Alice")], "test"))
+        };
+
+        mockInteraction
+            .Setup(i => i.GetLogoutContextAsync(logoutId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LogoutRequest(
+                expectedIFrameUrl,
+                new LogoutMessage { ClientId = "client", PostLogoutRedirectUri = expectedRedirectUri }));
+
+        var page = new LogoutModel(mockSignInManager.Object, mockInteraction.Object, mockEvents.Object)
+        {
+            PageContext = new PageContext { HttpContext = context }
+        };
+
+        IActionResult result = await page.OnGetAsync(logoutId);
+
+        Assert.IsType<PageResult>(result);
+        Assert.Equal(expectedIFrameUrl, page.SignOutIFrameUrl);
+        Assert.Equal(expectedRedirectUri, page.PostLogoutRedirectUri);
+        Assert.False(page.ShowLogoutPrompt);
+        mockInteraction.Verify(i => i.GetLogoutContextAsync(logoutId, It.IsAny<CancellationToken>()), Times.Once());
+        mockSignInManager.Verify(s => s.SignOutAsync(), Times.Once());
+        mockEvents.Verify(e => e.RaiseAsync(It.IsAny<UserLogoutSuccessEvent>(), It.IsAny<CancellationToken>()), Times.Once());
+    }
+
+    [Fact]
+    public async Task Should_LookupLogoutContextOnceAndRedirect_When_TrustedOnGetHasPostLogoutRedirectWithoutIFrame()
+    {
+        var mockSignInManager = new Mock<SignInManager<ApplicationUser>>(
+            new Mock<UserManager<ApplicationUser>>(
+                new Mock<IUserStore<ApplicationUser>>().Object, null!, null!, null!, null!, null!, null!, null!, null!).Object,
+            new Mock<IHttpContextAccessor>().Object,
+            new Mock<IUserClaimsPrincipalFactory<ApplicationUser>>().Object,
+            null!, null!, null!, null!);
+
+        var mockInteraction = new Mock<IIdentityServerInteractionService>();
+        var mockEvents = new Mock<IEventService>();
+
+        const string logoutId = "logout-trusted-redirect";
+        const string expectedRedirectUri = "https://client.local/after";
+
+        var context = new DefaultHttpContext
+        {
+            User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                [new("sub", "user-1"), new("name", "Alice")], "test"))
+        };
+
+        mockInteraction
+            .Setup(i => i.GetLogoutContextAsync(logoutId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LogoutRequest(
+                (string?)null!,
+                new LogoutMessage { ClientId = "client", PostLogoutRedirectUri = expectedRedirectUri }));
+
+        var page = new LogoutModel(mockSignInManager.Object, mockInteraction.Object, mockEvents.Object)
+        {
+            PageContext = new PageContext { HttpContext = context }
+        };
+
+        IActionResult result = await page.OnGetAsync(logoutId);
+
+        RedirectResult redirect = Assert.IsType<RedirectResult>(result);
+        Assert.Equal(expectedRedirectUri, redirect.Url);
+        Assert.Equal(expectedRedirectUri, page.PostLogoutRedirectUri);
+        mockInteraction.Verify(i => i.GetLogoutContextAsync(logoutId, It.IsAny<CancellationToken>()), Times.Once());
+        mockSignInManager.Verify(s => s.SignOutAsync(), Times.Once());
+        mockEvents.Verify(e => e.RaiseAsync(It.IsAny<UserLogoutSuccessEvent>(), It.IsAny<CancellationToken>()), Times.Once());
+    }
+
+    [Fact]
+    public async Task Should_SkipSignOutAndStillRedirect_When_UnauthenticatedUserTriggersTrustedOnGet()
+    {
+        var mockSignInManager = new Mock<SignInManager<ApplicationUser>>(
+            new Mock<UserManager<ApplicationUser>>(
+                new Mock<IUserStore<ApplicationUser>>().Object, null!, null!, null!, null!, null!, null!, null!, null!).Object,
+            new Mock<IHttpContextAccessor>().Object,
+            new Mock<IUserClaimsPrincipalFactory<ApplicationUser>>().Object,
+            null!, null!, null!, null!);
+
+        var mockInteraction = new Mock<IIdentityServerInteractionService>();
+        var mockEvents = new Mock<IEventService>();
+
+        const string logoutId = "logout-unauth-trusted";
+        const string expectedRedirectUri = "https://client.local/after";
+
+        mockInteraction
+            .Setup(i => i.GetLogoutContextAsync(logoutId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LogoutRequest(
+                (string?)null!,
+                new LogoutMessage { ClientId = "client", PostLogoutRedirectUri = expectedRedirectUri }));
+
+        var page = new LogoutModel(mockSignInManager.Object, mockInteraction.Object, mockEvents.Object)
+        {
+            PageContext = new PageContext { HttpContext = new DefaultHttpContext() }
+        };
+
+        IActionResult result = await page.OnGetAsync(logoutId);
+
+        RedirectResult redirect = Assert.IsType<RedirectResult>(result);
+        Assert.Equal(expectedRedirectUri, redirect.Url);
+        mockInteraction.Verify(i => i.GetLogoutContextAsync(logoutId, It.IsAny<CancellationToken>()), Times.Once());
+        mockSignInManager.Verify(s => s.SignOutAsync(), Times.Never());
+        mockEvents.Verify(e => e.RaiseAsync(It.IsAny<UserLogoutSuccessEvent>(), It.IsAny<CancellationToken>()), Times.Never());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task Should_NotLookupLogoutContext_When_LogoutIdIsNullOrEmpty(string? logoutId)
+    {
+        var mockSignInManager = new Mock<SignInManager<ApplicationUser>>(
+            new Mock<UserManager<ApplicationUser>>(
+                new Mock<IUserStore<ApplicationUser>>().Object, null!, null!, null!, null!, null!, null!, null!, null!).Object,
+            new Mock<IHttpContextAccessor>().Object,
+            new Mock<IUserClaimsPrincipalFactory<ApplicationUser>>().Object,
+            null!, null!, null!, null!);
+
+        var mockInteraction = new Mock<IIdentityServerInteractionService>();
+        var mockEvents = new Mock<IEventService>();
+
+        var page = new LogoutModel(mockSignInManager.Object, mockInteraction.Object, mockEvents.Object)
+        {
+            PageContext = new PageContext { HttpContext = new DefaultHttpContext() }
+        };
+
+        Assert.IsType<PageResult>(await page.OnGetAsync(logoutId));
+        Assert.IsType<PageResult>(await page.OnPostAsync());
+        mockInteraction.Verify(i => i.GetLogoutContextAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never());
     }
 }
