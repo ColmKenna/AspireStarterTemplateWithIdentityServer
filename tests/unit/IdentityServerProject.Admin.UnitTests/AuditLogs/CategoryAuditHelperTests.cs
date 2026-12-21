@@ -101,7 +101,7 @@ public class CategoryAuditHelperTests
         var ex = new InvalidOperationException("shared failure");
 
         await userHelper.AuditFailedAsync(AuditAction.DeleteUser, "user-1", "alice", ex, CancellationToken.None);
-        await grantHelper.AuditFailedAsync(AuditAction.BulkRevoke, "user-1", "user-1", ex, CancellationToken.None);
+        await grantHelper.AuditFailedAsync(AuditAction.Revoke, "user-1", "user-1", ex, CancellationToken.None);
 
         Assert.Equal(2, recorded.Count);
         Assert.Equal(AuditCategory.User, recorded[0].Category);
