@@ -25,12 +25,4 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         });
     });
-
-    document.querySelectorAll('[data-action="close-modal"]').forEach(btn => {
-        btn.addEventListener('click', function () {
-            if (typeof modal.close === 'function') {
-                modal.close();
-            }
-        });
-    });
 });
