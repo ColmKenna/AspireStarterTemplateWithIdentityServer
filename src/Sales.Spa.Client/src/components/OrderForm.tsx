@@ -1,5 +1,6 @@
 import { FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, CatalogItem, OrderSummary, createOrder } from '../api/bffClient';
+import { AsyncActionButton } from './AsyncActionButton';
 
 const MIN_ORDER_QUANTITY = 1;
 const MAX_ORDER_QUANTITY = 1000;
@@ -78,6 +79,7 @@ function OrderFormComponent({
   const qtyInputRef = useRef<HTMLInputElement | null>(null);
   const orderErrorSummaryRef = useRef<HTMLDivElement | null>(null);
   const focusSeqRef = useRef<number>(0);
+  const submittingRef = useRef<boolean>(false);
 
   const activeItemId = selectedItemId === null ? (catalog[0]?.id ?? '') : selectedItemId;
 
@@ -112,8 +114,17 @@ function OrderFormComponent({
     [catalog]
   );
 
+  const handleLoadMoreUnmountFocus = useCallback(() => {
+    const select = catalogSelectRef.current;
+    if (select && select.isConnected) {
+      select.focus();
+      select.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, []);
+
   async function handleOrderSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting || submittingRef.current) return;
 
     const { errors: validationErrors, parsedQuantity } = validateOrderForm(
       activeItemId,
@@ -128,6 +139,7 @@ function OrderFormComponent({
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     onError(null);
     setOrderError(null);
@@ -165,6 +177,7 @@ function OrderFormComponent({
         requestFocus('summary');
       }
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
@@ -252,18 +265,25 @@ function OrderFormComponent({
             </p>
           )}
         </div>
-        <button type="submit" className="btn btn-primary" disabled={submitting}>
-          {submitting ? 'Placing...' : 'Create Order'}
-        </button>
+        <AsyncActionButton
+          type="submit"
+          className="btn btn-primary"
+          pending={submitting}
+          pendingLabel="Placing..."
+        >
+          Create Order
+        </AsyncActionButton>
         {hasMoreCatalog && onLoadMoreCatalog && (
-          <button
+          <AsyncActionButton
             type="button"
             className="btn btn-secondary"
             onClick={onLoadMoreCatalog}
-            disabled={loadingMoreCatalog}
+            pending={loadingMoreCatalog}
+            pendingLabel="Loading more..."
+            onUnmountFocusHandoff={handleLoadMoreUnmountFocus}
           >
-            {loadingMoreCatalog ? 'Loading more...' : 'Load more items'}
-          </button>
+            Load more items
+          </AsyncActionButton>
         )}
       </form>
     </>

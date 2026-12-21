@@ -791,7 +791,8 @@ describe('App render isolation and DataTable memoization', () => {
     // 3. Submitting starts order creation and announces status without re-rendering either DataTable.
     const submitButton = screen.getByRole('button', { name: 'Create Order' }) as HTMLButtonElement;
     fireEvent.click(submitButton);
-    expect(submitButton.disabled).toBe(true);
+    expect(submitButton.disabled).toBe(false);
+    expect(submitButton.getAttribute('aria-disabled')).toBe('true');
     expect(submitButton.textContent).toBe('Placing...');
 
     flushAnimationFrames();
@@ -832,5 +833,306 @@ describe('App render isolation and DataTable memoization', () => {
 
     unmount();
     expect(cancelSpy).toHaveBeenCalledWith(42);
+  });
+});
+
+describe('AsyncActionButton keyboard focus management', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps focus on Create Order during and after success and blocks duplicate submissions', async () => {
+    const createOrderDeferred = createDeferred<Response>();
+
+    fetchMock.mockImplementation((input, init) => {
+      const url = String(input);
+      if (url === '/bff/user') return Promise.resolve(jsonResponse(authenticatedUser));
+      if (url === '/api/v1/catalog/items?limit=50') return Promise.resolve(jsonResponse(sampleCatalog));
+      if (url === '/api/v1/orders?limit=50') return Promise.resolve(jsonResponse(sampleOrders));
+      if (url === '/api/v1/orders' && init?.method === 'POST') {
+        return createOrderDeferred.promise;
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    render(<App />);
+    await screen.findByText('SKU-100');
+
+    const submitButton = screen.getByRole('button', { name: 'Create Order' }) as HTMLButtonElement;
+    submitButton.focus();
+    expect(document.activeElement).toBe(submitButton);
+
+    fireEvent.click(submitButton);
+
+    expect(submitButton.disabled).toBe(false);
+    expect(submitButton.getAttribute('aria-disabled')).toBe('true');
+    expect(submitButton.textContent).toBe('Placing...');
+    expect(document.activeElement).toBe(submitButton);
+
+    // Second click and direct form submit while pending must not trigger another POST.
+    fireEvent.click(submitButton);
+    fireEvent.submit(submitButton.closest('form') as HTMLFormElement);
+
+    const postCalls = fetchMock.mock.calls.filter(
+      ([url, init]) => String(url) === '/api/v1/orders' && init?.method === 'POST'
+    );
+    expect(postCalls).toHaveLength(1);
+    expect(document.activeElement).toBe(submitButton);
+
+    const createdOrder: OrderSummary = {
+      id: 'order-99',
+      customerSubjectId: 'user-1',
+      catalogItemId: 'item-1',
+      itemName: 'Widget Pro',
+      quantity: 1,
+      unitPrice: 29.99,
+      totalPrice: 29.99,
+      createdAtUtc: '2026-12-21T11:00:00.000Z'
+    };
+    createOrderDeferred.resolve(jsonResponse(createdOrder, 201));
+
+    await screen.findByText('$29.99');
+    expect(submitButton.getAttribute('aria-disabled')).toBeNull();
+    expect(submitButton.textContent).toBe('Create Order');
+    expect(document.activeElement).toBe(submitButton);
+  });
+
+  it('keeps focus on Load more catalog items across intermediate pages and blocks duplicate clicks', async () => {
+    const page2Deferred = createDeferred<Response>();
+    const page2Catalog: CatalogItem[] = [
+      { id: 'item-3', sku: 'SKU-300', name: 'Enterprise Pack', unitPrice: 199.0 }
+    ];
+
+    fetchMock.mockImplementation((input) => {
+      const url = String(input);
+      if (url === '/bff/user') return Promise.resolve(jsonResponse(authenticatedUser));
+      if (url === '/api/v1/orders?limit=50') return Promise.resolve(jsonResponse(sampleOrders));
+      if (url === '/api/v1/catalog/items?limit=50') {
+        return Promise.resolve(jsonResponse(sampleCatalog, 200, { 'X-Next-Cursor': 'cursor-page-2' }));
+      }
+      if (url === '/api/v1/catalog/items?limit=50&cursor=cursor-page-2') {
+        return page2Deferred.promise;
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    render(<App />);
+    await screen.findByText('SKU-100');
+
+    const loadMoreBtn = screen.getByRole('button', {
+      name: 'Load more catalog items'
+    }) as HTMLButtonElement;
+    loadMoreBtn.focus();
+    expect(document.activeElement).toBe(loadMoreBtn);
+
+    fireEvent.click(loadMoreBtn);
+    expect(loadMoreBtn.disabled).toBe(false);
+    expect(loadMoreBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(loadMoreBtn.textContent).toBe('Loading more...');
+    expect(document.activeElement).toBe(loadMoreBtn);
+
+    // Duplicate click while pending must be ignored.
+    fireEvent.click(loadMoreBtn);
+    const page2Calls = fetchMock.mock.calls.filter(
+      ([url]) => String(url) === '/api/v1/catalog/items?limit=50&cursor=cursor-page-2'
+    );
+    expect(page2Calls).toHaveLength(1);
+
+    page2Deferred.resolve(jsonResponse(page2Catalog, 200, { 'X-Next-Cursor': 'cursor-page-3' }));
+    await screen.findByText('SKU-300');
+
+    expect(loadMoreBtn.getAttribute('aria-disabled')).toBeNull();
+    expect(loadMoreBtn.textContent).toBe('Load more catalog items');
+    expect(document.activeElement).toBe(loadMoreBtn);
+  });
+
+  it('keeps focus on OrderForm Load more items across intermediate pages', async () => {
+    const page2Deferred = createDeferred<Response>();
+    const page2Catalog: CatalogItem[] = [
+      { id: 'item-3', sku: 'SKU-300', name: 'Enterprise Pack', unitPrice: 199.0 }
+    ];
+
+    fetchMock.mockImplementation((input) => {
+      const url = String(input);
+      if (url === '/bff/user') return Promise.resolve(jsonResponse(authenticatedUser));
+      if (url === '/api/v1/orders?limit=50') return Promise.resolve(jsonResponse(sampleOrders));
+      if (url === '/api/v1/catalog/items?limit=50') {
+        return Promise.resolve(jsonResponse(sampleCatalog, 200, { 'X-Next-Cursor': 'cursor-page-2' }));
+      }
+      if (url === '/api/v1/catalog/items?limit=50&cursor=cursor-page-2') {
+        return page2Deferred.promise;
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    render(<App />);
+    await screen.findByText('SKU-100');
+
+    const formLoadMoreBtn = screen.getByRole('button', {
+      name: 'Load more items'
+    }) as HTMLButtonElement;
+    formLoadMoreBtn.focus();
+    expect(document.activeElement).toBe(formLoadMoreBtn);
+
+    fireEvent.click(formLoadMoreBtn);
+    expect(formLoadMoreBtn.disabled).toBe(false);
+    expect(formLoadMoreBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(formLoadMoreBtn);
+
+    page2Deferred.resolve(jsonResponse(page2Catalog, 200, { 'X-Next-Cursor': 'cursor-page-3' }));
+    await screen.findByText('SKU-300');
+
+    expect(formLoadMoreBtn.getAttribute('aria-disabled')).toBeNull();
+    expect(document.activeElement).toBe(formLoadMoreBtn);
+  });
+
+  it('hands off focus to the first newly appended catalog row when Load more catalog items unmounts on final page', async () => {
+    const finalPageCatalog: CatalogItem[] = [
+      { id: 'item-3', sku: 'SKU-300', name: 'Enterprise Pack', unitPrice: 199.0 },
+      { id: 'item-4', sku: 'SKU-400', name: 'Starter Kit', unitPrice: 19.0 }
+    ];
+
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/bff/user') return jsonResponse(authenticatedUser);
+      if (url === '/api/v1/orders?limit=50') return jsonResponse(sampleOrders);
+      if (url === '/api/v1/catalog/items?limit=50') {
+        return jsonResponse(sampleCatalog, 200, { 'X-Next-Cursor': 'cursor-final' });
+      }
+      if (url === '/api/v1/catalog/items?limit=50&cursor=cursor-final') {
+        return jsonResponse(finalPageCatalog);
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    render(<App />);
+    await screen.findByText('SKU-100');
+
+    const loadMoreBtn = screen.getByRole('button', { name: 'Load more catalog items' });
+    loadMoreBtn.focus();
+    fireEvent.click(loadMoreBtn);
+
+    await screen.findByText('SKU-300');
+    expect(screen.queryByRole('button', { name: 'Load more catalog items' })).toBeNull();
+
+    const firstNewRow = screen.getByText('SKU-300').closest('tr');
+    expect(firstNewRow).toBeTruthy();
+    expect(firstNewRow?.getAttribute('tabindex')).toBe('-1');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(firstNewRow);
+    });
+  });
+
+  it('hands off focus to the Public Catalog DataTable region when final page adds zero new rows', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/bff/user') return jsonResponse(authenticatedUser);
+      if (url === '/api/v1/orders?limit=50') return jsonResponse(sampleOrders);
+      if (url === '/api/v1/catalog/items?limit=50') {
+        return jsonResponse(sampleCatalog, 200, { 'X-Next-Cursor': 'cursor-empty' });
+      }
+      if (url === '/api/v1/catalog/items?limit=50&cursor=cursor-empty') {
+        return jsonResponse([]);
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    render(<App />);
+    await screen.findByText('SKU-100');
+
+    const loadMoreBtn = screen.getByRole('button', { name: 'Load more catalog items' });
+    loadMoreBtn.focus();
+    fireEvent.click(loadMoreBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Load more catalog items' })).toBeNull();
+    });
+
+    const catalogRegion = screen.getByRole('region', { name: 'Public Catalog' });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(catalogRegion);
+    });
+  });
+
+  it('hands off focus to #catalog-select when OrderForm Load more items unmounts on final page', async () => {
+    const finalPageCatalog: CatalogItem[] = [
+      { id: 'item-3', sku: 'SKU-300', name: 'Enterprise Pack', unitPrice: 199.0 }
+    ];
+
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/bff/user') return jsonResponse(authenticatedUser);
+      if (url === '/api/v1/orders?limit=50') return jsonResponse(sampleOrders);
+      if (url === '/api/v1/catalog/items?limit=50') {
+        return jsonResponse(sampleCatalog, 200, { 'X-Next-Cursor': 'cursor-final' });
+      }
+      if (url === '/api/v1/catalog/items?limit=50&cursor=cursor-final') {
+        return jsonResponse(finalPageCatalog);
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    render(<App />);
+    await screen.findByText('SKU-100');
+
+    const formLoadMoreBtn = screen.getByRole('button', { name: 'Load more items' });
+    formLoadMoreBtn.focus();
+    fireEvent.click(formLoadMoreBtn);
+
+    await screen.findByText('SKU-300');
+    expect(screen.queryByRole('button', { name: 'Load more items' })).toBeNull();
+
+    const catalogSelect = screen.getByLabelText('Catalog Item');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(catalogSelect);
+    });
+  });
+
+  it('does not steal focus if the user tabs to another control while a pagination request is pending', async () => {
+    const finalPageDeferred = createDeferred<Response>();
+    const finalPageCatalog: CatalogItem[] = [
+      { id: 'item-3', sku: 'SKU-300', name: 'Enterprise Pack', unitPrice: 199.0 }
+    ];
+
+    fetchMock.mockImplementation((input) => {
+      const url = String(input);
+      if (url === '/bff/user') return Promise.resolve(jsonResponse(authenticatedUser));
+      if (url === '/api/v1/orders?limit=50') return Promise.resolve(jsonResponse(sampleOrders));
+      if (url === '/api/v1/catalog/items?limit=50') {
+        return Promise.resolve(jsonResponse(sampleCatalog, 200, { 'X-Next-Cursor': 'cursor-final' }));
+      }
+      if (url === '/api/v1/catalog/items?limit=50&cursor=cursor-final') {
+        return finalPageDeferred.promise;
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    render(<App />);
+    await screen.findByText('SKU-100');
+
+    const loadMoreBtn = screen.getByRole('button', { name: 'Load more catalog items' });
+    loadMoreBtn.focus();
+    fireEvent.click(loadMoreBtn);
+
+    // User moves focus away to Quantity input while request is in flight.
+    const qtyInput = screen.getByLabelText('Quantity');
+    qtyInput.focus();
+    expect(document.activeElement).toBe(qtyInput);
+
+    finalPageDeferred.resolve(jsonResponse(finalPageCatalog));
+    await screen.findByText('SKU-300');
+    expect(screen.queryByRole('button', { name: 'Load more catalog items' })).toBeNull();
+
+    // Allow microtasks to flush and confirm focus was not stolen.
+    await Promise.resolve();
+    expect(document.activeElement).toBe(qtyInput);
   });
 });
