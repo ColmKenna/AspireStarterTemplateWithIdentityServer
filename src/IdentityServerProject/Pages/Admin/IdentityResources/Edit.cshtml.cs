@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using IdentityServerProject.Pages.Shared;
 using IdentityServerProject.Services.IdentityResources;
 using IdentityServerProject.Services.Scopes;
@@ -8,31 +7,13 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace IdentityServerProject.Pages.Admin.IdentityResources;
 
-public sealed class EditInputModel
-{
-    [StringLength(200)]
-    [Display(Name = "Display Name")]
-    public string? DisplayName { get; set; }
-
-    [StringLength(1000)] public string? Description { get; set; }
-
-    [Display(Name = "Enabled")] public bool Enabled { get; set; }
-
-    [Display(Name = "Required")] public bool Required { get; set; }
-
-    [Display(Name = "Emphasize")] public bool Emphasize { get; set; }
-
-    [Display(Name = "Show in Discovery Document")]
-    public bool ShowInDiscoveryDocument { get; set; }
-}
-
 public sealed class EditModel(IIdentityResourceEditorService editorService) : PageModel
 {
     private readonly IIdentityResourceEditorService _editorService = editorService;
 
     [FromQuery] public string Name { get; set; } = string.Empty;
 
-    [BindProperty] public EditInputModel Input { get; set; } = new();
+    [BindProperty] public ResourceEditInputModel Input { get; set; } = new();
 
     [BindProperty] public ClaimInputModel Claim { get; set; } = new();
 
@@ -144,17 +125,8 @@ public sealed class EditModel(IIdentityResourceEditorService editorService) : Pa
         if (string.IsNullOrWhiteSpace(Name))
             return NotFound();
 
-        ClaimType claimType = ClaimType.Create(Claim.ClaimType);
-        if (!claimType.IsValid)
+        if (!ModelState.TryValidateClaimType(Claim.ClaimType, out ClaimType claimType))
         {
-            if (ModelState["Claim.ClaimType"]?.Errors.Count is null or 0)
-            {
-                ModelState.AddModelError("Claim.ClaimType",
-                    claimType.IsEmpty
-                        ? "Claim type is required."
-                        : $"Claim type cannot exceed {ValidationConstants.MaxClaimTypeLength} characters.");
-            }
-
             IdentityResourceEditorModel? editor =
                 await _editorService.GetForEditAsync(ScopeName.Create(Name), cancellationToken);
             if (editor is null)
@@ -207,7 +179,7 @@ public sealed class EditModel(IIdentityResourceEditorService editorService) : Pa
         }
     }
 
-    private static EditInputModel CreateInputModel(IdentityResourceEditorModel editor) => new()
+    private static ResourceEditInputModel CreateInputModel(IdentityResourceEditorModel editor) => new()
     {
         DisplayName = editor.DisplayName,
         Description = editor.Description,
@@ -216,10 +188,4 @@ public sealed class EditModel(IIdentityResourceEditorService editorService) : Pa
         Emphasize = editor.Emphasize,
         ShowInDiscoveryDocument = editor.ShowInDiscoveryDocument
     };
-
-    public sealed class ClaimInputModel
-    {
-        [StringLength(ValidationConstants.MaxClaimTypeLength)]
-        public string? ClaimType { get; set; }
-    }
 }
