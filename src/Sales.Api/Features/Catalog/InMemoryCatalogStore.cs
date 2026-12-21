@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Buffers.Text;
 using System.Collections.Concurrent;
-using System.Collections.ObjectModel;
 using System.Text;
 
 namespace Sales.Api.Features.Catalog;
@@ -28,7 +27,6 @@ internal sealed class InMemoryCatalogStore : ICatalogItemLookup
     private readonly Lock _skuGate = new();
     private readonly HashSet<string> _skus = new(StringComparer.OrdinalIgnoreCase);
     private CatalogItemSummary[] _sortedItems = [];
-    private IReadOnlyList<CatalogItemSummary> _sortedSnapshot = ReadOnlyCollection<CatalogItemSummary>.Empty;
 
     public InMemoryCatalogStore()
     {
@@ -48,10 +46,7 @@ internal sealed class InMemoryCatalogStore : ICatalogItemLookup
 
         Array.Sort(items, static (left, right) => StringComparer.OrdinalIgnoreCase.Compare(left.Sku, right.Sku));
         _sortedItems = items;
-        Volatile.Write(ref _sortedSnapshot, Array.AsReadOnly(items));
     }
-
-    public IReadOnlyList<CatalogItemSummary> List() => Volatile.Read(ref _sortedSnapshot);
 
     public CatalogPage List(int? limit, string? cursor = null)
     {
@@ -118,12 +113,9 @@ internal sealed class InMemoryCatalogStore : ICatalogItemLookup
             if (insertIndex < currentItems.Length)
                 Array.Copy(currentItems, insertIndex, nextItems, insertIndex + 1, currentItems.Length - insertIndex);
 
-            ReadOnlyCollection<CatalogItemSummary> nextSnapshot = Array.AsReadOnly(nextItems);
-
             _items[created.Id] = created;
             _skus.Add(normalizedSku);
             _sortedItems = nextItems;
-            Volatile.Write(ref _sortedSnapshot, nextSnapshot);
             return CatalogCreateResult.Created(created);
         }
     }

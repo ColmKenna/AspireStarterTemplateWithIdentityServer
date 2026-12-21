@@ -40,12 +40,6 @@ internal sealed class InMemoryOrderStore(TimeProvider timeProvider)
     private readonly OrderedOrderList _allOrders = new();
     private long _nextSequence;
 
-    public IReadOnlyList<OrderSummary> ListForUser(string subjectId, bool includeAll)
-    {
-        OrderedOrderList? index = ResolveIndex(subjectId, includeAll);
-        return index is null ? [] : index.GetAllDescending();
-    }
-
     public OrderPage ListForUser(string subjectId, bool includeAll, int? limit = null, string? cursor = null)
     {
         int effectiveLimit = limit ?? DefaultPageLimit;
@@ -179,22 +173,6 @@ internal sealed class InMemoryOrderStore(TimeProvider timeProvider)
 
                 int insertIndex = FindInsertIndex(entry);
                 _entries.Insert(insertIndex, entry);
-            }
-        }
-
-        public OrderSummary[] GetAllDescending()
-        {
-            lock (_lock)
-            {
-                int count = _entries.Count;
-                if (count == 0)
-                    return [];
-
-                var result = new OrderSummary[count];
-                for (int i = 0; i < count; i++)
-                    result[i] = _entries[count - 1 - i].Order;
-
-                return result;
             }
         }
 

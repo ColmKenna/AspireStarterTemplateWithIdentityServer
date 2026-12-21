@@ -12,12 +12,28 @@ public sealed class CatalogStoreTests(ITestOutputHelper output)
     {
         var store = new InMemoryCatalogStore();
 
-        IReadOnlyList<CatalogItemSummary> items = store.List();
+        IReadOnlyList<CatalogItemSummary> items = store.List(limit: 10).Items;
         Assert.Equal(3, items.Count);
 
         CatalogItemSummary? found = await store.FindByIdAsync(InMemoryCatalogStore.StarterPackId);
         Assert.NotNull(found);
         Assert.Equal("SKU-100", found!.Sku);
+        Assert.Null(await store.FindByIdAsync(Guid.Empty));
+    }
+
+    [Fact]
+    public void Should_ReturnEmptyPage_When_CursorMatchesLastRemainingSku()
+    {
+        var original = new InMemoryCatalogStore();
+        original.TryAdd("SKU-400", "Extra", 10m);
+        CatalogPage first = original.List(limit: 3);
+        Assert.NotNull(first.NextCursor);
+
+        var reseeded = new InMemoryCatalogStore();
+        CatalogPage last = reseeded.List(limit: 3, cursor: first.NextCursor);
+
+        Assert.Empty(last.Items);
+        Assert.Null(last.NextCursor);
     }
 
     [Fact]
@@ -36,33 +52,24 @@ public sealed class CatalogStoreTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Should_MaintainCaseInsensitiveSkuSortOrderAndImmutableSnapshot_When_AddingItemsOutOfOrder()
+    public void Should_MaintainCaseInsensitiveSkuSortOrderAndPreservePriorPage_When_AddingItemsOutOfOrder()
     {
         var store = new InMemoryCatalogStore();
 
-        IReadOnlyList<CatalogItemSummary> initial1 = store.List();
-        IReadOnlyList<CatalogItemSummary> initial2 = store.List();
-        Assert.Same(initial1, initial2);
-        Assert.Equal(["SKU-100", "SKU-200", "SKU-300"], initial1.Select(i => i.Sku).ToArray());
+        IReadOnlyList<CatalogItemSummary> initial = store.List(limit: 10).Items;
+        Assert.Equal(["SKU-100", "SKU-200", "SKU-300"], initial.Select(i => i.Sku).ToArray());
 
         Assert.False(store.TryAdd("sku-250", "Mid High", 250m).IsDuplicateSku);
         Assert.False(store.TryAdd("SKU-050", "First", 50m).IsDuplicateSku);
         Assert.False(store.TryAdd(" sku-150 ", "Mid Low", 150m).IsDuplicateSku);
         Assert.False(store.TryAdd("SKU-999", "Last", 999m).IsDuplicateSku);
 
-        // Prior snapshot remains immutable
-        Assert.Equal(["SKU-100", "SKU-200", "SKU-300"], initial1.Select(i => i.Sku).ToArray());
+        Assert.Equal(["SKU-100", "SKU-200", "SKU-300"], initial.Select(i => i.Sku).ToArray());
 
-        IReadOnlyList<CatalogItemSummary> updated1 = store.List();
-        IReadOnlyList<CatalogItemSummary> updated2 = store.List();
-        Assert.Same(updated1, updated2);
+        IReadOnlyList<CatalogItemSummary> updated = store.List(limit: 10).Items;
         Assert.Equal(
             ["SKU-050", "SKU-100", "SKU-150", "SKU-200", "SKU-250", "SKU-300", "SKU-999"],
-            updated1.Select(i => i.Sku).ToArray());
-
-        // Returned read-only wrapper rejects mutation
-        var mutableView = Assert.IsAssignableFrom<IList<CatalogItemSummary>>(updated1);
-        Assert.Throws<NotSupportedException>(() => mutableView[0] = updated1[1]);
+            updated.Select(i => i.Sku).ToArray());
     }
 
     [Fact]
@@ -110,7 +117,7 @@ public sealed class CatalogStoreTests(ITestOutputHelper output)
             {
                 while (!writersDone.Token.IsCancellationRequested)
                 {
-                    IReadOnlyList<CatalogItemSummary> snapshot = store.List();
+                    IReadOnlyList<CatalogItemSummary> snapshot = store.List(limit: InMemoryCatalogStore.MaxPageLimit).Items;
                     AssertSortedBySku(snapshot);
 
                     foreach (CatalogItemSummary item in snapshot)
@@ -127,18 +134,18 @@ public sealed class CatalogStoreTests(ITestOutputHelper output)
         writersDone.Cancel();
         await Task.WhenAll(readers);
 
-        IReadOnlyList<CatalogItemSummary> finalSnapshot = store.List();
+        IReadOnlyList<CatalogItemSummary> finalSnapshot = ReadAllItems(store);
         Assert.Equal(3 + 1 + writerCount * itemsPerWriter, finalSnapshot.Count);
+        Assert.Distinct(finalSnapshot.Select(item => item.Id));
         AssertSortedBySku(finalSnapshot);
     }
 
     [Fact]
     [Trait("Category", "Benchmark")]
-    public void Should_DemonstrateZeroAllocationReadsAndFasterDuplicateChecks_When_BenchmarkingLargeCatalog()
+    public void Should_BoundDuplicateCheckAllocations_When_BenchmarkingLargeCatalog()
     {
         const int largeItemCount = 2_000;
         const int smallItemCount = 200;
-        const int listIterations = 500;
         const int duplicateIterations = 500;
 
         var baselineStore = new BaselineLinearScanCatalogStore();
@@ -157,19 +164,9 @@ public sealed class CatalogStoreTests(ITestOutputHelper output)
         const string existingSku = "SKU-BENCH-00150";
 
         // Warm up JIT
-        _ = baselineStore.List();
-        _ = optimizedStore.List();
-        _ = smallOptimizedStore.List();
         _ = baselineStore.TryAdd(existingSku, "Dup", 1m);
         _ = optimizedStore.TryAdd(existingSku, "Dup", 1m);
         _ = smallOptimizedStore.TryAdd(existingSku, "Dup", 1m);
-
-        (TimeSpan baselineListTime, long baselineListBytes) = Measure(listIterations, () =>
-            _ = baselineStore.List());
-        (TimeSpan postFixListTime, long postFixListBytes) = Measure(listIterations, () =>
-            _ = optimizedStore.List());
-        (_, long smallListBytes) = Measure(listIterations, () =>
-            _ = smallOptimizedStore.List());
 
         (TimeSpan baselineDupTime, long baselineDupBytes) = Measure(duplicateIterations, () =>
             _ = baselineStore.TryAdd(existingSku, "Dup", 1m));
@@ -178,24 +175,32 @@ public sealed class CatalogStoreTests(ITestOutputHelper output)
         (_, long smallDupBytes) = Measure(duplicateIterations, () =>
             _ = smallOptimizedStore.TryAdd(existingSku, "Dup", 1m));
 
-        output.WriteLine($"Catalog List() ({listIterations}x, {largeItemCount} items):");
-        output.WriteLine($"  Baseline : {baselineListTime.TotalMilliseconds:F2} ms, {baselineListBytes:N0} bytes");
-        output.WriteLine($"  Post-fix : {postFixListTime.TotalMilliseconds:F2} ms, {postFixListBytes:N0} bytes");
-        output.WriteLine($"  200 items: {smallListBytes:N0} bytes");
         output.WriteLine($"Duplicate TryAdd() ({duplicateIterations}x, {largeItemCount} items):");
         output.WriteLine($"  Baseline : {baselineDupTime.TotalMilliseconds:F2} ms, {baselineDupBytes:N0} bytes");
         output.WriteLine($"  Post-fix : {postFixDupTime.TotalMilliseconds:F2} ms, {postFixDupBytes:N0} bytes");
         output.WriteLine($"  200 items: {smallDupBytes:N0} bytes");
 
-        Assert.Equal(0, postFixListBytes);
-        Assert.Equal(0, smallListBytes);
-        Assert.True(
-            baselineListBytes > 0,
-            $"Expected baseline List() to allocate memory, got {baselineListBytes} bytes.");
         Assert.True(
             postFixDupBytes * 10 < baselineDupBytes,
             $"Expected post-fix duplicate TryAdd allocations ({postFixDupBytes}) to be >10x lower than baseline ({baselineDupBytes}).");
         Assert.InRange(postFixDupBytes, 0, smallDupBytes + duplicateIterations * 64L);
+    }
+
+    private static List<CatalogItemSummary> ReadAllItems(InMemoryCatalogStore store)
+    {
+        List<CatalogItemSummary> results = [];
+        HashSet<string> cursors = [];
+        string? cursor = null;
+        do
+        {
+            CatalogPage page = store.List(InMemoryCatalogStore.MaxPageLimit, cursor);
+            results.AddRange(page.Items);
+            cursor = page.NextCursor;
+            if (cursor is not null)
+                Assert.True(cursors.Add(cursor), "Catalog cursor repeated.");
+        } while (cursor is not null);
+
+        return results;
     }
 
     private static (TimeSpan Elapsed, long AllocatedBytes) Measure(int iterations, Action action)
@@ -220,15 +225,12 @@ public sealed class CatalogStoreTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    ///     Replicates the pre-fix full-sort read and O(N) duplicate SKU scan for side-by-side benchmarking.
+    ///     Replicates the pre-fix O(N) duplicate SKU scan for side-by-side benchmarking.
     /// </summary>
     private sealed class BaselineLinearScanCatalogStore
     {
         private readonly ConcurrentDictionary<Guid, CatalogItemSummary> _items = new();
         private readonly Lock _skuGate = new();
-
-        public IReadOnlyList<CatalogItemSummary> List() =>
-            _items.Values.OrderBy(item => item.Sku, StringComparer.OrdinalIgnoreCase).ToArray();
 
         public CatalogCreateResult TryAdd(string sku, string name, decimal unitPrice)
         {

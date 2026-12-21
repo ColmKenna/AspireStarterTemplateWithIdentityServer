@@ -24,10 +24,10 @@ public sealed class OrderStoreTests(ITestOutputHelper output)
         Assert.Equal(98.00m, first.TotalPrice);
         Assert.Equal(new DateTimeOffset(2026, 12, 18, 12, 0, 0, TimeSpan.Zero), first.CreatedAtUtc);
 
-        IReadOnlyList<OrderSummary> aliceOrders = store.ListForUser("alice", includeAll: false);
+        IReadOnlyList<OrderSummary> aliceOrders = store.ListForUser("alice", includeAll: false, limit: 10).Items;
         Assert.Equal([third.Id, first.Id], aliceOrders.Select(o => o.Id).ToArray());
 
-        IReadOnlyList<OrderSummary> allOrders = store.ListForUser("admin", includeAll: true);
+        IReadOnlyList<OrderSummary> allOrders = store.ListForUser("admin", includeAll: true, limit: 10).Items;
         Assert.Equal([third.Id, second.Id, first.Id], allOrders.Select(o => o.Id).ToArray());
     }
 
@@ -52,6 +52,19 @@ public sealed class OrderStoreTests(ITestOutputHelper output)
         }
 
         return (store, aliceCreated, bobCreated);
+    }
+
+    [Fact]
+    public void Should_ReturnEmptyPage_When_AdminCursorMatchesCustomersOldestOrder()
+    {
+        var (store, _, bob) = CreatePagedStore();
+        OrderPage admin = store.ListForUser("admin", includeAll: true, limit: bob.Count);
+        Assert.NotNull(admin.NextCursor);
+
+        OrderPage last = store.ListForUser("bob", includeAll: false, limit: 2, cursor: admin.NextCursor);
+
+        Assert.Empty(last.Items);
+        Assert.Null(last.NextCursor);
     }
 
     [Fact]
@@ -162,10 +175,10 @@ public sealed class OrderStoreTests(ITestOutputHelper output)
         OrderSummary t15First = store.Create("alice", InMemoryCatalogStore.StarterPackId, "T+15-1", 1, 10m);
         OrderSummary t15Second = store.Create("alice", InMemoryCatalogStore.StarterPackId, "T+15-2", 1, 10m);
 
-        IReadOnlyList<OrderSummary> aliceAll = store.ListForUser("alice", includeAll: false);
+        IReadOnlyList<OrderSummary> aliceAll = store.ListForUser("alice", includeAll: false, limit: 10).Items;
         Assert.Equal([t15Second.Id, t15First.Id, t10.Id, t5.Id], aliceAll.Select(o => o.Id).ToArray());
 
-        IReadOnlyList<OrderSummary> globalAll = store.ListForUser("admin", includeAll: true);
+        IReadOnlyList<OrderSummary> globalAll = store.ListForUser("admin", includeAll: true, limit: 10).Items;
         Assert.Equal([t20.Id, t15Second.Id, t15First.Id, t10.Id, t5.Id], globalAll.Select(o => o.Id).ToArray());
 
         // Cursor pagination across equal timestamps must not skip or duplicate either tied order
@@ -224,11 +237,16 @@ public sealed class OrderStoreTests(ITestOutputHelper output)
 
         await Task.WhenAll(writers.Concat(readers));
 
-        Assert.Equal(customerCount * ordersPerCustomer, store.ListForUser("admin", includeAll: true).Count);
+        List<OrderSummary> allOrders = ReadAllOrders(store, "admin", includeAll: true);
+        Assert.Equal(customerCount * ordersPerCustomer, allOrders.Count);
+        Assert.Distinct(allOrders.Select(order => order.Id));
+        AssertDescending(allOrders);
         for (int customerIndex = 0; customerIndex < customerCount; customerIndex++)
         {
             string customerId = $"customer-{customerIndex}";
-            IReadOnlyList<OrderSummary> customerOrders = store.ListForUser(customerId, includeAll: false);
+            List<OrderSummary> customerOrders = ReadAllOrders(store, customerId, includeAll: false);
+            Assert.All(customerOrders, order => Assert.Equal(customerId, order.CustomerSubjectId));
+            Assert.Distinct(customerOrders.Select(order => order.Id));
             Assert.Equal(ordersPerCustomer, customerOrders.Count);
             AssertDescending(customerOrders);
         }
@@ -347,6 +365,23 @@ public sealed class OrderStoreTests(ITestOutputHelper output)
         sw.Stop();
         long bytesAfter = GC.GetAllocatedBytesForCurrentThread();
         return (sw.Elapsed, bytesAfter - bytesBefore);
+    }
+
+    private static List<OrderSummary> ReadAllOrders(InMemoryOrderStore store, string subjectId, bool includeAll)
+    {
+        List<OrderSummary> results = [];
+        HashSet<string> cursors = [];
+        string? cursor = null;
+        do
+        {
+            OrderPage page = store.ListForUser(subjectId, includeAll, limit: 25, cursor: cursor);
+            results.AddRange(page.Items);
+            cursor = page.NextCursor;
+            if (cursor is not null)
+                Assert.True(cursors.Add(cursor), "Order cursor repeated.");
+        } while (cursor is not null);
+
+        return results;
     }
 
     private static void AssertDescending(IReadOnlyList<OrderSummary> orders)
