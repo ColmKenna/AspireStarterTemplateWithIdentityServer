@@ -6,7 +6,6 @@ using IdentityServerProject.Services.AuditLogs;
 using IdentityServerProject.Services.SecretReveals;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -107,9 +106,14 @@ public sealed class SecretRevealServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
     [InlineData("not base64url!")]
     [InlineData("AQID")]
     [InlineData("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    [InlineData("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    [InlineData("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
+    [InlineData("+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
     public async Task Should_BeUnavailable_When_InvalidOrMissingHandle(string handle)
     {
         var target = new SecretRevealTarget(SecretRevealPurpose.ApiResourceSecretGenerated, "sales.api");

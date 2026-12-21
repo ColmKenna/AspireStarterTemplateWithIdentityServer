@@ -1,9 +1,10 @@
+using System.Buffers;
+using System.Buffers.Text;
 using System.Security.Cryptography;
 using IdentityServerProject.Services.AuditLogs;
 using IdentityServerProject.Services.Users;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
 
 namespace IdentityServerProject.Services.SecretReveals;
@@ -12,6 +13,7 @@ public sealed class SecretRevealService : ISecretRevealService
 {
     internal const string ProtectorPurpose = "IdentityServerProject.Admin.SecretReveal.v1";
     private const int CleanupBatchSize = 100;
+    private const int HandleByteLength = 32;
     private const int HandleGenerationAttempts = 3;
     internal static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
     private readonly CategoryAuditHelper _audit;
@@ -66,9 +68,7 @@ public sealed class SecretRevealService : ISecretRevealService
 
         for (int attempt = 1; attempt <= HandleGenerationAttempts; attempt++)
         {
-            byte[] rawHandle = RandomNumberGenerator.GetBytes(32);
-            string handle = WebEncoders.Base64UrlEncode(rawHandle);
-            byte[] digest = SHA256.HashData(rawHandle);
+            (string handle, byte[] digest) = CreateHandle();
 
             SecretRevealInsertStatus insertStatus;
             try
@@ -227,25 +227,30 @@ public sealed class SecretRevealService : ISecretRevealService
             throw new ArgumentOutOfRangeException(nameof(purpose));
     }
 
+    private static (string Handle, byte[] Digest) CreateHandle()
+    {
+        Span<byte> rawHandle = stackalloc byte[HandleByteLength];
+        RandomNumberGenerator.Fill(rawHandle);
+        string handle = Base64Url.EncodeToString(rawHandle);
+        byte[] digest = SHA256.HashData(rawHandle);
+        CryptographicOperations.ZeroMemory(rawHandle);
+        return (handle, digest);
+    }
+
     private static bool TryDigestHandle(string? handle, out byte[] digest)
     {
         digest = [];
-        if (string.IsNullOrWhiteSpace(handle))
+        if (string.IsNullOrWhiteSpace(handle) || handle.Length != Base64Url.GetEncodedLength(HandleByteLength))
             return false;
 
-        try
-        {
-            byte[] rawHandle = WebEncoders.Base64UrlDecode(handle);
-            if (rawHandle.Length != 32)
-                return false;
-
-            digest = SHA256.HashData(rawHandle);
-            return true;
-        }
-        catch (FormatException)
-        {
+        Span<byte> rawHandle = stackalloc byte[HandleByteLength];
+        if (Base64Url.DecodeFromChars(handle.AsSpan(), rawHandle, out int charsConsumed, out int bytesWritten) != OperationStatus.Done ||
+            charsConsumed != handle.Length ||
+            bytesWritten != HandleByteLength)
             return false;
-        }
+
+        digest = SHA256.HashData(rawHandle);
+        return true;
     }
 
     private Task AuditAsync(

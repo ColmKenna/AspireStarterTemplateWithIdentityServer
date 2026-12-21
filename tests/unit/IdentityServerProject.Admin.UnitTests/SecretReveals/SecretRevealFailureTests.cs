@@ -93,10 +93,17 @@ public class SecretRevealFailureTests
         _store.VerifyNoOtherCalls();
     }
 
-    [Fact]
-    public async Task Should_NotReachStore_When_ShortHandle()
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("not base64url!")]
+    [InlineData("AQID")]
+    [InlineData("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    [InlineData("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
+    [InlineData("+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    public async Task Should_NotReachStore_When_InvalidHandle(string handle)
     {
-        var result = await _service.ConsumeAsync(Target, SecretRevealHandle.Create("AQID"));
+        var result = await _service.ConsumeAsync(Target, SecretRevealHandle.Create(handle));
         Assert.Equal(SecretRevealConsumeStatus.Unavailable, result.Status);
         _store.VerifyNoOtherCalls();
     }
