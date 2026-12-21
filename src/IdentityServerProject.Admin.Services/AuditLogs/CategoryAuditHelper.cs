@@ -16,6 +16,19 @@ internal readonly struct CategoryAuditHelper(IAuditWriter auditWriter, AuditCate
             _category, action, AuditOutcome.Denied, reasonCode,
             targetId, targetName, Details: details), cancellationToken);
 
+    public async Task<T> AuditDeniedAsync<T>(
+        AuditAction action,
+        AuditReasonCode reasonCode,
+        string? targetId,
+        string? targetName,
+        string details,
+        T result,
+        CancellationToken cancellationToken)
+    {
+        await AuditDeniedAsync(action, reasonCode, targetId, targetName, details, cancellationToken);
+        return result;
+    }
+
     public async Task<T> ExecuteAuditedAsync<T>(
         AuditAction action,
         string? targetId,

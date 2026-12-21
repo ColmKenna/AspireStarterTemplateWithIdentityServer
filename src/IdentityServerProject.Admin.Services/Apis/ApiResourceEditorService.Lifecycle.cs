@@ -24,7 +24,11 @@ public sealed partial class ApiResourceEditorService
         ApiResource? entity =
             await _configurationDbContext.ApiResources.FirstOrDefaultAsync(r => r.Name == name, cancellationToken);
         if (entity is null)
-            return await DenyResourceNotFoundAsync(AuditAction.SetEnabled, name, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.SetEnabled, AuditReasonCode.NotFound, name, name,
+                $"API Resource '{name}' was not found.",
+                AdminMutationResult.NotFoundResult(),
+                cancellationToken);
 
         try
         {
@@ -61,7 +65,11 @@ public sealed partial class ApiResourceEditorService
         ApiResource? entity =
             await _configurationDbContext.ApiResources.FirstOrDefaultAsync(r => r.Name == name, cancellationToken);
         if (entity is null)
-            return await DenyResourceNotFoundAsync(AuditAction.Delete, name, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.Delete, AuditReasonCode.NotFound, name, name,
+                $"API Resource '{name}' was not found.",
+                AdminMutationResult.NotFoundResult(),
+                cancellationToken);
 
         try
         {

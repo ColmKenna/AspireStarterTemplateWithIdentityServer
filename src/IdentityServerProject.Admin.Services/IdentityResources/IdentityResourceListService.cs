@@ -15,6 +15,7 @@ public sealed class IdentityResourceListService(
     IAuditWriter auditWriter,
     IConfigurationStoreCacheInvalidator cacheInvalidator) : IIdentityResourceListService
 {
+    private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.IdentityResource);
     private readonly IAuditWriter _auditWriter = auditWriter;
     private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator = cacheInvalidator;
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
@@ -71,7 +72,14 @@ public sealed class IdentityResourceListService(
         CancellationToken cancellationToken = default)
     {
         if (BuiltInIdentityResourcePolicy.IsProtectedName(name))
-            return await DenyProtectedNameBlockedAsync(name, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.Delete,
+                AuditReasonCode.ProtectedResource,
+                name,
+                name,
+                $"'{name}' is a protected identity resource name.",
+                IdentityResourceDeleteResult.Blocked,
+                cancellationToken);
 
         string targetName = name;
         IdentityResourceDeleteResult outcome = IdentityResourceDeleteResult.NotFound;
@@ -154,15 +162,6 @@ public sealed class IdentityResourceListService(
                 name, targetName, Details: $"Unexpected error ({ex.GetType().Name})"), cancellationToken);
             throw;
         }
-    }
-
-    private async Task<IdentityResourceDeleteResult> DenyProtectedNameBlockedAsync(string name, CancellationToken cancellationToken)
-    {
-        await _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.IdentityResource, AuditAction.Delete, AuditOutcome.Denied,
-            AuditReasonCode.ProtectedResource,
-            name, name, Details: $"'{name}' is a protected identity resource name."), cancellationToken);
-        return IdentityResourceDeleteResult.Blocked;
     }
 
     private static IQueryable<IdentityResource> ApplyFilter(IQueryable<IdentityResource> query, string? filter)

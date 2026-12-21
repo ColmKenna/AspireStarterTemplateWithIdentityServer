@@ -104,11 +104,4 @@ public sealed partial class ApiResourceEditorService : IApiResourceEditorService
         => _auditWriter.WriteAsync(new AdminAuditEvent(
             AuditCategory.ApiResource, action, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
             targetId, targetName, Details: details), cancellationToken);
-
-    private async Task<AdminMutationResult> DenyResourceNotFoundAsync(AuditAction action, string name, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(action, AuditReasonCode.NotFound, name, name,
-            $"API Resource '{name}' was not found.", cancellationToken);
-        return AdminMutationResult.NotFoundResult();
-    }
 }
