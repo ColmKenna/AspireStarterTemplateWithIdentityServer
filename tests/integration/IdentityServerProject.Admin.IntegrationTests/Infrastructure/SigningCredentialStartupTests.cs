@@ -125,12 +125,14 @@ public sealed class SigningCredentialStartupTests : IDisposable
     }
 
     [Theory]
-    [InlineData("IdentityServer:Caching:ClientStoreExpirationSeconds", "IdentityServer:Caching")]
-    [InlineData("IdentityServer:BackChannelLogout:TimeoutSeconds", "IdentityServer:BackChannelLogout")]
-    public void Should_StopStartup_When_InvalidOptions(string setting, string section)
+    [InlineData("IdentityServer:Caching:ClientStoreExpirationSeconds", "0", "IdentityServer:Caching")]
+    [InlineData("IdentityServer:BackChannelLogout:TimeoutSeconds", "0", "IdentityServer:BackChannelLogout")]
+    [InlineData("IdentityServer:BackChannelLogout:MaxConcurrency", "0", "IdentityServer:BackChannelLogout")]
+    [InlineData("IdentityServer:BackChannelLogout:MaxConcurrency", "33", "IdentityServer:BackChannelLogout")]
+    public void Should_StopStartup_When_InvalidOptions(string setting, string value, string section)
     {
         using var root = new AdminWebFactory();
-        using var factory = root.WithWebHostBuilder(builder => builder.UseSetting(setting, "0"));
+        using var factory = root.WithWebHostBuilder(builder => builder.UseSetting(setting, value));
         var error = Assert.Throws<Microsoft.Extensions.Options.OptionsValidationException>(() => factory.CreateClient());
         Assert.Contains(section, error.Message);
     }

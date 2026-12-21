@@ -6,22 +6,26 @@ using IdentityServerProject.Services.Users;
 using IdentityServerProject.Services.Validation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace IdentityServerProject.Services.Roles;
 
 public sealed class RoleService(
     IRoleAdministrationStore store,
     PersistedGrantDbContext persistedGrantDbContext,
-    IBackChannelLogoutService backChannelLogoutService,
-    IAuditWriter auditWriter) : IRoleService
+    IServiceScopeFactory scopeFactory,
+    IAuditWriter auditWriter,
+    BackChannelLogoutPolicy? backChannelLogoutPolicy = null) : IRoleService
 {
     // We pass SysAdminRole as the protected role that cannot be deleted.
     private const string ProtectedRoleName = "SysAdmin";
     private const int GrantRevocationBatchSize = 500;
     private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.Role);
     private readonly IAuditWriter _auditWriter = auditWriter;
-    private readonly IBackChannelLogoutService _backChannelLogoutService = backChannelLogoutService;
+    private readonly BackChannelLogoutPolicy _backChannelLogoutPolicy =
+        backChannelLogoutPolicy ?? BackChannelLogoutPolicy.Strict;
     private readonly PersistedGrantDbContext _persistedGrantDbContext = persistedGrantDbContext;
+    private readonly IServiceScopeFactory _scopeFactory = scopeFactory;
     private readonly IRoleAdministrationStore _store = store;
 
     public Task<ListResult<RoleListItem>> GetRolesAsync(
@@ -157,12 +161,21 @@ public sealed class RoleService(
         return clientIdsBySubject;
     }
 
-    private async Task SendBackChannelLogoutNotificationsAsync(
+    private Task SendBackChannelLogoutNotificationsAsync(
         IReadOnlyList<string> subjectIds,
         IReadOnlyDictionary<string, List<string>> clientIdsBySubject,
         CancellationToken cancellationToken)
     {
-        foreach (string subjectId in subjectIds)
+        if (subjectIds.Count == 0)
+            return Task.CompletedTask;
+
+        var parallelOptions = new ParallelOptions
+        {
+            MaxDegreeOfParallelism = _backChannelLogoutPolicy.MaxConcurrency,
+            CancellationToken = cancellationToken
+        };
+
+        return Parallel.ForEachAsync(subjectIds, parallelOptions, async (subjectId, ct) =>
         {
             IReadOnlyCollection<string> clientIds = clientIdsBySubject.TryGetValue(subjectId, out List<string>? ids)
                 ? ids
@@ -170,19 +183,27 @@ public sealed class RoleService(
 
             try
             {
-                await _backChannelLogoutService.SendLogoutNotificationsAsync(new LogoutNotificationContext
+                await using AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
+                IBackChannelLogoutService backChannelLogoutService =
+                    scope.ServiceProvider.GetRequiredService<IBackChannelLogoutService>();
+
+                await backChannelLogoutService.SendLogoutNotificationsAsync(new LogoutNotificationContext
                 {
                     SubjectId = subjectId,
                     ClientIds = clientIds
-                }, cancellationToken);
+                }, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
                 await _auditWriter.WriteAsync(new AdminAuditEvent(
                     AuditCategory.User, AuditAction.SendBackChannelLogout, AuditOutcome.Failed,
                     AuditReasonCode.NotificationFailure, subjectId, subjectId,
-                    Details: $"Back-channel logout notification failed ({ex.GetType().Name})"), cancellationToken);
+                    Details: $"Back-channel logout notification failed ({ex.GetType().Name})"), ct);
             }
-        }
+        });
     }
 }
