@@ -49,6 +49,37 @@ function validateOrderForm(
   return { errors, parsedQuantity };
 }
 
+function formatValidationStatusMessage(
+  summaryTitle: string,
+  errors: OrderFieldErrors
+): string {
+  const messages: string[] = [];
+  if (errors.catalogItemId) {
+    messages.push(errors.catalogItemId);
+  }
+  if (errors.quantity) {
+    messages.push(errors.quantity);
+  }
+
+  const count = messages.length;
+  if (count === 0) {
+    return summaryTitle;
+  }
+
+  const errorCountLabel = count === 1 ? '1 error' : `${count} errors`;
+  const normalizedTitle = summaryTitle.trim().replace(/[.:\s]+$/, '');
+  const normalizedMessages = messages.map((msg) => {
+    const trimmed = msg.trim();
+    return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+  });
+
+  if (!normalizedTitle) {
+    return `${errorCountLabel}: ${normalizedMessages.join(' ')}`;
+  }
+
+  return `${normalizedTitle} (${errorCountLabel}): ${normalizedMessages.join(' ')}`;
+}
+
 export interface OrderFormProps {
   catalog: readonly CatalogItem[];
   hasMoreCatalog?: boolean;
@@ -132,9 +163,10 @@ function OrderFormComponent({
     );
 
     if (validationErrors.catalogItemId || validationErrors.quantity || parsedQuantity === null) {
+      const summaryTitle = 'Please fix the highlighted order form errors before submitting.';
       setFieldErrors(validationErrors);
-      setOrderError('Please fix the highlighted order form errors before submitting.');
-      onStatus('');
+      setOrderError(summaryTitle);
+      onStatus(formatValidationStatusMessage(summaryTitle, validationErrors));
       requestFocus(validationErrors.catalogItemId ? 'catalogItemId' : 'quantity');
       return;
     }
@@ -150,7 +182,6 @@ function OrderFormComponent({
       onOrderCreated(created);
       onStatus(`Order placed for ${created.quantity} ${created.itemName}.`);
     } catch (err) {
-      onStatus('');
       if (err instanceof ApiError) {
         const mappedFieldErrors: OrderFieldErrors = {};
         if (err.fieldErrors.catalogItemId?.[0]) {
@@ -161,19 +192,22 @@ function OrderFormComponent({
         }
 
         if (mappedFieldErrors.catalogItemId || mappedFieldErrors.quantity) {
+          const summaryTitle =
+            err.detail ?? err.title ?? 'Please fix the highlighted order form errors before submitting.';
           setFieldErrors(mappedFieldErrors);
-          setOrderError(
-            err.detail ?? err.title ?? 'Please fix the highlighted order form errors before submitting.'
-          );
+          setOrderError(summaryTitle);
+          onStatus(formatValidationStatusMessage(summaryTitle, mappedFieldErrors));
           requestFocus(mappedFieldErrors.catalogItemId ? 'catalogItemId' : 'quantity');
         } else {
           setFieldErrors({});
           setOrderError(err.message);
+          onStatus('');
           requestFocus('summary');
         }
       } else {
         setFieldErrors({});
         setOrderError(err instanceof Error ? err.message : 'Order creation failed.');
+        onStatus('');
         requestFocus('summary');
       }
     } finally {
