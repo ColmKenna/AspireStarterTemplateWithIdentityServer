@@ -33,11 +33,11 @@ public sealed class LogoutModel(
     {
         LogoutId = logoutId;
 
-        if (logoutId is not null)
+        if (!string.IsNullOrEmpty(logoutId))
         {
             LogoutRequest? logoutContext =
                 await _interaction.GetLogoutContextAsync(logoutId, HttpContext.RequestAborted);
-            if (logoutContext?.ShowSignoutPrompt == false) return await OnPostAsync();
+            if (logoutContext?.ShowSignoutPrompt == false) return await CompleteSignOutAsync(logoutContext);
         }
 
         if (User?.Identity?.IsAuthenticated == true)
@@ -52,6 +52,15 @@ public sealed class LogoutModel(
 
     public async Task<IActionResult> OnPostAsync()
     {
+        LogoutRequest? logoutContext = !string.IsNullOrEmpty(LogoutId)
+            ? await _interaction.GetLogoutContextAsync(LogoutId, HttpContext.RequestAborted)
+            : null;
+
+        return await CompleteSignOutAsync(logoutContext);
+    }
+
+    private async Task<IActionResult> CompleteSignOutAsync(LogoutRequest? logoutContext)
+    {
         if (User?.Identity?.IsAuthenticated == true)
         {
             await _events.RaiseAsync(
@@ -60,13 +69,8 @@ public sealed class LogoutModel(
             await _signInManager.SignOutAsync();
         }
 
-        if (LogoutId is not null)
-        {
-            LogoutRequest? logoutContext =
-                await _interaction.GetLogoutContextAsync(LogoutId, HttpContext.RequestAborted);
-            PostLogoutRedirectUri = logoutContext?.PostLogoutRedirectUri;
-            SignOutIFrameUrl = logoutContext?.SignOutIFrameUrl;
-        }
+        PostLogoutRedirectUri = logoutContext?.PostLogoutRedirectUri;
+        SignOutIFrameUrl = logoutContext?.SignOutIFrameUrl;
 
         // If client applications have front-channel logout URLs registered, we must render
         // the page so the browser loads the notification iframe before leaving.
