@@ -5,8 +5,10 @@ using AngleSharp.Html.Parser;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Data;
 using IdentityServerProject.Security;
+using IdentityServerProject.Services.Roles;
 using IdentityServerProject.Services.Users;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Task02;
@@ -257,6 +259,100 @@ public sealed class SecurityStampValidatorSqlServerTests
                 SecurityStampRotationOutcome outcome = await store.RotateSecurityStampAsync(
                     new UserActionContext(UserId.Create(userId), UserId.Create("another-administrator")));
                 Assert.Equal(SecurityStampRotationStatus.Succeeded, outcome.Status);
+            });
+
+            await AssertRedirectsToLoginAsync(client);
+        }
+    }
+
+    [Fact]
+    public async Task Should_RotateSecurityStampsWithChunkedExecuteUpdateAndRejectCookie_When_DeleteRole()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string extraRole = $"SqlServerDeleteRole-{tag}";
+        (string signedInUserId, HttpClient client) =
+            await CreateSignedInAdminAsync($"delete-role-sql-{tag}@sales.local", extraRole);
+
+        using (client)
+        {
+            string secondMemberId = string.Empty;
+            string unaffectedUserId = string.Empty;
+            string roleId = string.Empty;
+            string signedInStampBefore = string.Empty;
+            string signedInConcurrencyBefore = string.Empty;
+            string secondStampBefore = string.Empty;
+            string secondConcurrencyBefore = string.Empty;
+            string unaffectedStampBefore = string.Empty;
+            string unaffectedConcurrencyBefore = string.Empty;
+
+            await _factory.RunInScopeAsync(async services =>
+            {
+                var dbContext = services.GetRequiredService<ApplicationDbContext>();
+                var roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
+                var userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
+
+                IdentityRole role = (await roleManager.FindByNameAsync(extraRole))!;
+                roleId = role.Id;
+
+                var secondMember = new ApplicationUser
+                {
+                    UserName = $"delete-role-member2-{tag}@sales.local",
+                    Email = $"delete-role-member2-{tag}@sales.local",
+                    EmailConfirmed = true
+                };
+                var unaffected = new ApplicationUser
+                {
+                    UserName = $"delete-role-other-{tag}@sales.local",
+                    Email = $"delete-role-other-{tag}@sales.local",
+                    EmailConfirmed = true
+                };
+                Assert.True((await userManager.CreateAsync(secondMember, "Password123!")).Succeeded);
+                Assert.True((await userManager.CreateAsync(unaffected, "Password123!")).Succeeded);
+                Assert.True((await userManager.AddToRoleAsync(secondMember, extraRole)).Succeeded);
+
+                secondMemberId = secondMember.Id;
+                unaffectedUserId = unaffected.Id;
+
+                ApplicationUser signedInUser = await dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == signedInUserId);
+                signedInStampBefore = signedInUser.SecurityStamp!;
+                signedInConcurrencyBefore = signedInUser.ConcurrencyStamp!;
+                secondStampBefore = secondMember.SecurityStamp!;
+                secondConcurrencyBefore = secondMember.ConcurrencyStamp!;
+                unaffectedStampBefore = unaffected.SecurityStamp!;
+                unaffectedConcurrencyBefore = unaffected.ConcurrencyStamp!;
+            });
+
+            await _factory.RunInScopeAsync(async services =>
+            {
+                var dbContext = services.GetRequiredService<ApplicationDbContext>();
+                var store = services.GetRequiredService<IRoleAdministrationStore>();
+
+                dbContext.ChangeTracker.Clear();
+                _factory.IdentityCommands.Reset();
+
+                var deleted = await store.DeleteRoleAsync(RoleId.Create(roleId), Config.SysAdminRole);
+
+                Assert.Equal(RoleDeleteOutcome.Succeeded, deleted.Status);
+                Assert.Equal(2, deleted.AffectedUserIds.Count);
+                Assert.Empty(dbContext.ChangeTracker.Entries<ApplicationUser>());
+
+                // Only 2 SELECT statements: FindByIdAsync on AspNetRoles and distinct UserIds from AspNetUserRoles.
+                // No per-user FindByNameAsync/FindByEmailAsync reads from UserManager.UpdateSecurityStampAsync.
+                Assert.Equal(2, _factory.IdentityCommands.ReadCount);
+
+                ApplicationUser signedInAfter = await dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == signedInUserId);
+                ApplicationUser secondAfter = await dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == secondMemberId);
+                ApplicationUser unaffectedAfter = await dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == unaffectedUserId);
+
+                Assert.False(string.IsNullOrWhiteSpace(signedInAfter.SecurityStamp));
+                Assert.False(string.IsNullOrWhiteSpace(secondAfter.SecurityStamp));
+                Assert.NotEqual(signedInStampBefore, signedInAfter.SecurityStamp);
+                Assert.NotEqual(signedInConcurrencyBefore, signedInAfter.ConcurrencyStamp);
+                Assert.NotEqual(secondStampBefore, secondAfter.SecurityStamp);
+                Assert.NotEqual(secondConcurrencyBefore, secondAfter.ConcurrencyStamp);
+                Assert.Equal(unaffectedStampBefore, unaffectedAfter.SecurityStamp);
+                Assert.Equal(unaffectedConcurrencyBefore, unaffectedAfter.ConcurrencyStamp);
+                Assert.Null(await dbContext.Roles.AsNoTracking().SingleOrDefaultAsync(r => r.Id == roleId));
             });
 
             await AssertRedirectsToLoginAsync(client);
