@@ -1,3 +1,4 @@
+using IdentityServerProject.Pages.Admin;
 using IdentityServerProject.Pages.Admin.ApiScopes;
 using IdentityServerProject.Services.ApiScopes;
 using IdentityServerProject.Services.Scopes;
@@ -84,7 +85,7 @@ public class ApiScopeEditorPageModelTests
         var model = new EditModel(mock.Object)
         {
             Name = "sales.scope",
-            Input = new EditInputModel { DisplayName = "New Display", Description = "New Desc" }
+            Input = new ResourceEditInputModel { DisplayName = "New Display", Description = "New Desc" }
         };
 
         IActionResult result = await model.OnPostSaveAsync(CancellationToken.None);
@@ -106,7 +107,7 @@ public class ApiScopeEditorPageModelTests
                     It.IsAny<CancellationToken>()))
             .ReturnsAsync(false).Verifiable();
 
-        var model = new EditModel(mock.Object) { Name = "gone.scope", Input = new EditInputModel() };
+        var model = new EditModel(mock.Object) { Name = "gone.scope", Input = new ResourceEditInputModel() };
 
         IActionResult result = await model.OnPostSaveAsync(CancellationToken.None);
 
@@ -125,7 +126,7 @@ public class ApiScopeEditorPageModelTests
         var model = new EditModel(mock.Object)
         {
             Name = "sales.scope",
-            Input = new EditInputModel { DisplayName = new string('x', 500) }
+            Input = new ResourceEditInputModel { DisplayName = new string('x', 500) }
         };
         model.ModelState.AddModelError("Input.DisplayName", "Too long");
 
@@ -149,7 +150,7 @@ public class ApiScopeEditorPageModelTests
         var model = new EditModel(mock.Object)
         {
             Name = "sales.scope",
-            Claim = new EditModel.ClaimInputModel { ClaimType = "email" }
+            Claim = new ClaimInputModel { ClaimType = "email" }
         };
 
         IActionResult result = await model.OnPostAddClaimAsync(CancellationToken.None);
@@ -169,7 +170,7 @@ public class ApiScopeEditorPageModelTests
         var model = new EditModel(mock.Object)
         {
             Name = "missing",
-            Claim = new EditModel.ClaimInputModel { ClaimType = "email" }
+            Claim = new ClaimInputModel { ClaimType = "email" }
         };
 
         IActionResult result = await model.OnPostAddClaimAsync(CancellationToken.None);
@@ -191,7 +192,7 @@ public class ApiScopeEditorPageModelTests
         var model = new EditModel(mock.Object)
         {
             Name = "sales.scope",
-            Claim = new EditModel.ClaimInputModel { ClaimType = claimType }
+            Claim = new ClaimInputModel { ClaimType = claimType }
         };
 
         IActionResult result = await model.OnPostAddClaimAsync(CancellationToken.None);
@@ -217,7 +218,7 @@ public class ApiScopeEditorPageModelTests
         var model = new EditModel(mock.Object)
         {
             Name = "sales.scope",
-            Claim = new EditModel.ClaimInputModel { ClaimType = new string('c', ValidationConstants.MaxClaimTypeLength + 1) }
+            Claim = new ClaimInputModel { ClaimType = new string('c', ValidationConstants.MaxClaimTypeLength + 1) }
         };
 
         IActionResult result = await model.OnPostAddClaimAsync(CancellationToken.None);

@@ -1,4 +1,5 @@
 using IdentityServerProject.Pages.Admin;
+using IdentityServerProject.Services.Validation;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace IdentityServerProject.Admin.UnitTests.Shared;
@@ -134,5 +135,79 @@ public class ModelStateExtensionsTests
         Assert.False(modelState.ContainsKey("Name"));
         Assert.Equal(["Scope name already exists."],
             modelState["Input.Name"]!.Errors.Select(e => e.ErrorMessage).ToArray());
+    }
+
+    [Theory]
+    [InlineData("email", "email")]
+    [InlineData("  email  ", "email")]
+    public void TryValidateClaimType_ReturnsTrueAndLeavesModelStateValid_WhenClaimTypeIsValid(
+        string rawClaimType, string expectedValue)
+    {
+        var modelState = new ModelStateDictionary();
+
+        bool isValid = modelState.TryValidateClaimType(rawClaimType, out ClaimType claimType);
+
+        Assert.True(isValid);
+        Assert.Equal(ClaimType.Create(expectedValue), claimType);
+        Assert.True(modelState.IsValid);
+        Assert.Empty(modelState);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void TryValidateClaimType_RecordsRequiredError_WhenClaimTypeIsEmpty(string? rawClaimType)
+    {
+        var modelState = new ModelStateDictionary();
+
+        bool isValid = modelState.TryValidateClaimType(rawClaimType, out ClaimType claimType);
+
+        Assert.False(isValid);
+        Assert.True(claimType.IsEmpty);
+        Assert.Equal(["Claim type is required."],
+            modelState["Claim.ClaimType"]!.Errors.Select(e => e.ErrorMessage).ToArray());
+    }
+
+    [Fact]
+    public void TryValidateClaimType_RecordsMaxLengthError_WhenClaimTypeExceedsLimit()
+    {
+        var modelState = new ModelStateDictionary();
+        string tooLong = new('c', ValidationConstants.MaxClaimTypeLength + 1);
+
+        bool isValid = modelState.TryValidateClaimType(tooLong, out ClaimType claimType);
+
+        Assert.False(isValid);
+        Assert.False(claimType.IsValid);
+        Assert.Equal([$"Claim type cannot exceed {ValidationConstants.MaxClaimTypeLength} characters."],
+            modelState["Claim.ClaimType"]!.Errors.Select(e => e.ErrorMessage).ToArray());
+    }
+
+    [Fact]
+    public void TryValidateClaimType_DoesNotDuplicateError_WhenModelStateAlreadyHasErrorForKey()
+    {
+        var modelState = new ModelStateDictionary();
+        modelState.AddModelError("Claim.ClaimType", "The field ClaimType must be a string with a maximum length of 200.");
+        string tooLong = new('c', ValidationConstants.MaxClaimTypeLength + 1);
+
+        bool isValid = modelState.TryValidateClaimType(tooLong, out _);
+
+        Assert.False(isValid);
+        Assert.Equal(
+            ["The field ClaimType must be a string with a maximum length of 200."],
+            modelState["Claim.ClaimType"]!.Errors.Select(e => e.ErrorMessage).ToArray());
+    }
+
+    [Fact]
+    public void TryValidateClaimType_UsesCustomKey_WhenSpecified()
+    {
+        var modelState = new ModelStateDictionary();
+
+        bool isValid = modelState.TryValidateClaimType(string.Empty, out _, key: "Custom.ClaimType");
+
+        Assert.False(isValid);
+        Assert.False(modelState.ContainsKey("Claim.ClaimType"));
+        Assert.Equal(["Claim type is required."],
+            modelState["Custom.ClaimType"]!.Errors.Select(e => e.ErrorMessage).ToArray());
     }
 }
