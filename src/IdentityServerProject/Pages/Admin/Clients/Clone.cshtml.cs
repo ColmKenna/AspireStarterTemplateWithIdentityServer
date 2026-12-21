@@ -71,14 +71,12 @@ public sealed class CloneModel(
             return Page();
         }
 
-        if (!string.IsNullOrEmpty(result.PlaintextSecret))
-        {
-            SecretRevealTicket ticket = await _secretRevealService.IssueAsync(
-                new SecretRevealTarget(SecretRevealPurpose.ClientCreated, result.ClientId!),
+        if (await _secretRevealService.IssueHandleAsync(
+                SecretRevealPurpose.ClientCreated,
+                result.ClientId!,
                 result.PlaintextSecret,
-                cancellationToken);
-            TempData["SecretRevealHandle"] = ticket.Handle;
-        }
+                cancellationToken) is { } handle)
+            TempData["SecretRevealHandle"] = handle;
 
         return RedirectToPage("./Create", new { clientId = result.ClientId });
     }
