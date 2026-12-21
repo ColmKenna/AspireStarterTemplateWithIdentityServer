@@ -519,6 +519,300 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
         Assert.Equal(4, capture.ReadCount);
     }
 
+    // ---------- Mutation query-scoping regression tests ----------
+
+    private async Task<ApiResource> SeedPopulatedApiResourceAsync(string name)
+    {
+        ApiResource resource = new()
+        {
+            Name = name,
+            DisplayName = "Populated API",
+            Enabled = true,
+            Secrets = new List<ApiResourceSecret>
+            {
+                new() { Value = "secret-1", Description = "Secret 1" },
+                new() { Value = "secret-2", Description = "Secret 2" },
+                new() { Value = "secret-3", Description = "Secret 3" }
+            },
+            Scopes = new List<ApiResourceScope>
+            {
+                new() { Scope = $"{name}.scope1" },
+                new() { Scope = $"{name}.scope2" },
+                new() { Scope = $"{name}.scope3" }
+            },
+            UserClaims = new List<ApiResourceClaim>
+            {
+                new() { Type = "claim1" },
+                new() { Type = "claim2" },
+                new() { Type = "claim3" }
+            }
+        };
+
+        await SeedApiResourceAsync(resource);
+        return resource;
+    }
+
+    private static string[] GetSelectCommands(ConfigurationDbCommandCounter capture) =>
+        capture.Commands
+            .Where(c => c.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+    [Fact]
+    public async Task Should_IssueSingleScalarResourceRead_When_AddSecretOnPopulatedResource()
+    {
+        string name = $"{Guid.NewGuid():N}-add-secret-api";
+        await SeedPopulatedApiResourceAsync(name);
+
+        var capture = _factory.ConfigurationCommands.BeginCapture();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            ApiResourceAddSecretResult result = await service.AddSecretAsync(
+                new AddApiResourceSecretCommand(ScopeName.Create(name), "New secret", null));
+
+            Assert.True(result.Success);
+        });
+
+        Assert.Equal(1, capture.ReadCount);
+        string sql = Assert.Single(GetSelectCommands(capture));
+        Assert.DoesNotContain("ApiResourceSecrets", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ApiResourceScopes", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ApiResourceClaims", sql, StringComparison.Ordinal);
+        Assert.Equal([1], capture.SelectRowCounts);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            ApiResourceEditorModel? model = await service.GetForEditAsync(ScopeName.Create(name));
+            Assert.NotNull(model);
+            Assert.Equal(4, model!.Secrets.Count);
+        });
+    }
+
+    [Fact]
+    public async Task Should_IssueSingleFilteredSecretsRead_When_RevokeSecretOnPopulatedResource()
+    {
+        string name = $"{Guid.NewGuid():N}-revoke-secret-api";
+        ApiResource seeded = await SeedPopulatedApiResourceAsync(name);
+        int targetSecretId = seeded.Secrets[1].Id;
+
+        var capture = _factory.ConfigurationCommands.BeginCapture();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            AdminMutationResult result = await service.RevokeSecretAsync(ScopeName.Create(name), targetSecretId);
+
+            Assert.True(result.Succeeded);
+        });
+
+        Assert.Equal(1, capture.ReadCount);
+        string sql = Assert.Single(GetSelectCommands(capture));
+        Assert.Contains("ApiResourceSecrets", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ApiResourceScopes", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ApiResourceClaims", sql, StringComparison.Ordinal);
+        Assert.Equal([1], capture.SelectRowCounts);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            ApiResourceEditorModel? model = await service.GetForEditAsync(ScopeName.Create(name));
+            Assert.NotNull(model);
+            Assert.Equal(2, model!.Secrets.Count);
+            Assert.DoesNotContain(model.Secrets, s => s.Id == targetSecretId);
+        });
+    }
+
+    [Fact]
+    public async Task Should_IssueSingleFilteredScopesRead_When_AttachScopeOnPopulatedResource()
+    {
+        string name = $"{Guid.NewGuid():N}-attach-scope-api";
+        string newScope = $"{name}.scope4";
+        await SeedPopulatedApiResourceAsync(name);
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            configDb.ApiScopes.Add(new ApiScope { Name = newScope, Enabled = true });
+            await configDb.SaveChangesAsync();
+        });
+
+        var capture = _factory.ConfigurationCommands.BeginCapture();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            AdminMutationResult result =
+                await service.AttachScopeAsync(ScopeName.Create(name), ScopeName.Create(newScope));
+
+            Assert.True(result.Succeeded);
+        });
+
+        // 1 resource + filtered scope lookup + 1 ApiScopes existence check
+        Assert.Equal(2, capture.ReadCount);
+        string[] selects = GetSelectCommands(capture);
+        Assert.Equal(2, selects.Length);
+        Assert.Contains("ApiResourceScopes", selects[0], StringComparison.Ordinal);
+        Assert.All(selects, sql =>
+        {
+            Assert.DoesNotContain("ApiResourceSecrets", sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("ApiResourceClaims", sql, StringComparison.Ordinal);
+        });
+        Assert.Equal(1, capture.SelectRowCounts[0]);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            ApiResourceEditorModel? model = await service.GetForEditAsync(ScopeName.Create(name));
+            Assert.NotNull(model);
+            Assert.Equal(4, model!.Scopes.Count);
+            Assert.Contains(newScope, model.Scopes);
+        });
+    }
+
+    [Fact]
+    public async Task Should_IssueSingleScalarResourceRead_When_CreateScopeOnPopulatedResource()
+    {
+        string name = $"{Guid.NewGuid():N}-create-scope-api";
+        string newScope = $"{name}.created";
+        await SeedPopulatedApiResourceAsync(name);
+
+        var capture = _factory.ConfigurationCommands.BeginCapture();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            AdminMutationResult result = await service.CreateScopeAsync(
+                new CreateApiResourceScopeCommand(ScopeName.Create(name), newScope, "Created Scope"));
+
+            Assert.True(result.Succeeded);
+        });
+
+        // 1 scalar resource lookup + 1 ApiScopes collision check + 1 IdentityResources collision check
+        Assert.Equal(3, capture.ReadCount);
+        string[] selects = GetSelectCommands(capture);
+        Assert.Equal(3, selects.Length);
+        Assert.All(selects, sql =>
+        {
+            Assert.DoesNotContain("ApiResourceSecrets", sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("ApiResourceScopes", sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("ApiResourceClaims", sql, StringComparison.Ordinal);
+        });
+        Assert.Equal(1, capture.SelectRowCounts[0]);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            ApiResourceEditorModel? model = await service.GetForEditAsync(ScopeName.Create(name));
+            Assert.NotNull(model);
+            Assert.Equal(4, model!.Scopes.Count);
+            Assert.Contains(newScope, model.Scopes);
+        });
+    }
+
+    [Fact]
+    public async Task Should_IssueSingleFilteredScopesRead_When_DetachScopeOnPopulatedResource()
+    {
+        string name = $"{Guid.NewGuid():N}-detach-scope-api";
+        string targetScope = $"{name}.scope2";
+        await SeedPopulatedApiResourceAsync(name);
+
+        var capture = _factory.ConfigurationCommands.BeginCapture();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            AdminMutationResult result =
+                await service.DetachScopeAsync(ScopeName.Create(name), ScopeName.Create(targetScope));
+
+            Assert.True(result.Succeeded);
+        });
+
+        Assert.Equal(1, capture.ReadCount);
+        string sql = Assert.Single(GetSelectCommands(capture));
+        Assert.Contains("ApiResourceScopes", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ApiResourceSecrets", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ApiResourceClaims", sql, StringComparison.Ordinal);
+        Assert.Equal([1], capture.SelectRowCounts);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            ApiResourceEditorModel? model = await service.GetForEditAsync(ScopeName.Create(name));
+            Assert.NotNull(model);
+            Assert.Equal(2, model!.Scopes.Count);
+            Assert.DoesNotContain(targetScope, model.Scopes);
+        });
+    }
+
+    [Fact]
+    public async Task Should_IssueSingleFilteredClaimsRead_When_AddClaimOnPopulatedResource()
+    {
+        string name = $"{Guid.NewGuid():N}-add-claim-api";
+        await SeedPopulatedApiResourceAsync(name);
+
+        var capture = _factory.ConfigurationCommands.BeginCapture();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            AdminMutationResult result = await service.AddClaimAsync(
+                new AddApiResourceClaimCommand(ScopeName.Create(name), ClaimType.Create("claim4")));
+
+            Assert.True(result.Succeeded);
+        });
+
+        Assert.Equal(1, capture.ReadCount);
+        string sql = Assert.Single(GetSelectCommands(capture));
+        Assert.Contains("ApiResourceClaims", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ApiResourceSecrets", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ApiResourceScopes", sql, StringComparison.Ordinal);
+        Assert.Equal([1], capture.SelectRowCounts);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            ApiResourceEditorModel? model = await service.GetForEditAsync(ScopeName.Create(name));
+            Assert.NotNull(model);
+            Assert.Equal(4, model!.Claims.Count);
+            Assert.Contains("claim4", model.Claims);
+        });
+    }
+
+    [Fact]
+    public async Task Should_IssueSingleFilteredClaimsRead_When_RemoveClaimOnPopulatedResource()
+    {
+        string name = $"{Guid.NewGuid():N}-remove-claim-api";
+        await SeedPopulatedApiResourceAsync(name);
+
+        var capture = _factory.ConfigurationCommands.BeginCapture();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            AdminMutationResult result =
+                await service.RemoveClaimAsync(ScopeName.Create(name), ClaimType.Create("claim2"));
+
+            Assert.True(result.Succeeded);
+        });
+
+        Assert.Equal(1, capture.ReadCount);
+        string sql = Assert.Single(GetSelectCommands(capture));
+        Assert.Contains("ApiResourceClaims", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ApiResourceSecrets", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ApiResourceScopes", sql, StringComparison.Ordinal);
+        Assert.Equal([1], capture.SelectRowCounts);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            ApiResourceEditorModel? model = await service.GetForEditAsync(ScopeName.Create(name));
+            Assert.NotNull(model);
+            Assert.Equal(2, model!.Claims.Count);
+            Assert.DoesNotContain("claim2", model.Claims);
+        });
+    }
+
     [Fact]
     public async Task Should_RecordErrorUnderCreateScopeScopeDisplayName_When_CreateScopeDisplayNameExceedsMaxLength()
     {

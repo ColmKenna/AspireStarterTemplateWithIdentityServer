@@ -460,4 +460,147 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
             Assert.Contains("The required 'openid' identity resource is not configured.", messages!);
         });
     }
+
+    [Fact]
+    public async Task Should_UseScopedLoaderAndPreserveUnloadedCollections_When_UpdateClientPermissions()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        await SeedScopesAsync(tag);
+
+        string clientId = $"{tag}-scoped-permissions";
+        await SeedClientAsync(new ClientModel
+        {
+            ClientId = clientId,
+            ClientName = "Scoped Permissions Client",
+            AllowedGrantTypes = new List<string> { "authorization_code" },
+            RedirectUris = new List<string> { "https://example.com/callback" },
+            PostLogoutRedirectUris = new List<string> { "https://example.com/signout" },
+            AllowedCorsOrigins = new List<string> { "https://example.com" },
+            AllowedScopes = new List<string> { "openid", $"{tag}.read" },
+            Claims = new List<Duende.IdentityServer.Models.ClientClaim> { new("tenant", "acme") },
+            IdentityProviderRestrictions = new List<string> { "google" },
+            Properties = new Dictionary<string, string> { ["custom:tag"] = "keep-me" }
+        });
+
+        var capture = _factory.ConfigurationCommands.BeginCapture();
+
+        AdminMutationResult updateResult = default!;
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientPermissionsService service = sp.GetRequiredService<IClientPermissionsService>();
+            updateResult = await service.UpdateClientPermissionsAsync(
+                ClientId.Create(clientId),
+                ScopeSet.FromStrings(new[] { "openid", $"{tag}.write" }));
+        });
+
+        Assert.True(updateResult.Succeeded, updateResult.ErrorMessage);
+        string[] selectCommands = capture.Commands
+            .Where(c => c.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        string[] scopeLookupSelects = selectCommands
+            .Where(c => c.Contains("IdentityResources", StringComparison.OrdinalIgnoreCase)
+                        || c.Contains("ApiScopes", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        string[] clientGraphSelects = selectCommands
+            .Except(scopeLookupSelects)
+            .ToArray();
+
+        Assert.Equal(2, scopeLookupSelects.Length);
+        Assert.Equal(5, clientGraphSelects.Length);
+        Assert.Equal(7, capture.ReadCount);
+
+        foreach (string sql in selectCommands)
+        {
+            Assert.DoesNotContain("ClientPostLogoutRedirectUris", sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("ClientCorsOrigins", sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"ClientClaims\"", sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("ClientIdPRestrictions", sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("ClientProperties", sql, StringComparison.Ordinal);
+        }
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            Client persisted = await configDb.Clients
+                .AsNoTracking()
+                .AsSplitQuery()
+                .Include(c => c.AllowedGrantTypes)
+                .Include(c => c.RedirectUris)
+                .Include(c => c.PostLogoutRedirectUris)
+                .Include(c => c.AllowedCorsOrigins)
+                .Include(c => c.AllowedScopes)
+                .Include(c => c.Claims)
+                .Include(c => c.IdentityProviderRestrictions)
+                .Include(c => c.Properties)
+                .SingleAsync(c => c.ClientId == clientId);
+
+            Assert.Equal(
+                new[] { "openid", $"{tag}.write" }.OrderBy(s => s, StringComparer.Ordinal),
+                persisted.AllowedScopes.Select(s => s.Scope).OrderBy(s => s, StringComparer.Ordinal));
+            Assert.Equal(new[] { "https://example.com/signout" },
+                persisted.PostLogoutRedirectUris.Select(u => u.PostLogoutRedirectUri));
+            Assert.Equal(new[] { "https://example.com" },
+                persisted.AllowedCorsOrigins.Select(o => o.Origin));
+            Assert.Contains(persisted.Claims, c => c.Type == "tenant" && c.Value == "acme");
+            Assert.Equal(new[] { "google" },
+                persisted.IdentityProviderRestrictions.Select(r => r.Provider));
+            Assert.Contains(persisted.Properties, p => p.Key == "custom:tag" && p.Value == "keep-me");
+        });
+    }
+
+    [Fact]
+    public async Task Should_RejectInvalidDuendeConfigurationWithoutMutating_When_UpdateClientPermissionsRequiresSecretWithNoSecrets()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        await SeedScopesAsync(tag);
+
+        string clientId = $"{tag}-invalid-duende-permissions";
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            configDb.Clients.Add(new ClientModel
+            {
+                ClientId = clientId,
+                ClientName = "Invalid Duende Permissions Client",
+                RequireClientSecret = true,
+                RequirePkce = true,
+                AllowedGrantTypes = new List<string> { "authorization_code" },
+                RedirectUris = new List<string> { "https://example.com/callback" },
+                AllowedScopes = new List<string> { "openid", $"{tag}.read" },
+                ClientSecrets = new List<Duende.IdentityServer.Models.Secret>()
+            }.ToEntity());
+            await configDb.SaveChangesAsync();
+        });
+
+        var capture = _factory.ConfigurationCommands.BeginCapture();
+
+        AdminMutationResult result = default!;
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientPermissionsService service = sp.GetRequiredService<IClientPermissionsService>();
+            result = await service.UpdateClientPermissionsAsync(
+                ClientId.Create(clientId),
+                ScopeSet.FromStrings(new[] { "openid", $"{tag}.write" }));
+        });
+
+        Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+        Assert.True(result.Errors.ContainsKey("Input.AllowedScopes"));
+        Assert.Equal(7, capture.ReadCount);
+        Assert.DoesNotContain(capture.Commands,
+            c => c.TrimStart().StartsWith("UPDATE", StringComparison.OrdinalIgnoreCase)
+                 || c.TrimStart().StartsWith("DELETE", StringComparison.OrdinalIgnoreCase)
+                 || c.TrimStart().StartsWith("INSERT", StringComparison.OrdinalIgnoreCase));
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            Client persisted = await sp.GetRequiredService<ConfigurationDbContext>().Clients
+                .AsNoTracking()
+                .Include(c => c.AllowedScopes)
+                .SingleAsync(c => c.ClientId == clientId);
+
+            Assert.Equal(
+                new[] { "openid", $"{tag}.read" }.OrderBy(s => s, StringComparer.Ordinal),
+                persisted.AllowedScopes.Select(s => s.Scope).OrderBy(s => s, StringComparer.Ordinal));
+        });
+    }
 }

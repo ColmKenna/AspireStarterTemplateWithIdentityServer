@@ -5,6 +5,7 @@ using Duende.IdentityServer.Models;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Services.Clients;
 using IdentityServerProject.Services.Validation;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Client = Duende.IdentityServer.Models.Client;
 using Secret = Duende.IdentityServer.Models.Secret;
@@ -255,6 +256,147 @@ public class ClientAuthenticationServiceTests : IClassFixture<AdminWebFactory>
             Assert.NotNull(result);
             Assert.True(result!.HasDrifted);
             Assert.Contains("Client secret", result.DriftDetails);
+        });
+    }
+
+    [Fact]
+    public async Task Should_UseScopedLoaderAndPreserveUnloadedCollections_When_UpdateClientAuthentication()
+    {
+        string clientId = "auth-scoped-loader-" + Guid.NewGuid().ToString("N");
+        await SeedClientAsync(new Client
+        {
+            ClientId = clientId,
+            ClientName = "Scoped Auth Loader Client",
+            RequirePkce = true,
+            RequireClientSecret = true,
+            AllowedGrantTypes = new List<string> { "authorization_code" },
+            RedirectUris = new List<string> { "https://old.example.com/callback" },
+            PostLogoutRedirectUris = new List<string> { "https://old.example.com/signout" },
+            AllowedCorsOrigins = new List<string> { "https://old.example.com" },
+            ClientSecrets = new List<Secret> { new("secret".Sha256()) },
+            AllowedScopes = new List<string> { "openid", "profile", "api.read" },
+            Claims = new List<Duende.IdentityServer.Models.ClientClaim> { new("tenant", "acme") },
+            IdentityProviderRestrictions = new List<string> { "google" },
+            Properties = new Dictionary<string, string> { ["custom:tag"] = "keep-me" }
+        });
+
+        var capture = _factory.ConfigurationCommands.BeginCapture();
+
+        AdminMutationResult updateResult = default!;
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientAuthenticationService service = sp.GetRequiredService<IClientAuthenticationService>();
+            updateResult = await service.UpdateClientAuthenticationAsync(
+                ClientId.Create(clientId),
+                new ClientAuthenticationInputModel
+                {
+                    RequirePkce = true,
+                    RequireClientSecret = true,
+                    GrantTypes = new List<string> { "authorization_code" },
+                    RedirectUris = new List<string> { "https://new.example.com/callback" },
+                    PostLogoutRedirectUris = new List<string> { "https://new.example.com/signout" },
+                    CorsOrigins = new List<string> { "https://new.example.com" }
+                });
+        });
+
+        Assert.True(updateResult.Succeeded, updateResult.ErrorMessage);
+        string[] selectCommands = capture.Commands
+            .Where(c => c.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        Assert.Equal(6, capture.ReadCount);
+        Assert.Equal(6, selectCommands.Length);
+
+        foreach (string sql in selectCommands)
+        {
+            Assert.DoesNotContain("ClientScopes", sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"ClientClaims\"", sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("ClientIdPRestrictions", sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("ClientProperties", sql, StringComparison.Ordinal);
+        }
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            Duende.IdentityServer.EntityFramework.Entities.Client persisted = await configDb.Clients
+                .AsNoTracking()
+                .AsSplitQuery()
+                .Include(c => c.AllowedGrantTypes)
+                .Include(c => c.RedirectUris)
+                .Include(c => c.PostLogoutRedirectUris)
+                .Include(c => c.AllowedCorsOrigins)
+                .Include(c => c.AllowedScopes)
+                .Include(c => c.ClientSecrets)
+                .Include(c => c.Claims)
+                .Include(c => c.IdentityProviderRestrictions)
+                .Include(c => c.Properties)
+                .SingleAsync(c => c.ClientId == clientId);
+
+            Assert.Equal(new[] { "https://new.example.com/callback" },
+                persisted.RedirectUris.Select(u => u.RedirectUri));
+            Assert.Equal(new[] { "https://new.example.com/signout" },
+                persisted.PostLogoutRedirectUris.Select(u => u.PostLogoutRedirectUri));
+            Assert.Equal(new[] { "https://new.example.com" },
+                persisted.AllowedCorsOrigins.Select(o => o.Origin));
+            Assert.Equal(
+                new[] { "api.read", "openid", "profile" },
+                persisted.AllowedScopes.Select(s => s.Scope).OrderBy(s => s, StringComparer.Ordinal));
+            Assert.Single(persisted.ClientSecrets);
+            Assert.Contains(persisted.Claims, c => c.Type == "tenant" && c.Value == "acme");
+            Assert.Equal(new[] { "google" },
+                persisted.IdentityProviderRestrictions.Select(r => r.Provider));
+            Assert.Contains(persisted.Properties, p => p.Key == "custom:tag" && p.Value == "keep-me");
+        });
+    }
+
+    [Fact]
+    public async Task Should_RejectInvalidDuendeConfigurationWithoutMutating_When_UpdateClientAuthenticationRequiresSecretWithNoSecrets()
+    {
+        string clientId = "auth-invalid-duende-" + Guid.NewGuid().ToString("N");
+        await SeedClientAsync(new Client
+        {
+            ClientId = clientId,
+            ClientName = "Invalid Duende Auth Client",
+            RequirePkce = true,
+            RequireClientSecret = false,
+            AllowedGrantTypes = new List<string> { "authorization_code" },
+            RedirectUris = new List<string> { "https://original.example.com/callback" },
+            ClientSecrets = new List<Secret>()
+        });
+
+        var capture = _factory.ConfigurationCommands.BeginCapture();
+
+        AdminMutationResult result = default!;
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientAuthenticationService service = sp.GetRequiredService<IClientAuthenticationService>();
+            result = await service.UpdateClientAuthenticationAsync(
+                ClientId.Create(clientId),
+                new ClientAuthenticationInputModel
+                {
+                    RequirePkce = true,
+                    RequireClientSecret = true,
+                    GrantTypes = new List<string> { "authorization_code" },
+                    RedirectUris = new List<string> { "https://changed.example.com/callback" }
+                });
+        });
+
+        Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+        Assert.True(result.Errors.ContainsKey("Input.GrantTypes"));
+        Assert.Equal(6, capture.ReadCount);
+        Assert.DoesNotContain(capture.Commands,
+            c => c.TrimStart().StartsWith("UPDATE", StringComparison.OrdinalIgnoreCase));
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            Duende.IdentityServer.EntityFramework.Entities.Client persisted = await sp
+                .GetRequiredService<ConfigurationDbContext>().Clients
+                .AsNoTracking()
+                .Include(c => c.RedirectUris)
+                .SingleAsync(c => c.ClientId == clientId);
+
+            Assert.False(persisted.RequireClientSecret);
+            Assert.Equal(new[] { "https://original.example.com/callback" },
+                persisted.RedirectUris.Select(u => u.RedirectUri));
         });
     }
 }

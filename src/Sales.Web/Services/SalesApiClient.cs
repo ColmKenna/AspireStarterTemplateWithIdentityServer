@@ -18,33 +18,66 @@ public sealed record CreateOrderDto(Guid CatalogItemId, int Quantity);
 
 public sealed record ApiInfoDto(string Service, string Architecture, string[] Modules, DateTimeOffset ServerTimeUtc);
 
+public sealed record CatalogPageDto(IReadOnlyList<CatalogItemDto> Items, string? NextCursor);
+
 public sealed record OrderPageDto(IReadOnlyList<OrderDto> Items, string? NextCursor);
 
 public sealed record ApiCallResult<T>(bool Succeeded, T? Value, string? ErrorMessage);
 
 public sealed class SalesPublicApiClient(HttpClient httpClient)
 {
-    public async Task<ApiCallResult<IReadOnlyList<CatalogItemDto>>> GetCatalogItemsAsync(CancellationToken cancellationToken)
+    public const int DefaultCatalogPageLimit = 50;
+    public const string NextCursorHeaderName = "X-Next-Cursor";
+
+    public Task<ApiCallResult<IReadOnlyList<CatalogItemDto>>> GetCatalogItemsAsync(CancellationToken cancellationToken) =>
+        GetCatalogItemsAsync(DefaultCatalogPageLimit, cursor: null, cancellationToken);
+
+    public async Task<ApiCallResult<IReadOnlyList<CatalogItemDto>>> GetCatalogItemsAsync(
+        int limit,
+        string? cursor = null,
+        CancellationToken cancellationToken = default)
     {
+        ApiCallResult<CatalogPageDto> pageResult = await GetCatalogPageAsync(limit, cursor, cancellationToken);
+        return new ApiCallResult<IReadOnlyList<CatalogItemDto>>(
+            pageResult.Succeeded,
+            pageResult.Value?.Items ?? [],
+            pageResult.ErrorMessage);
+    }
+
+    public async Task<ApiCallResult<CatalogPageDto>> GetCatalogPageAsync(
+        int limit = DefaultCatalogPageLimit,
+        string? cursor = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+
+        string requestUri = string.IsNullOrEmpty(cursor)
+            ? $"/api/v1/catalog/items?limit={limit}"
+            : $"/api/v1/catalog/items?limit={limit}&cursor={Uri.EscapeDataString(cursor)}";
+
         try
         {
-            using HttpResponseMessage response = await httpClient.GetAsync("/api/v1/catalog/items", cancellationToken);
+            using HttpResponseMessage response = await httpClient.GetAsync(requestUri, cancellationToken);
             if (!response.IsSuccessStatusCode)
-                return new ApiCallResult<IReadOnlyList<CatalogItemDto>>(
+                return new ApiCallResult<CatalogPageDto>(
                     false,
-                    [],
+                    new CatalogPageDto([], null),
                     $"Catalog API returned HTTP {(int)response.StatusCode}.");
 
             List<CatalogItemDto>? items = await response.Content.ReadFromJsonAsync<List<CatalogItemDto>>(cancellationToken);
-            return new ApiCallResult<IReadOnlyList<CatalogItemDto>>(true, items ?? [], null);
+            string? nextCursor = response.Headers.TryGetValues(NextCursorHeaderName, out IEnumerable<string>? values)
+                ? values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))
+                : null;
+
+            return new ApiCallResult<CatalogPageDto>(true, new CatalogPageDto(items ?? [], nextCursor), null);
         }
         catch (HttpRequestException)
         {
-            return new ApiCallResult<IReadOnlyList<CatalogItemDto>>(false, [], "Sales.Api is currently unreachable.");
+            return new ApiCallResult<CatalogPageDto>(false, new CatalogPageDto([], null), "Sales.Api is currently unreachable.");
         }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new ApiCallResult<IReadOnlyList<CatalogItemDto>>(false, [], "Timed out contacting Sales.Api.");
+            return new ApiCallResult<CatalogPageDto>(false, new CatalogPageDto([], null), "Timed out contacting Sales.Api.");
         }
     }
 

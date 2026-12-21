@@ -13,6 +13,10 @@ public sealed class IndexModel(
     public IReadOnlyList<CatalogItemDto> CatalogItems { get; private set; } = [];
     public IReadOnlyList<OrderDto> Orders { get; private set; } = [];
     public string? ErrorMessage { get; private set; }
+    public string? NextCatalogCursor { get; private set; }
+
+    [BindProperty(SupportsGet = true)]
+    public string? CatalogCursor { get; set; }
 
     [TempData]
     public string? StatusMessage { get; set; }
@@ -59,15 +63,22 @@ public sealed class IndexModel(
 
     private async Task LoadDataAsync(CancellationToken cancellationToken)
     {
-        Task<ApiCallResult<IReadOnlyList<CatalogItemDto>>> catalogTask = publicApiClient.GetCatalogItemsAsync(cancellationToken);
+        string? normalizedCatalogCursor = string.IsNullOrWhiteSpace(CatalogCursor) ? null : CatalogCursor;
+        CatalogCursor = normalizedCatalogCursor;
+
+        Task<ApiCallResult<CatalogPageDto>> catalogTask = publicApiClient.GetCatalogPageAsync(
+            SalesPublicApiClient.DefaultCatalogPageLimit,
+            normalizedCatalogCursor,
+            cancellationToken);
         Task<ApiCallResult<IReadOnlyList<OrderDto>>> ordersTask = authorizedApiClient.GetOrdersAsync(cancellationToken);
 
         await Task.WhenAll(catalogTask, ordersTask);
 
-        ApiCallResult<IReadOnlyList<CatalogItemDto>> catalogResult = await catalogTask;
+        ApiCallResult<CatalogPageDto> catalogResult = await catalogTask;
         ApiCallResult<IReadOnlyList<OrderDto>> ordersResult = await ordersTask;
 
-        CatalogItems = catalogResult.Value ?? [];
+        CatalogItems = catalogResult.Value?.Items ?? [];
+        NextCatalogCursor = catalogResult.Value?.NextCursor;
         Orders = ordersResult.Value ?? [];
         ErrorMessage ??= ordersResult.ErrorMessage ?? catalogResult.ErrorMessage;
 

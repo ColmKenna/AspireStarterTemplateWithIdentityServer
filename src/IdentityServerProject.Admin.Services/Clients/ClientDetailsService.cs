@@ -41,29 +41,28 @@ public sealed partial class ClientDetailsService(
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
 
-    private async Task<Client?> LoadCompleteClientAsync(
+    private Task<Client?> LoadTrackedClientForAuthenticationUpdateAsync(
         string clientId,
-        bool asNoTracking,
-        CancellationToken cancellationToken)
-    {
-        IQueryable<Client> query = _configurationDbContext.Clients
+        CancellationToken cancellationToken) =>
+        _configurationDbContext.Clients
             .AsSplitQuery()
             .Include(client => client.AllowedGrantTypes)
             .Include(client => client.RedirectUris)
             .Include(client => client.PostLogoutRedirectUris)
             .Include(client => client.AllowedCorsOrigins)
-            .Include(client => client.AllowedScopes)
             .Include(client => client.ClientSecrets)
-            .Include(client => client.Claims)
-            .Include(client => client.IdentityProviderRestrictions)
-            .Include(client => client.Properties)
-            .AsQueryable();
+            .FirstOrDefaultAsync(client => client.ClientId == clientId, cancellationToken);
 
-        if (asNoTracking)
-            query = query.AsNoTracking();
-
-        return await query.FirstOrDefaultAsync(client => client.ClientId == clientId, cancellationToken);
-    }
+    private Task<Client?> LoadTrackedClientForPermissionsUpdateAsync(
+        string clientId,
+        CancellationToken cancellationToken) =>
+        _configurationDbContext.Clients
+            .AsSplitQuery()
+            .Include(client => client.AllowedGrantTypes)
+            .Include(client => client.RedirectUris)
+            .Include(client => client.ClientSecrets)
+            .Include(client => client.AllowedScopes)
+            .FirstOrDefaultAsync(client => client.ClientId == clientId, cancellationToken);
 
     private Task<Client?> LoadTrackedClientForScalarUpdateAsync(
         string clientId,

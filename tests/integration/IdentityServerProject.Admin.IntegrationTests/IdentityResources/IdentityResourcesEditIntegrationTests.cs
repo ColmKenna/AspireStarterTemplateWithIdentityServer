@@ -358,5 +358,10 @@ public class IdentityResourcesEditIntegrationTests : IClassFixture<AdminWebFacto
         Assert.Null(lockButton!.GetAttribute("title"));
         Assert.False(string.IsNullOrWhiteSpace(lockButton.GetAttribute("data-tip")));
         Assert.Equal("Why sub is locked", lockButton.GetAttribute("aria-label"));
+        Assert.DoesNotContain("🔒", lockButton.TextContent);
+
+        IElement? lockIcon = lockButton.QuerySelector("svg.scope-chip-lock-icon[aria-hidden='true']");
+        Assert.NotNull(lockIcon);
+        Assert.Equal("0 0 24 24", lockIcon!.GetAttribute("viewBox"));
     }
 }
