@@ -141,7 +141,7 @@ public class RoleServiceTests : IDisposable
     public async Task Should_WriteSucceededAudit_When_DeleteRoleWithSuccessfulDeletion()
     {
         _storeMock.Setup(s => s.DeleteRoleAsync(RoleId.Create("role-1"), "SysAdmin", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((RoleDeleteOutcome.Succeeded, "Auditor", Array.Empty<UserId>()));
+            .ReturnsAsync((RoleDeleteOutcome.Succeeded, "Auditor", []));
 
         AdminMutationResult result = await _sut.DeleteRoleAsync(RoleId.Create("role-1"));
 
@@ -264,7 +264,7 @@ public class RoleServiceTests : IDisposable
     {
         _storeMock
             .Setup(s => s.DeleteRoleAsync(RoleId.Create("sysadmin-id"), "SysAdmin", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((RoleDeleteOutcome.ProtectedRoleBlocked, "SysAdmin", Array.Empty<UserId>()));
+            .ReturnsAsync((RoleDeleteOutcome.ProtectedRoleBlocked, "SysAdmin", []));
 
         AdminMutationResult result = await _sut.DeleteRoleAsync(RoleId.Create("sysadmin-id"));
 
@@ -286,7 +286,7 @@ public class RoleServiceTests : IDisposable
     public async Task Should_WriteDeniedAudit_When_DeleteRoleWithNotFound()
     {
         _storeMock.Setup(s => s.DeleteRoleAsync(RoleId.Create("missing-id"), "SysAdmin", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((RoleDeleteOutcome.RoleNotFound, "missing-id", Array.Empty<UserId>()));
+            .ReturnsAsync((RoleDeleteOutcome.RoleNotFound, "missing-id", []));
 
         AdminMutationResult result = await _sut.DeleteRoleAsync(RoleId.Create("missing-id"));
 
@@ -307,7 +307,7 @@ public class RoleServiceTests : IDisposable
     public async Task Should_WriteDeniedAudit_When_DeleteRoleWithValidationFailed()
     {
         _storeMock.Setup(s => s.DeleteRoleAsync(RoleId.Create("bad-id"), "SysAdmin", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((RoleDeleteOutcome.ValidationFailed, "bad-role", Array.Empty<UserId>()));
+            .ReturnsAsync((RoleDeleteOutcome.ValidationFailed, "bad-role", []));
 
         AdminMutationResult result = await _sut.DeleteRoleAsync(RoleId.Create("bad-id"));
 

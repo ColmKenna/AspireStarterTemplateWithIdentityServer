@@ -28,7 +28,7 @@ public class ApiScopesIndexIntegrationTests(AdminPageFactory<IApiScopeListServic
 
     private static ListResult<ApiScopeListItem> EmptyResult(int pageNumber = 1, int pageSize = 10) => new()
     {
-        Items = Array.Empty<ApiScopeListItem>(),
+        Items = [],
         TotalCount = 0,
         PageNumber = pageNumber,
         PageSize = pageSize

@@ -176,7 +176,7 @@ public sealed class RoleService(
         {
             IReadOnlyCollection<string> clientIds = clientIdsBySubject.TryGetValue(subjectId, out List<string>? ids)
                 ? ids
-                : Array.Empty<string>();
+                : [];
 
             try
             {
