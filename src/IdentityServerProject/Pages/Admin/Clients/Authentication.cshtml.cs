@@ -76,15 +76,7 @@ public sealed class AuthenticationModel(
 
         if (!ModelState.IsValid)
         {
-            ActiveTabIndex = ModelState.Keys.Any(key =>
-                key.StartsWith("Input.RedirectUris", StringComparison.Ordinal) ||
-                key.StartsWith("Input.PostLogoutRedirectUris", StringComparison.Ordinal) ||
-                key.StartsWith("Input.FrontChannelLogoutUri", StringComparison.Ordinal) ||
-                key.StartsWith("Input.BackChannelLogoutUri", StringComparison.Ordinal) ||
-                key.StartsWith("Input.CorsOrigins", StringComparison.Ordinal))
-                ? 1
-                : 0;
-
+            ActiveTabIndex = ModelState.ResolveActiveTab(0, TabRules);
             return await ReloadPageAsync(cancellationToken);
         }
 
@@ -110,11 +102,18 @@ public sealed class AuthenticationModel(
         if (!result.Succeeded)
         {
             ModelState.AddErrors(result.Errors);
+            ActiveTabIndex = ModelState.ResolveActiveTab(0, TabRules);
             return await ReloadPageAsync(cancellationToken);
         }
 
         return RedirectToPage("./Details", new { id = Id });
     }
+
+    private static readonly TabValidationRule<int>[] TabRules =
+    [
+        new(1, "Input.RedirectUris", "Input.PostLogoutRedirectUris", "Input.FrontChannelLogoutUri",
+            "Input.BackChannelLogoutUri", "Input.CorsOrigins")
+    ];
 
     private void LoadFromModel(ClientAuthenticationModel authentication)
     {

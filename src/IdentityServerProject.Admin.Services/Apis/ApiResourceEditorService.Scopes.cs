@@ -109,7 +109,7 @@ public sealed partial class ApiResourceEditorService
                 $"Scope name cannot exceed {ValidationConstants.MaxScopeNameLength} characters.");
 
         if (scopeDisplayName is not null && scopeDisplayName.Length > ValidationConstants.MaxDisplayNameLength)
-            errors.AddError("CreateScope.DisplayName",
+            errors.AddError("CreateScope.ScopeDisplayName",
                 $"Display name cannot exceed {ValidationConstants.MaxDisplayNameLength} characters.");
 
         if (errors.HasErrors)
