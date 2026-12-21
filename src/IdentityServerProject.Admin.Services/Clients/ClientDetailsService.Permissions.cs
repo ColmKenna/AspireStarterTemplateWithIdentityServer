@@ -86,7 +86,7 @@ public sealed partial class ClientDetailsService
                 await using IDbContextTransaction transaction =
                     await _configurationDbContext.Database.BeginTransactionAsync(
                         IsolationLevel.Serializable, cancellationToken);
-                Client? client = await LoadCompleteClientAsync(clientId, asNoTracking: false, cancellationToken);
+                Client? client = await LoadTrackedClientForPermissionsUpdateAsync(clientId, cancellationToken);
                 if (client is null)
                 {
                     outcome = AdminMutationResult.NotFoundResult();
