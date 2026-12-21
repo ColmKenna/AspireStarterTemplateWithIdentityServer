@@ -563,4 +563,68 @@ public sealed class SalesApiIntegrationTests(ITestOutputHelper output)
             pagedPayloadBytes * 15 < baselineFullPayload.Length,
             $"Expected paginated payload ({pagedPayloadBytes} bytes) to be >15x smaller than baseline ({baselineFullPayload.Length} bytes).");
     }
+
+    [Fact]
+    public async Task Should_ReturnUnauthorized_When_OrdersGetEndpointsLackSubClaim()
+    {
+        await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
+        using HttpClient client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName, "|api");
+
+        using HttpResponseMessage listResponse = await client.GetAsync("/api/v1/orders");
+        Assert.Equal(HttpStatusCode.Unauthorized, listResponse.StatusCode);
+
+        using HttpResponseMessage getByIdResponse = await client.GetAsync($"/api/v1/orders/{Guid.NewGuid()}");
+        Assert.Equal(HttpStatusCode.Unauthorized, getByIdResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task Should_ReturnBothValidationErrorKeys_When_OrdersLimitAndCursorAreBothInvalid()
+    {
+        await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
+        using HttpClient client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName, "alice|api");
+
+        using HttpResponseMessage response = await client.GetAsync("/api/v1/orders?limit=0&cursor=not-a-valid-cursor");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        using JsonDocument payload = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        JsonElement errors = payload.RootElement.GetProperty("errors");
+        Assert.True(errors.TryGetProperty("limit", out _));
+        Assert.True(errors.TryGetProperty("cursor", out _));
+    }
+
+    [Fact]
+    public async Task Should_ReturnBadRequest_When_OrderQuantityExceedsMaxQuantity()
+    {
+        await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
+        using HttpClient client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName, "alice|api");
+
+        using HttpResponseMessage response = await client.PostAsJsonAsync(
+            "/api/v1/orders",
+            new CreateOrderRequest(Guid.Parse("11111111-1111-1111-1111-111111111101"), OrdersEndpoints.MaxQuantity + 1));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        using JsonDocument payload = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        JsonElement errors = payload.RootElement.GetProperty("errors");
+        Assert.True(errors.TryGetProperty(nameof(CreateOrderRequest.Quantity), out _));
+    }
+
+    [Fact]
+    public async Task Should_ReturnBadRequest_When_OrderCatalogItemIsUnknown()
+    {
+        await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
+        using HttpClient client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName, "alice|api");
+
+        using HttpResponseMessage response = await client.PostAsJsonAsync(
+            "/api/v1/orders",
+            new CreateOrderRequest(Guid.NewGuid(), 1));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        using JsonDocument payload = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        JsonElement errors = payload.RootElement.GetProperty("errors");
+        Assert.True(errors.TryGetProperty(nameof(CreateOrderRequest.CatalogItemId), out _));
+    }
 }
