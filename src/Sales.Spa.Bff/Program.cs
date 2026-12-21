@@ -169,8 +169,9 @@ builder.Services
 
         transformBuilderContext.AddRequestTransform(async transformContext =>
         {
-            // Never forward the BFF session cookie downstream to the API.
+            // Never forward the BFF session cookie or any client-supplied Authorization header downstream to the API.
             transformContext.ProxyRequest.Headers.Remove("Cookie");
+            transformContext.ProxyRequest.Headers.Remove("Authorization");
 
             if (transformContext.HttpContext.User.Identity?.IsAuthenticated == true)
             {
