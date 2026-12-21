@@ -22,7 +22,7 @@ $clone = Join-Path ([IO.Path]::GetTempPath()) $prefix
 $volume = $prefix.ToLowerInvariant() + '-sqlserver-data'
 $appHost = Join-Path $clone 'src/AppHost/AppHost.csproj'
 
-$ports = @(7201, 17256, 15272, 21266, 22265)
+$ports = @(7201, 8025, 17256, 15272, 21266, 22265)
 $parameters = @('sql-password', 'seed-sysadmin-password')
 $urls = @('https://localhost:7201/.well-known/openid-configuration')
 # samples:begin

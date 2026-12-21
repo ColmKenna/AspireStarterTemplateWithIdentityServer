@@ -243,6 +243,56 @@ public class UserAuditCoverageTests : IClassFixture<AdminWebFactory>
         Assert.Equal(AuditReasonCode.Succeeded, entry.ReasonCode);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResetTwoFactorAsync_TurnsItOffForOthersOnly_AndWritesAuditEvent(bool isSelf)
+    {
+        ApplicationUser user = await CreateUserAsync($"user-audit-2fa-{Guid.NewGuid():N}", "target");
+        string? oldKey = null;
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var users = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser stored = (await users.FindByIdAsync(user.Id))!;
+            await users.ResetAuthenticatorKeyAsync(stored);
+            await users.SetTwoFactorEnabledAsync(stored, true);
+            oldKey = await users.GetAuthenticatorKeyAsync(stored);
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            TwoFactorResetResult result = await sp.GetRequiredService<IUserDetailsService>().ResetTwoFactorAsync(
+                new UserActionContext(UserId.Create(user.Id), UserId.Create(isSelf ? user.Id : "another-admin")));
+            Assert.Equal(!isSelf, result.Success);
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var users = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser stored = (await users.FindByIdAsync(user.Id))!;
+            Assert.Equal(isSelf, stored.TwoFactorEnabled);
+            Assert.Equal(isSelf, oldKey == await users.GetAuthenticatorKeyAsync(stored));
+        });
+        AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditCategory.User, AuditAction.ResetTwoFactor, user.Id);
+        Assert.Equal(isSelf ? AuditOutcome.Denied : AuditOutcome.Succeeded, entry.Outcome);
+        Assert.Equal(isSelf ? AuditReasonCode.SelfAction : AuditReasonCode.Succeeded, entry.ReasonCode);
+    }
+
+    [Fact]
+    public async Task ResetTwoFactorAsync_UserNotFound_WritesDeniedAuditEvent()
+    {
+        string missingId = $"missing-{Guid.NewGuid():N}";
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            TwoFactorResetResult result = await sp.GetRequiredService<IUserDetailsService>().ResetTwoFactorAsync(
+                new UserActionContext(UserId.Create(missingId), null));
+            Assert.Equal("User not found.", result.ErrorMessage);
+        });
+
+        AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditCategory.User, AuditAction.ResetTwoFactor, missingId);
+        Assert.Equal(AuditReasonCode.NotFound, entry.ReasonCode);
+    }
+
     [Fact]
     public async Task RevokeUserAccessAsync_SelfRevoke_WritesDeniedAuditEventWithSelfActionReason()
     {

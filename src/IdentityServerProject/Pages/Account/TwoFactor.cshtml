@@ -1,0 +1,21 @@
+@page
+@model TwoFactorModel
+@{
+    ViewData["Title"] = "Two-factor sign-in";
+}
+
+<partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Enter your code", "Use the 6-digit code from your authenticator app, or one of your recovery codes")'/>
+<partial name="_AuthError" model="Model.ErrorMessage"/>
+
+<form method="post" asp-route-returnUrl="@Model.ReturnUrl" class="auth-form" novalidate>
+    <div class="form-field">
+        <label asp-for="Code" class="form-label">Code</label>
+        <input asp-for="Code" class="form-control" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" autofocus aria-required="true" aria-describedby="code-error"/>
+        <span asp-validation-for="Code" id="code-error" class="field-validation-error"></span>
+    </div>
+    <button type="submit" class="btn-primary auth-submit-btn">Sign in</button>
+</form>
+
+<div class="auth-links">
+    <a asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl">Start again</a>
+</div>

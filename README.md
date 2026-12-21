@@ -104,6 +104,13 @@ This solution provides a foundation for central authentication and authorization
   - **Production Startup Checks**: `IDatabaseSchemaReadinessValidator` validates that all migrations are in place prior to launching or seeding.
   - **Protected Administrator Guards**: Built-in protection prevents accidental deletion or demotion of the last active system administrator.
 
+### Account Pages
+
+- **Registration** (`/Account/Register`): off by default. A new user must open a link sent by email before they can sign in. The page answers in the same way whether or not the address already has an account.
+- **Forgotten password** (`/Account/ForgotPassword`): available when an email server is configured. A reset link works once, for up to 3 hours, and ends the user's other sessions.
+- **Two-factor sign-in** (`/Account/Manage`): any authenticator app, plus 10 single-use recovery codes. An administrator can turn it off for a user who has lost both from **Admin → Users → Details**.
+- **External sign-in**: any OpenID Connect provider, added in configuration. See [Account Settings](#account-settings).
+
 ### Admin Console UI
 
 The `/Admin` section is restricted to users in the `SysAdmin` role and provides a dashboard and management tools:
@@ -339,6 +346,7 @@ serving, so a fresh clone needs no migration-bundle step and no manual port disc
 | **Sales.Api** | `https://localhost:7202` | Public Web API (`/api/v1/catalog/items`, `/api/v1/orders`) <!-- samples:line --> |
 | **Sales.Web** | `https://localhost:7203` | Public Razor Pages web app (`sales-web` client) <!-- samples:line --> |
 | **Sales.Spa.Bff** | `https://localhost:7204` | Public React + TypeScript SPA behind YARP BFF (`sales-spa-bff` client) <!-- samples:line --> |
+| **Mailpit** | `http://localhost:8025` | Development mailbox. Catches every email the identity server sends, and delivers none of them |
 | **Aspire Dashboard** | `https://localhost:17256` | Telemetry, logs, and distributed application management |
 
 ### 4. Development Seed Data
@@ -610,6 +618,43 @@ is read only by `--bootstrap-admin`. `AllowedHosts` (one or more explicit hostna
 `IdentityServer:IssuerUri` (an absolute `https://` URI), and the two certificate sections are
 required in every environment except Development and Testing.
 
+### Account Settings
+
+```json
+{
+  "Accounts": {
+    "ApplicationName": "Contoso",
+    "AllowRegistration": true
+  },
+  "Email": {
+    "Host": "smtp.example.com",
+    "Port": 587,
+    "Security": "StartTls",
+    "Username": "<user name>",
+    "Password": "<password>",
+    "FromAddress": "accounts@example.com"
+  },
+  "ExternalProviders": {
+    "contoso": {
+      "DisplayName": "Contoso",
+      "Authority": "https://login.contoso.example",
+      "ClientId": "<client id>",
+      "ClientSecret": "<client secret>"
+    }
+  }
+}
+```
+
+- `Accounts:ApplicationName` is the name used in emails and shown in authenticator apps.
+- `Accounts:AllowRegistration` needs an email server. The host refuses to start without one.
+- `Email:Security` is `StartTls`, `Tls` or `None`. `None` is refused when a user name is set, because the password would be sent unencrypted.
+- Emails wait in memory and are tried three times. Any still waiting when the host stops are lost, and the user has to ask for another.
+- Register `https://<host>/signin-<name>` as the redirect URI at each external provider, for example `https://auth.example.com/signin-contoso`.
+- An external sign-in is never linked to an existing account because the email addresses match. The user signs in first and links it from `/Account/Manage`. A new account is created only when registration is on and the provider sends `email_verified` as true.
+
+Under Aspire, registration is on and emails go to Mailpit. Keep passwords and client secrets in user secrets or your
+deployment's secret store, not in `appsettings.json`.
+
 ---
 
 ## Production Checklist
@@ -620,6 +665,8 @@ required in every environment except Development and Testing.
 - [ ] `DataProtection:CertificatePath` and password configured, so the key ring is encrypted at rest.
 - [ ] Every migration bundle applied to its database.
 - [ ] First administrator created with `--bootstrap-admin`, and the bootstrap credentials removed from configuration afterwards.
+- [ ] `Email` configured if users should be able to reset a forgotten password, and `Accounts:ApplicationName` set to your product's name.
+- [ ] If registration is on, requests to `/Account/Register` and `/Account/ForgotPassword` limited per client at your proxy or gateway. The host limits emails per address only.
 - [ ] Real client registrations created through **Admin → Clients**, and any development placeholders deleted.
 - [ ] A Duende IdentityServer license configured if you exceed the free tier — see below.
 

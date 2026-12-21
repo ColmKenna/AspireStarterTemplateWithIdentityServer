@@ -14,6 +14,9 @@ Set `E2E_ADMIN_PASSWORD` in the test process to the value of `Parameters:seed-sy
 then run `npm test`. The suite expects IdentityServer on https://localhost:7201. Credentials are only
 filled on the local identity login page.
 
+`registration.spec.js` creates an account, resets its password and turns on two-factor sign-in. It reads the
+emails from the development mailbox on http://localhost:8025, and each run leaves one new user behind.
+
 `identity-only.spec.js` needs a fresh database. It checks that the administrator is the only user and
 that no clients were seeded.
 

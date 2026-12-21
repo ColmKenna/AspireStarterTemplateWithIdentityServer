@@ -46,6 +46,8 @@
                 <span
                     class="status-badge @(Model.Account.IsLockedOut ? "disabled" : "enabled")">@(Model.Account.IsLockedOut ? "Locked Out" : "Active")</span>
             </div>
+            <div class="field-group"><span class="field-label">Two-factor sign-in:</span> <span
+                    class="field-value">@(Model.Account.TwoFactorEnabled ? "On" : "Off")</span></div>
             <div class="field-group"><span class="field-label">Roles:</span> <span
                     class="field-value">@(Model.Account.AssignedRoles.Count == 0 ? "None" : string.Join(", ", Model.Account.AssignedRoles))</span>
             </div>
@@ -55,6 +57,12 @@
                 {
                     <form method="post" asp-page-handler="Unlock" asp-route-id="@Model.Id" class="inline-action-form">
                         <button type="submit" class="btn-secondary">Unlock Account</button>
+                    </form>
+                }
+                @if (Model.Account.TwoFactorEnabled && !Model.Account.IsCurrentUser)
+                {
+                    <form method="post" asp-page-handler="ResetTwoFactor" asp-route-id="@Model.Id" class="inline-action-form">
+                        <button type="submit" class="btn-secondary">Turn Off Two-Factor</button>
                     </form>
                 }
             </div>

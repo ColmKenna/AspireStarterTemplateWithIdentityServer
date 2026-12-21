@@ -1,8 +1,8 @@
 const { defineConfig } = require('@playwright/test');
 
-let testMatch = 'identity-only.spec.js';
+let testMatch = ['identity-only.spec.js', 'registration.spec.js'];
 // samples:begin
-if (process.env.Samples__Enabled?.toLowerCase() !== 'false') testMatch = 'starter.spec.js';
+if (process.env.Samples__Enabled?.toLowerCase() !== 'false') testMatch = ['starter.spec.js', 'registration.spec.js'];
 // samples:end
 
 module.exports = defineConfig({

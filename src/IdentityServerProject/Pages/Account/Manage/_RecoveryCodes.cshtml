@@ -1,0 +1,11 @@
+@model IReadOnlyList<string>
+
+<div role="status">
+    <p>Save these recovery codes somewhere safe. Each one signs you in once if you lose your authenticator app. <strong>They are not shown again.</strong></p>
+    <ul class="recovery-codes">
+        @foreach (string code in Model)
+        {
+            <li><code>@code</code></li>
+        }
+    </ul>
+</div>

@@ -35,13 +35,24 @@ IResourceBuilder<SqlServerDatabaseResource> identityDb = sqlServer.AddDatabase("
 IResourceBuilder<SqlServerDatabaseResource> identityConfigDb = sqlServer.AddDatabase("IdentityConfigDb");
 IResourceBuilder<SqlServerDatabaseResource> identityOperationalDb = sqlServer.AddDatabase("IdentityOperationalDb");
 
+// Catches every account email. Read them at http://localhost:8025.
+var mailpit = builder.AddContainer("mailpit", "axllent/mailpit", "v1.35.1")
+    .WithHttpEndpoint(8025, targetPort: 8025, name: "http")
+    .WithEndpoint(targetPort: 1025, name: "smtp");
+EndpointReference smtp = mailpit.GetEndpoint("smtp");
+
 var identityServer = builder.AddDotnetProject("identityserver", "../IdentityServerProject/IdentityServerProject.csproj")
     .WithReference(identityDb)
     .WithReference(identityConfigDb)
     .WithReference(identityOperationalDb)
     .WaitFor(sqlServer)
     .WithHttpsEndpoint(7201, name: "https")
-    .WithEnvironment("Seed__SysAdminPassword", sysAdminPassword);
+    .WithEnvironment("Seed__SysAdminPassword", sysAdminPassword)
+    .WithEnvironment("Email__Host", $"{smtp.Property(EndpointProperty.Host)}")
+    .WithEnvironment("Email__Port", $"{smtp.Property(EndpointProperty.Port)}")
+    .WithEnvironment("Email__Security", "None")
+    .WithEnvironment("Email__FromAddress", "accounts@example.com")
+    .WithEnvironment("Accounts__AllowRegistration", "true");
 
 // samples:begin
 if (builder.Configuration.GetValue("Samples:Enabled", true))

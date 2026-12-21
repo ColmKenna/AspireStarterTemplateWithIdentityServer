@@ -67,6 +67,12 @@ public sealed class DetailsModel(IUserDetailsService userDetailsService) : PageM
         return RedirectToUserTab(DetailsTab.Overview);
     }
 
+    public Task<IActionResult> OnPostResetTwoFactorAsync(CancellationToken cancellationToken) =>
+        ExecuteUserMutationAsync(DetailsTab.Overview,
+            () => _userDetailsService.ResetTwoFactorAsync(Context, cancellationToken),
+            r => (r.Success, r.ErrorMessage),
+            _ => StatusMessage = "Two-factor sign-in was turned off and the user was signed out.");
+
     public Task<IActionResult> OnPostAddRoleAsync(string role, CancellationToken cancellationToken) =>
         ExecuteUserMutationAsync(DetailsTab.Roles,
             () => _userDetailsService.AddRoleAsync(TargetUserId, role, cancellationToken),

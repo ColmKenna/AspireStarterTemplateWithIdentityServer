@@ -43,6 +43,7 @@ public sealed partial class UserDetailsService
             FullName = account.FullName,
             IsLockedOut = account.IsLockedOut,
             LockoutEnd = account.LockoutEnd,
+            TwoFactorEnabled = account.TwoFactorEnabled,
             AssignedRoles = account.AssignedRoles.ToList(),
             AllRoles = account.AllRoles.ToList(),
             Claims = claims,

@@ -128,6 +128,7 @@ public sealed class EfIdentityUserAdministrationStore(
                 u.Email,
                 u.FullName,
                 u.LockoutEnd,
+                u.TwoFactorEnabled,
                 AssignedRoles = _dbContext.UserRoles
                     .Where(ur => ur.UserId == u.Id)
                     .Join(_dbContext.Roles, ur => ur.RoleId, r => r.Id, (_, r) => r.Name)
@@ -161,6 +162,7 @@ public sealed class EfIdentityUserAdministrationStore(
             user.FullName,
             user.LockoutEnd.HasValue && user.LockoutEnd.Value > _timeProvider.GetUtcNow(),
             user.LockoutEnd,
+            user.TwoFactorEnabled,
             assignedRoles,
             allRoles,
             user.Claims);
@@ -434,6 +436,32 @@ public sealed class EfIdentityUserAdministrationStore(
                 error => new PasswordResetOutcome(PasswordResetStatus.ValidationFailed, targetName, error),
                 cancellationToken,
                 onCommitted: () => _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken)),
+            cancellationToken);
+    }
+
+    public Task<TwoFactorResetOutcome> ResetTwoFactorAsync(
+        UserActionContext context, CancellationToken cancellationToken = default)
+    {
+        string userIdValue = context.Target.Value ?? string.Empty;
+        string? actingUserIdValue = context.ActingUser?.Value;
+
+        return ExecuteWithUserAsync(
+            userIdValue,
+            () => new TwoFactorResetOutcome(TwoFactorResetStatus.UserNotFound, userIdValue),
+            (user, targetName) =>
+                IsSelfAction(actingUserIdValue, user.Id)
+                    ? Task.FromResult(new TwoFactorResetOutcome(TwoFactorResetStatus.SelfActionBlocked, targetName))
+                    : ExecuteIdentityTransactionAsync(
+                        async () =>
+                        {
+                            IdentityResult disabled = await _userManager.SetTwoFactorEnabledAsync(user, false);
+                            // A new key, so the lost device cannot be used if two-factor is turned on again.
+                            return disabled.Succeeded ? await _userManager.ResetAuthenticatorKeyAsync(user) : disabled;
+                        },
+                        () => new TwoFactorResetOutcome(TwoFactorResetStatus.Succeeded, targetName),
+                        error => new TwoFactorResetOutcome(TwoFactorResetStatus.ValidationFailed, targetName, error),
+                        cancellationToken,
+                        onCommitted: () => _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken)),
             cancellationToken);
     }
 

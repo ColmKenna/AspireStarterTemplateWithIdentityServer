@@ -1,0 +1,7 @@
+@using Microsoft.AspNetCore.Authentication
+@model IReadOnlyList<AuthenticationScheme>
+
+@foreach (AuthenticationScheme provider in Model)
+{
+    <button type="submit" name="provider" value="@provider.Name" class="btn-secondary auth-submit-btn">Continue with @provider.DisplayName</button>
+}

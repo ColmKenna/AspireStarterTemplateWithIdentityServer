@@ -13,6 +13,8 @@
         <PackageReference Include="Microsoft.Bcl.Cryptography"/>
         <PackageReference Include="Duende.IdentityServer.AspNetIdentity"/>
         <PackageReference Include="Duende.IdentityServer.EntityFramework"/>
+        <PackageReference Include="MailKit"/>
+        <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect"/>
         <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore"/>
         <PackageReference Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore"/>
         <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
@@ -25,6 +27,7 @@
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
         <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore"/>
+        <PackageReference Include="QRCoder"/>
     </ItemGroup>
 
     <ItemGroup>

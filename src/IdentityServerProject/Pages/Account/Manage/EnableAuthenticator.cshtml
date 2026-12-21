@@ -1,0 +1,33 @@
+@page
+@model EnableAuthenticatorModel
+@{
+    ViewData["Title"] = "Turn on two-factor sign-in";
+}
+
+@if (Model.RecoveryCodes.Count > 0)
+{
+    <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("YOUR ACCOUNT", "Two-factor sign-in is on")'/>
+    <partial name="_RecoveryCodes" model="Model.RecoveryCodes"/>
+    <div class="auth-card-actions">
+        <a asp-page="./Index" class="btn-primary auth-submit-btn">I have saved them</a>
+    </div>
+    return;
+}
+
+<partial name="_AuthCardHeader" model='new AuthCardHeaderModel("YOUR ACCOUNT", "Turn on two-factor sign-in", "Scan this with an authenticator app, then enter the code it shows")'/>
+
+<img src="@Model.QrCodeDataUri" class="auth-qr" alt="QR code for your authenticator app"/>
+<p class="form-text">Can't scan it? Enter this key in the app instead: <code>@Model.SharedKey</code></p>
+
+<form method="post" class="auth-form" novalidate>
+    <div class="form-field">
+        <label asp-for="Code" class="form-label">6-digit code</label>
+        <input asp-for="Code" class="form-control" autocomplete="one-time-code" inputmode="numeric" autofocus aria-required="true" aria-describedby="code-error"/>
+        <span asp-validation-for="Code" id="code-error" class="field-validation-error"></span>
+    </div>
+    <button type="submit" class="btn-primary auth-submit-btn">Turn on</button>
+</form>
+
+<div class="auth-links">
+    <a asp-page="./Index">Cancel</a>
+</div>

@@ -24,6 +24,7 @@ public sealed class UserDetailsModel
     public string? FullName { get; set; }
     public bool IsLockedOut { get; set; }
     public DateTimeOffset? LockoutEnd { get; set; }
+    public bool TwoFactorEnabled { get; set; }
     public List<string> AssignedRoles { get; set; } = [];
     public List<string> AllRoles { get; set; } = [];
     public List<UserClaimSummary> Claims { get; set; } = [];
@@ -146,6 +147,13 @@ public interface IUserDetailsService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    ///     Turns off two-factor sign-in for a user who has lost their authenticator app and recovery codes, and
+    ///     ends their sessions. Blocked when the target is the current administrator.
+    /// </summary>
+    Task<TwoFactorResetResult> ResetTwoFactorAsync(UserActionContext context,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     ///     Suspends a user by setting their lockout end date to the maximum value. Blocked when the target is the current
     ///     administrator.
     /// </summary>
@@ -172,6 +180,17 @@ public sealed class PasswordResetResult
         new() { Success = true, WarningMessage = warningMessage };
 
     public static PasswordResetResult Failed(string errorMessage) =>
+        new() { Success = false, ErrorMessage = errorMessage };
+}
+
+public sealed class TwoFactorResetResult
+{
+    public bool Success { get; init; }
+    public string? ErrorMessage { get; init; }
+
+    public static TwoFactorResetResult Succeeded() => new() { Success = true };
+
+    public static TwoFactorResetResult Failed(string errorMessage) =>
         new() { Success = false, ErrorMessage = errorMessage };
 }
 

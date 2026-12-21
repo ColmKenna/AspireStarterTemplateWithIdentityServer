@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Security.Cryptography.X509Certificates;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Options;
@@ -5,6 +6,7 @@ using IdentityServerProject;
 using IdentityServerProject.Configuration;
 using IdentityServerProject.Data;
 using IdentityServerProject.Data.Adapters;
+using IdentityServerProject.Email;
 using IdentityServerProject.Security;
 using IdentityServerProject.Services.AuditLogs;
 using IdentityServerProject.Services.Caching;
@@ -13,11 +15,13 @@ using IdentityServerProject.Services.Roles;
 using IdentityServerProject.Services.SecretReveals;
 using IdentityServerProject.Services.Users;
 using IdentityServerProject.Services.Validation;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -84,14 +88,40 @@ BackChannelLogoutPolicy backChannelLogoutPolicy =
     BackChannelLogoutPolicy.Create(isDevelopmentOrTesting, backChannelLogoutOptions);
 builder.Services.AddSingleton(backChannelLogoutPolicy);
 
+builder.Services.AddOptions<EmailOptions>()
+    .Bind(builder.Configuration.GetSection(EmailOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+builder.Services.AddOptions<AccountOptions>()
+    .Bind(builder.Configuration.GetSection(AccountOptions.SectionName))
+    .ValidateDataAnnotations()
+    .Validate<IOptions<EmailOptions>>(
+        (accounts, email) => !accounts.AllowRegistration || email.Value.IsConfigured,
+        "Accounts:AllowRegistration needs an email server. Set Email:Host and Email:FromAddress.")
+    .ValidateOnStart();
+
+builder.Services.AddSingleton<IEmailTransport, SmtpEmailTransport>();
+builder.Services.AddSingleton<EmailDeliveryService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<EmailDeliveryService>());
+builder.Services.AddSingleton<AccountEmailSender>();
+
 builder.Services
     .AddIdentity<ApplicationUser, IdentityRole>(options =>
     {
+        // Accounts created by an administrator or by seeding are already confirmed.
+        options.SignIn.RequireConfirmedEmail = true;
         options.Password.RequiredLength = 8;
         options.User.RequireUniqueEmail = true;
     })
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddDefaultTokenProviders();
+
+// How long the links in confirmation and password reset emails work.
+builder.Services.Configure<DataProtectionTokenProviderOptions>(options =>
+    options.TokenLifespan = TimeSpan.FromHours(3));
+
+builder.Services.AddExternalProviders(builder.Configuration);
 
 // Admin mutations rotate the Identity security stamp and evict the cached stamp
 // immediately after commit. Validate on every authenticated request via the
@@ -133,6 +163,11 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.ExpireTimeSpan = TimeSpan.FromDays(14);
     options.SlidingExpiration = true;
 });
+
+// The short-lived cookies that carry a sign-in between its steps.
+foreach (string scheme in new[] { IdentityConstants.ExternalScheme, IdentityConstants.TwoFactorUserIdScheme })
+    builder.Services.Configure<CookieAuthenticationOptions>(scheme, options =>
+        options.Cookie.SecurePolicy = CookieSecurePolicy.Always);
 
 // Read eagerly so a missing value stops the host here, naming the key, rather than surfacing
 // later as a connection failure against some other server. EF tooling does not need these:
@@ -331,7 +366,11 @@ app.UseAuthorization();
 
 // Anonymous on purpose: challenging here would hand the login page returnUrl=/ when the
 // console is where the user is actually going. The challenge happens at /Admin instead.
-app.MapGet("/", () => Results.Redirect("/Admin")).ExcludeFromDescription().AllowAnonymous();
+// Someone signed in without the administrator role would only be refused there.
+app.MapGet("/", (ClaimsPrincipal user) => Results.Redirect(
+        user.Identity?.IsAuthenticated == true && !user.IsInRole(Config.SysAdminRole) ? "/Account/Manage" : "/Admin"))
+    .ExcludeFromDescription()
+    .AllowAnonymous();
 
 app.MapRazorPages();
 app.MapDefaultEndpoints();

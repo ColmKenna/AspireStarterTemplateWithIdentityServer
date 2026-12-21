@@ -1,11 +1,13 @@
 using Duende.IdentityServer.Events;
 using Duende.IdentityServer.Services;
+using IdentityServerProject.Configuration;
 using IdentityServerProject.Data;
 using IdentityServerProject.Pages.Account;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.Extensions.Options;
 using Moq;
 using SignInResult = Microsoft.AspNetCore.Identity.SignInResult;
 
@@ -127,7 +129,6 @@ public class LoginPageTests
     [
         SignInResult.Failed,
         SignInResult.LockedOut,
-        SignInResult.TwoFactorRequired,
         SignInResult.NotAllowed
     ];
 
@@ -169,6 +170,27 @@ public class LoginPageTests
         mockEvents.Verify(
             e => e.RaiseAsync(It.IsAny<UserLoginSuccessEvent>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task Should_AskForCodeAndKeepReturnUrl_When_UserHasTwoFactorSignIn()
+    {
+        ApplicationUser user = new() { Id = "user-2fa", UserName = TestUsername };
+        (LoginModel pageModel, Mock<UserManager<ApplicationUser>> mockUserManager,
+            Mock<SignInManager<ApplicationUser>> mockSignInManager,
+            Mock<IIdentityServerInteractionService> _,
+            Mock<IEventService> mockEvents,
+            Mock<IUrlHelper> _) = CreatePageModel();
+        mockUserManager.Setup(u => u.FindByNameAsync(TestUsername)).ReturnsAsync(user);
+        mockSignInManager.Setup(s => s.PasswordSignInAsync(user, TestPassword, false, true))
+            .ReturnsAsync(SignInResult.TwoFactorRequired);
+
+        IActionResult result = await pageModel.OnPostAsync("/connect/authorize/callback");
+
+        RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(result);
+        Assert.Equal("./TwoFactor", redirect.PageName);
+        Assert.Equal("/connect/authorize/callback", redirect.RouteValues!["returnUrl"]);
+        mockEvents.Verify(e => e.RaiseAsync(It.IsAny<Event>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -216,7 +238,12 @@ public class LoginPageTests
         var mockEvents = new Mock<IEventService>();
         var mockUrlHelper = new Mock<IUrlHelper>();
 
-        var pageModel = new LoginModel(mockSignInManager.Object, mockInteraction.Object, mockEvents.Object)
+        var pageModel = new LoginModel(
+            mockSignInManager.Object,
+            mockInteraction.Object,
+            mockEvents.Object,
+            Options.Create(new AccountOptions()),
+            Options.Create(new EmailOptions()))
         {
             Input = new LoginModel.InputModel
             {
