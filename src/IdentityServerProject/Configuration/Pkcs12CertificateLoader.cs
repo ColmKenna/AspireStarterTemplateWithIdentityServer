@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
 namespace IdentityServerProject.Configuration;
@@ -30,4 +31,38 @@ public static class Pkcs12CertificateLoader
 
     public static X509Certificate2 LoadFromFile(string path, string password) =>
         X509CertificateLoader.LoadPkcs12FromFile(path, password, KeyStorageFlags);
+
+    public static X509Certificate2 LoadFromConfiguration(
+        IConfiguration configuration,
+        string pathKey,
+        string passwordKey,
+        string contentRootPath,
+        string certificateDescription)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentException.ThrowIfNullOrWhiteSpace(pathKey);
+        ArgumentException.ThrowIfNullOrWhiteSpace(passwordKey);
+        ArgumentNullException.ThrowIfNull(contentRootPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(certificateDescription);
+
+        string? certificatePath = configuration[pathKey];
+        string? certificatePassword = configuration[passwordKey];
+        if (string.IsNullOrWhiteSpace(certificatePath) || string.IsNullOrWhiteSpace(certificatePassword))
+            throw new InvalidOperationException(
+                $"{pathKey} and {passwordKey} are required outside Development.");
+
+        string resolvedCertificatePath = Path.IsPathRooted(certificatePath)
+            ? certificatePath
+            : Path.Combine(contentRootPath, certificatePath);
+
+        try
+        {
+            return LoadFromFile(resolvedCertificatePath, certificatePassword);
+        }
+        catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException(
+                $"The configured {certificateDescription} could not be loaded.", ex);
+        }
+    }
 }
