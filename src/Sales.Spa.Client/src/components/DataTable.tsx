@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { ReactElement, ReactNode, memo } from 'react';
 
 export interface DataTableColumn<T> {
   header: string;
@@ -17,7 +17,7 @@ export interface DataTableProps<T> {
   visuallyHiddenCaption?: boolean;
 }
 
-export function DataTable<T>({
+function DataTableComponent<T>({
   caption,
   columns,
   rows,
@@ -60,3 +60,9 @@ export function DataTable<T>({
     </div>
   );
 }
+
+DataTableComponent.displayName = 'DataTable';
+
+export const DataTable = memo(DataTableComponent) as <T>(
+  props: DataTableProps<T>
+) => ReactElement;

@@ -1,3 +1,5 @@
+using IdentityServerProject.Services.Users;
+
 namespace IdentityServerProject.Services.Roles;
 
 public sealed class RoleListItem
@@ -46,6 +48,6 @@ public interface IRoleAdministrationStore
     Task<(RoleCreateOutcome Status, RoleId? RoleId, string? ErrorMessage)> CreateRoleAsync(
         RoleCreateInputModel input, CancellationToken cancellationToken = default);
 
-    Task<(RoleDeleteOutcome Status, string TargetName)> DeleteRoleAsync(
+    Task<(RoleDeleteOutcome Status, string TargetName, IReadOnlyList<UserId> AffectedUserIds)> DeleteRoleAsync(
         RoleId roleId, string protectedRoleName, CancellationToken cancellationToken = default);
 }
