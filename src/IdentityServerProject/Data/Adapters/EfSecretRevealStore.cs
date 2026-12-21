@@ -104,7 +104,7 @@ public sealed class EfSecretRevealStore(ApplicationDbContext dbContext) : ISecre
     public async Task CleanupExpiredAsync(DateTimeOffset now, int batchSize,
         CancellationToken cancellationToken = default)
     {
-        if (batchSize <= 0) throw new ArgumentOutOfRangeException(nameof(batchSize), "Batch size must be positive.");
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
 
         // Deleting in bounded chunks limits log-flush and locking pressure on SQL Server.
         List<long> expiredIds = await _dbContext.SecretRevealRecords

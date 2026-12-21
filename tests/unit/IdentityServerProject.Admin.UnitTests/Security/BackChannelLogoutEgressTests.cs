@@ -152,6 +152,15 @@ public class BackChannelLogoutEgressTests
     }
 
     [Fact]
+    public void Should_ThrowArgumentNullException_When_RequestValidationHandlerPolicyIsNull()
+    {
+        ArgumentNullException ex = Assert.Throws<ArgumentNullException>(() =>
+            new BackChannelLogoutRequestValidationHandler(null!));
+
+        Assert.Equal("policy", ex.ParamName);
+    }
+
+    [Fact]
     public async Task Should_PropagateWithoutTryingAnotherAddress_When_CancellationDuringResolution()
     {
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(5));

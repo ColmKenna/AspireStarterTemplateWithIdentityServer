@@ -110,9 +110,15 @@ public static class BackChannelLogoutHttpClientHandlerFactory
 ///     request URI (scheme, userinfo, length, and host policy) before the request reaches the
 ///     socket layer, protecting against pre-existing or out-of-band database entries.
 /// </summary>
-public sealed class BackChannelLogoutRequestValidationHandler(BackChannelLogoutPolicy policy) : DelegatingHandler
+public sealed class BackChannelLogoutRequestValidationHandler : DelegatingHandler
 {
-    private readonly BackChannelLogoutPolicy _policy = policy ?? throw new ArgumentNullException(nameof(policy));
+    private readonly BackChannelLogoutPolicy _policy;
+
+    public BackChannelLogoutRequestValidationHandler(BackChannelLogoutPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        _policy = policy;
+    }
 
     protected override Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,

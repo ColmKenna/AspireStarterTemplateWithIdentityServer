@@ -51,7 +51,7 @@ public sealed class SecretRevealService : ISecretRevealService
             await ThrowMissingTargetIdAsync(targetId, cancellationToken);
 
         if (string.IsNullOrEmpty(plaintext))
-            await ThrowMissingPlaintextAsync(normalizedTarget, cancellationToken);
+            await ThrowMissingPlaintextAsync(normalizedTarget, nameof(plaintext), cancellationToken);
 
         UserId actorSubjectId = ResolveActorSubjectId();
         if (actorSubjectId.IsEmpty)
@@ -105,11 +105,14 @@ public sealed class SecretRevealService : ISecretRevealService
         throw new ArgumentException("A non-empty target ID is required.", nameof(targetId));
     }
 
-    private async Task ThrowMissingPlaintextAsync(string normalizedTarget, CancellationToken cancellationToken)
+    private async Task ThrowMissingPlaintextAsync(
+        string normalizedTarget,
+        string paramName,
+        CancellationToken cancellationToken)
     {
         await AuditAsync(AuditAction.Issue, AuditOutcome.Denied, AuditReasonCode.ValidationFailed,
             normalizedTarget, "Secret reveal payload is invalid.", cancellationToken);
-        throw new ArgumentException("A non-empty plaintext value is required.", "plaintext");
+        throw new ArgumentException("A non-empty plaintext value is required.", paramName);
     }
 
     private async Task ThrowUnauthenticatedSubjectAsync(string normalizedTarget, CancellationToken cancellationToken)
