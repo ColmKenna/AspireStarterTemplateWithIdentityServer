@@ -125,7 +125,77 @@ public class SalesWebTests
         Assert.Equal("orders-cursor-2", result.Value.NextCursor);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task Should_ThrowArgumentOutOfRangeException_When_PageLimitIsLessThanOne(int invalidLimit)
+    {
+        using var http = new HttpClient(new DelegateHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)))
+        {
+            BaseAddress = new Uri("https://sales.test")
+        };
+
+        var catalog = new SalesPublicApiClient(http);
+        var orders = new SalesAuthorizedApiClient(http);
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => catalog.GetCatalogPageAsync(limit: invalidLimit));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => orders.GetOrdersPageAsync(limit: invalidLimit));
+    }
+
+    [Fact]
+    public async Task Should_ReturnNullNextCursor_When_NextCursorHeaderIsWhitespaceOnly()
+    {
+        using var http = new HttpClient(new DelegateHandler(_ =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("[]", System.Text.Encoding.UTF8, "application/json")
+            };
+            response.Headers.TryAddWithoutValidation(SalesPublicApiClient.NextCursorHeaderName, "   ");
+            return response;
+        }))
+        {
+            BaseAddress = new Uri("https://sales.test")
+        };
+
+        var catalog = new SalesPublicApiClient(http);
+        var orders = new SalesAuthorizedApiClient(http);
+
+        ApiCallResult<CatalogPageDto> catalogResult = await catalog.GetCatalogPageAsync(limit: 10, cursor: null, CancellationToken.None);
+        ApiCallResult<OrderPageDto> ordersResult = await orders.GetOrdersPageAsync(limit: 10, cursor: null, CancellationToken.None);
+
+        Assert.True(catalogResult.Succeeded);
+        Assert.Null(catalogResult.Value!.NextCursor);
+        Assert.True(ordersResult.Succeeded);
+        Assert.Null(ordersResult.Value!.NextCursor);
+    }
+
+    [Fact]
+    public async Task Should_PropagateCancellation_When_CallerCancelsToken()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        using var http = new HttpClient(new CancellationHandler())
+        {
+            BaseAddress = new Uri("https://sales.test")
+        };
+
+        var catalog = new SalesPublicApiClient(http);
+        var orders = new SalesAuthorizedApiClient(http);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => catalog.GetCatalogPageAsync(limit: 10, cursor: null, cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => orders.GetOrdersPageAsync(limit: 10, cursor: null, cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => orders.CreateOrderAsync(new CreateOrderDto(Guid.NewGuid(), 1), cts.Token));
+    }
+
     private static HttpClient Client(string failure) => new(new Handler(failure)) { BaseAddress = new Uri("https://sales.test") };
+
+    private sealed class CancellationHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromCanceled<HttpResponseMessage>(cancellationToken);
+    }
 
     private sealed class DelegateHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {

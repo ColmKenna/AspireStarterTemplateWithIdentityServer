@@ -33,14 +33,10 @@ public sealed class SalesPublicApiClient(HttpClient httpClient)
     public async Task<ApiCallResult<IReadOnlyList<CatalogItemDto>>> GetCatalogItemsAsync(
         int limit,
         string? cursor = null,
-        CancellationToken cancellationToken = default)
-    {
-        ApiCallResult<CatalogPageDto> pageResult = await GetCatalogPageAsync(limit, cursor, cancellationToken);
-        return new ApiCallResult<IReadOnlyList<CatalogItemDto>>(
-            pageResult.Succeeded,
-            pageResult.Value?.Items ?? [],
-            pageResult.ErrorMessage);
-    }
+        CancellationToken cancellationToken = default) =>
+        SalesApiClientHelper.UnwrapItems(
+            await GetCatalogPageAsync(limit, cursor, cancellationToken),
+            static page => page.Items);
 
     public Task<ApiCallResult<CatalogPageDto>> GetCatalogPageAsync(
         int limit = DefaultCatalogPageLimit,
@@ -83,14 +79,10 @@ public sealed class SalesAuthorizedApiClient(HttpClient httpClient)
     public async Task<ApiCallResult<IReadOnlyList<OrderDto>>> GetOrdersAsync(
         int limit,
         string? cursor = null,
-        CancellationToken cancellationToken = default)
-    {
-        ApiCallResult<OrderPageDto> pageResult = await GetOrdersPageAsync(limit, cursor, cancellationToken);
-        return new ApiCallResult<IReadOnlyList<OrderDto>>(
-            pageResult.Succeeded,
-            pageResult.Value?.Items ?? [],
-            pageResult.ErrorMessage);
-    }
+        CancellationToken cancellationToken = default) =>
+        SalesApiClientHelper.UnwrapItems(
+            await GetOrdersPageAsync(limit, cursor, cancellationToken),
+            static page => page.Items);
 
     public Task<ApiCallResult<OrderPageDto>> GetOrdersPageAsync(
         int limit = DefaultOrdersPageLimit,
@@ -125,9 +117,19 @@ public sealed class SalesAuthorizedApiClient(HttpClient httpClient)
             cancellationToken);
 }
 
-internal static class SalesApiClientHelper
+file static class SalesApiClientHelper
 {
     public const string NextCursorHeaderName = "X-Next-Cursor";
+    private const string UnreachableErrorMessage = "Sales.Api is currently unreachable.";
+    private const string TimeoutErrorMessage = "Timed out contacting Sales.Api.";
+
+    public static ApiCallResult<IReadOnlyList<TItem>> UnwrapItems<TItem, TPage>(
+        ApiCallResult<TPage> pageResult,
+        Func<TPage, IReadOnlyList<TItem>> getItems) =>
+        new(
+            pageResult.Succeeded,
+            pageResult.Value is null ? [] : getItems(pageResult.Value) ?? [],
+            pageResult.ErrorMessage);
 
     public static Task<ApiCallResult<TPage>> GetCursorPageAsync<TItem, TPage>(
         HttpClient httpClient,
@@ -178,11 +180,11 @@ internal static class SalesApiClientHelper
         }
         catch (HttpRequestException)
         {
-            return new ApiCallResult<T>(false, fallbackValue, "Sales.Api is currently unreachable.");
+            return new ApiCallResult<T>(false, fallbackValue, UnreachableErrorMessage);
         }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new ApiCallResult<T>(false, fallbackValue, "Timed out contacting Sales.Api.");
+            return new ApiCallResult<T>(false, fallbackValue, TimeoutErrorMessage);
         }
     }
 }
