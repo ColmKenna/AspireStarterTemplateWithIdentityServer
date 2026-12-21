@@ -1115,4 +1115,122 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
         Assert.False(result.Success);
         Assert.Equal("User not found.", result.ErrorMessage);
     });
+
+    [Fact]
+    public async Task Should_StayWithinReducedQueryBudget_When_GetUserDetails()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string userId = string.Empty;
+        string roleA = $"A-{tag}-budget";
+        string roleB = $"B-{tag}-budget";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            RoleManager<IdentityRole> roleManager = sp.GetRequiredService<RoleManager<IdentityRole>>();
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            await roleManager.CreateAsync(new IdentityRole(roleA));
+            await roleManager.CreateAsync(new IdentityRole(roleB));
+
+            ApplicationUser user = await CreateUserAsync(userManager, tag, "query-budget");
+            userId = user.Id;
+            await userManager.AddToRoleAsync(user, roleB);
+            await userManager.AddToRoleAsync(user, roleA);
+            await userManager.AddClaimAsync(user, new Claim("dept", "Finance"));
+            await userManager.AddClaimAsync(user, new Claim("office", "Dublin"));
+
+            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            grantDb.PersistedGrants.AddRange(
+                new PersistedGrant
+                {
+                    Key = $"{tag}-budget-grant-1",
+                    Type = "refresh_token",
+                    ClientId = $"{tag}-client-1",
+                    SubjectId = user.Id,
+                    CreationTime = DateTime.UtcNow,
+                    Expiration = DateTime.UtcNow.AddDays(1),
+                    Data = "{}"
+                },
+                new PersistedGrant
+                {
+                    Key = $"{tag}-budget-grant-2",
+                    Type = "user_consent",
+                    ClientId = $"{tag}-client-2",
+                    SubjectId = user.Id,
+                    CreationTime = DateTime.UtcNow,
+                    Expiration = DateTime.UtcNow.AddDays(1),
+                    Data = "{}"
+                });
+            await grantDb.SaveChangesAsync();
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
+            ConfigurationDbCommandCounter identityCapture = _factory.IdentityCommands.BeginCapture();
+            ConfigurationDbCommandCounter grantCapture = _factory.PersistedGrantCommands.BeginCapture();
+
+            UserDetailsModel? details =
+                await service.GetUserDetailsAsync(new UserActionContext(UserId.Create(userId), null));
+
+            Assert.NotNull(details);
+            Assert.Equal(2, details!.PersistedGrantCount);
+            Assert.Equal(new[] { roleA, roleB }, details.AssignedRoles);
+            Assert.Equal(2, details.Claims.Count);
+            Assert.True(identityCapture.ReadCount <= 2,
+                $"Expected at most 2 IdentityDb reads, got {identityCapture.ReadCount}.");
+            Assert.Equal(1, grantCapture.ReadCount);
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
+            ConfigurationDbCommandCounter identityCapture = _factory.IdentityCommands.BeginCapture();
+
+            UserDetailsModel? missing =
+                await service.GetUserDetailsAsync(new UserActionContext(UserId.Create("missing-budget-user"), null));
+
+            Assert.Null(missing);
+            Assert.Equal(1, identityCapture.ReadCount);
+        });
+    }
+
+    [Fact]
+    public async Task Should_RunSingleIdentityQueryAndZeroGrantQueries_When_ResetPasswordPageLoads()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string userId = string.Empty;
+        string expectedFullName = $"{tag} User reset-budget";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser user = await CreateUserAsync(userManager, tag, "reset-budget");
+            userId = user.Id;
+
+            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            grantDb.PersistedGrants.Add(new PersistedGrant
+            {
+                Key = $"{tag}-reset-budget-grant",
+                Type = "refresh_token",
+                ClientId = $"{tag}-client",
+                SubjectId = user.Id,
+                CreationTime = DateTime.UtcNow,
+                Expiration = DateTime.UtcNow.AddDays(1),
+                Data = "{}"
+            });
+            await grantDb.SaveChangesAsync();
+        });
+
+        _factory.IdentityCommands.Reset();
+        _factory.PersistedGrantCommands.Reset();
+
+        using HttpClient client = _factory.CreateClient();
+        using HttpResponseMessage response = await client.GetAsync($"/Admin/Users/ResetPassword/{userId}");
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        string html = await response.Content.ReadAsStringAsync();
+        Assert.Contains(expectedFullName, html);
+        Assert.Equal(1, _factory.IdentityCommands.ReadCount);
+        Assert.Equal(0, _factory.PersistedGrantCommands.ReadCount);
+    }
 }

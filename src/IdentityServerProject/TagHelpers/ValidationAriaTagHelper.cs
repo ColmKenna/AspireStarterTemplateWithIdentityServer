@@ -181,6 +181,12 @@ public sealed class ValidationAriaTagHelper : TagHelper
         if (existingTokens.Any(token => token.EndsWith("-error", StringComparison.OrdinalIgnoreCase)))
             return null;
 
+        if (For is not null)
+        {
+            string sanitizedFor = TagBuilder.CreateSanitizedId(fullName, "_");
+            return string.IsNullOrEmpty(sanitizedFor) ? null : $"{sanitizedFor}-error";
+        }
+
         if (output.Attributes.TryGetAttribute("id", out TagHelperAttribute? idAttribute))
         {
             string elementId = GetAttributeString(idAttribute).Trim();

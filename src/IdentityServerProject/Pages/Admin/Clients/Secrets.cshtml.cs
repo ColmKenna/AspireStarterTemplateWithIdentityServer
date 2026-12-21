@@ -32,6 +32,8 @@ public sealed class SecretsModel(
 
     public ClientSecretsModel Client { get; private set; } = default!;
 
+    public int ActiveTabIndex { get; private set; }
+
     public bool RevealMode => !string.IsNullOrEmpty(GeneratedSecret);
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
@@ -64,7 +66,10 @@ public sealed class SecretsModel(
             return NotFound();
 
         if (!ModelState.IsValid)
+        {
+            ActiveTabIndex = 1;
             return await LoadPageAsync(cancellationToken);
+        }
 
         ClientSecretGenerateResult result =
             await _clientSecretsService.GenerateClientSecretAsync(ClientId.Create(Id), Description, Expiration,
@@ -75,6 +80,7 @@ public sealed class SecretsModel(
                 return NotFound();
 
             ModelState.AddErrors(result.Errors);
+            ActiveTabIndex = 1;
 
             return await LoadPageAsync(cancellationToken);
         }

@@ -4,6 +4,9 @@ using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Services.Users;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Users;
@@ -44,6 +47,65 @@ public class UsersCreateIntegrationTests(AdminPageFactory<IUserCreateService> fi
         Assert.NotNull(document.QuerySelector("input[name='Input.Email']"));
         Assert.NotNull(document.QuerySelector("input[name='Input.Password']"));
         Assert.NotNull(document.QuerySelector("input[name='Input.ConfirmPassword']"));
+    }
+
+    [Fact]
+    public async Task Should_RenderPolicyDrivenPasswordAndConfirmHintsLinkedBeforeErrors_When_Get()
+    {
+        using HttpClient httpClient = CreateClient(MockService());
+
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Create");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        IDocument document = await GetDocumentAsync(response);
+
+        IElement? passwordInput = document.QuerySelector("input[name='Input.Password']");
+        IElement? passwordHint = document.QuerySelector("small#password-policy-help.form-text");
+        Assert.NotNull(passwordInput);
+        Assert.NotNull(passwordHint);
+        Assert.Equal("password-policy-help password-error", passwordInput!.GetAttribute("aria-describedby"));
+        Assert.Equal(
+            "At least 8 characters, including an uppercase letter, a lowercase letter, a number, and a symbol.",
+            passwordHint!.TextContent.Trim());
+
+        IElement? confirmInput = document.QuerySelector("input[name='Input.ConfirmPassword']");
+        IElement? confirmHint = document.QuerySelector("small#confirm-password-help.form-text");
+        Assert.NotNull(confirmInput);
+        Assert.NotNull(confirmHint);
+        Assert.Equal("confirm-password-help confirm-password-error", confirmInput!.GetAttribute("aria-describedby"));
+        Assert.Contains("confirm", confirmHint!.TextContent, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Should_UpdateRenderedPasswordPolicyHint_When_IdentityOptionsChange()
+    {
+        using var customFactory = fixture.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton(MockService());
+                services.PostConfigure<IdentityOptions>(options =>
+                {
+                    options.Password.RequiredLength = 12;
+                    options.Password.RequireUppercase = true;
+                    options.Password.RequireLowercase = true;
+                    options.Password.RequireDigit = true;
+                    options.Password.RequireNonAlphanumeric = false;
+                    options.Password.RequiredUniqueChars = 4;
+                });
+            });
+        });
+
+        using HttpClient httpClient = customFactory.CreateClient();
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Create");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        IDocument document = await GetDocumentAsync(response);
+        IElement? passwordHint = document.QuerySelector("small#password-policy-help.form-text");
+        Assert.NotNull(passwordHint);
+        Assert.Equal(
+            "At least 12 characters, including an uppercase letter, a lowercase letter, and a number, with at least 4 unique characters.",
+            passwordHint!.TextContent.Trim());
     }
 
     [Fact]

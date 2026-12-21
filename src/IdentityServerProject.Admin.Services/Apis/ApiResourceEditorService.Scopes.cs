@@ -30,7 +30,7 @@ public sealed partial class ApiResourceEditorService
         if (errors.HasErrors)
             return await DenyScopeAttachmentValidationFailureAsync(name, errors, cancellationToken);
 
-        ApiResource? entity = await LoadResourceAsync(name, false, cancellationToken);
+        ApiResource? entity = await LoadTrackedResourceWithScopeAsync(name, scopeNameStr, cancellationToken);
         if (entity is null)
             return await DenyResourceNotFoundAsync(AuditAction.AttachScope, name, cancellationToken);
 
@@ -109,13 +109,13 @@ public sealed partial class ApiResourceEditorService
                 $"Scope name cannot exceed {ValidationConstants.MaxScopeNameLength} characters.");
 
         if (scopeDisplayName is not null && scopeDisplayName.Length > ValidationConstants.MaxDisplayNameLength)
-            errors.AddError("CreateScope.DisplayName",
+            errors.AddError("CreateScope.ScopeDisplayName",
                 $"Display name cannot exceed {ValidationConstants.MaxDisplayNameLength} characters.");
 
         if (errors.HasErrors)
             return await DenyScopeCreationValidationFailureAsync(name, errors, cancellationToken);
 
-        ApiResource? entity = await LoadResourceAsync(name, false, cancellationToken);
+        ApiResource? entity = await LoadTrackedResourceAsync(name, cancellationToken);
         if (entity is null)
             return await DenyResourceNotFoundAsync(AuditAction.CreateScope, name, cancellationToken);
 
@@ -141,6 +141,7 @@ public sealed partial class ApiResourceEditorService
                     Enabled = true
                 });
 
+                entity.Scopes ??= [];
                 entity.Scopes.Add(new ApiResourceScope { Scope = scopeName });
 
                 await _configurationDbContext.SaveChangesAsync(cancellationToken);
@@ -204,7 +205,7 @@ public sealed partial class ApiResourceEditorService
         name = name?.Trim() ?? string.Empty;
         string scopeNameStr = scopeName.Value?.Trim() ?? string.Empty;
 
-        ApiResource? entity = await LoadResourceAsync(name, false, cancellationToken);
+        ApiResource? entity = await LoadTrackedResourceWithScopeAsync(name, scopeNameStr, cancellationToken);
         ApiResourceScope? scope = entity?.Scopes.FirstOrDefault(s => s.Scope == scopeNameStr);
         if (entity is null || scope is null)
             return await DenyDetachScopeNotFoundAsync(name, scopeNameStr, cancellationToken);

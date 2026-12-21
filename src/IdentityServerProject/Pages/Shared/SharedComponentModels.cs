@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Html;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 
 namespace IdentityServerProject.Pages.Shared;
@@ -392,4 +393,137 @@ public sealed class AdminNavigationState(string? currentPage)
 
     public string? AriaCurrent(string sectionPrefix) =>
         IsActiveSection(sectionPrefix) ? "page" : null;
+}
+
+/// <summary>
+///     Identifies the DOM element ID rendered by <c>_PasswordPolicyHint.cshtml</c> so form
+///     inputs can link to it via <c>asp-help-id</c>.
+/// </summary>
+public sealed class PasswordPolicyHintModel(string elementId)
+{
+    public string ElementId { get; } = elementId;
+}
+
+/// <summary>
+///     Formats ASP.NET Core Identity <see cref="PasswordOptions" /> into concise, human-readable
+///     instructions for password creation and reset forms.
+/// </summary>
+public static class PasswordPolicyHint
+{
+    public static string Format(PasswordOptions? options)
+    {
+        PasswordOptions policy = options ?? new PasswordOptions();
+
+        List<string> characterClasses = [];
+        if (policy.RequireUppercase)
+            characterClasses.Add("an uppercase letter");
+        if (policy.RequireLowercase)
+            characterClasses.Add("a lowercase letter");
+        if (policy.RequireDigit)
+            characterClasses.Add("a number");
+        if (policy.RequireNonAlphanumeric)
+            characterClasses.Add("a symbol");
+
+        bool hasLength = policy.RequiredLength > 0;
+        bool hasClasses = characterClasses.Count > 0;
+        bool hasUniqueChars = policy.RequiredUniqueChars > 1;
+
+        if (!hasLength && !hasClasses && !hasUniqueChars)
+            return "No specific complexity requirements.";
+
+        string uniqueClause = hasUniqueChars
+            ? FormattableString.Invariant($"at least {policy.RequiredUniqueChars} unique characters")
+            : string.Empty;
+
+        if (hasLength)
+        {
+            string lengthClause = policy.RequiredLength == 1
+                ? "At least 1 character"
+                : FormattableString.Invariant($"At least {policy.RequiredLength} characters");
+
+            if (hasClasses && hasUniqueChars)
+                return $"{lengthClause}, including {JoinList(characterClasses)}, with {uniqueClause}.";
+            if (hasClasses)
+                return $"{lengthClause}, including {JoinList(characterClasses)}.";
+            if (hasUniqueChars)
+                return $"{lengthClause}, with {uniqueClause}.";
+
+            return $"{lengthClause}.";
+        }
+
+        if (hasClasses)
+        {
+            return hasUniqueChars
+                ? $"Must include {JoinList(characterClasses)}, with {uniqueClause}."
+                : $"Must include {JoinList(characterClasses)}.";
+        }
+
+        return $"Must include {uniqueClause}.";
+    }
+
+    private static string JoinList(IReadOnlyList<string> items) => items.Count switch
+    {
+        1 => items[0],
+        2 => $"{items[0]} and {items[1]}",
+        _ => $"{string.Join(", ", items.Take(items.Count - 1))}, and {items[^1]}"
+    };
+}
+
+/// <summary>
+///     Formats token lifetime min/max bounds (in seconds) into concise instructions with
+///     human-readable units (minutes, hours, or days) and an optional cross-field rule.
+/// </summary>
+public static class LifetimeRangeHint
+{
+    private const int SecondsPerMinute = 60;
+    private const int SecondsPerHour = 3600;
+    private const int SecondsPerDay = 86400;
+
+    public static string Format(int minSeconds, int maxSeconds, string? additionalRule = null)
+    {
+        string baseRange = FormattableString.Invariant($"Between {minSeconds} and {maxSeconds} seconds");
+
+        bool hasReadableUnits = HasReadableUnit(minSeconds) || HasReadableUnit(maxSeconds);
+        string sentence = hasReadableUnits
+            ? $"{baseRange} ({FormatDuration(minSeconds)} to {FormatDuration(maxSeconds)})."
+            : $"{baseRange}.";
+
+        if (string.IsNullOrWhiteSpace(additionalRule))
+            return sentence;
+
+        string trimmedRule = additionalRule.Trim();
+        return $"{sentence} {trimmedRule}";
+    }
+
+    public static string FormatDuration(int seconds)
+    {
+        if (seconds > SecondsPerDay && seconds % SecondsPerDay == 0)
+        {
+            int days = seconds / SecondsPerDay;
+            return FormattableString.Invariant($"{days} days");
+        }
+
+        if (seconds >= SecondsPerHour && seconds % SecondsPerHour == 0)
+        {
+            int hours = seconds / SecondsPerHour;
+            return hours == 1
+                ? "1 hour"
+                : FormattableString.Invariant($"{hours} hours");
+        }
+
+        if (seconds >= SecondsPerMinute && seconds % SecondsPerMinute == 0)
+        {
+            int minutes = seconds / SecondsPerMinute;
+            return minutes == 1
+                ? "1 minute"
+                : FormattableString.Invariant($"{minutes} minutes");
+        }
+
+        return seconds == 1
+            ? "1 second"
+            : FormattableString.Invariant($"{seconds} seconds");
+    }
+
+    private static bool HasReadableUnit(int seconds) =>
+        seconds >= SecondsPerMinute && seconds % SecondsPerMinute == 0;
 }

@@ -32,7 +32,7 @@ public sealed partial class ApiResourceEditorService
         if (errors.HasErrors)
             return await DenyClaimValidationFailureAsync(name, errors, cancellationToken);
 
-        ApiResource? entity = await LoadResourceAsync(name, false, cancellationToken);
+        ApiResource? entity = await LoadTrackedResourceWithClaimAsync(name, claimType, cancellationToken);
         if (entity is null)
             return await DenyResourceNotFoundAsync(AuditAction.AddClaim, name, cancellationToken);
 
@@ -81,7 +81,7 @@ public sealed partial class ApiResourceEditorService
         name = name?.Trim() ?? string.Empty;
         claimType = claimType?.Trim() ?? string.Empty;
 
-        ApiResource? entity = await LoadResourceAsync(name, false, cancellationToken);
+        ApiResource? entity = await LoadTrackedResourceWithClaimAsync(name, claimType, cancellationToken);
         ApiResourceClaim? claim = entity?.UserClaims.FirstOrDefault(c => c.Type == claimType);
         if (entity is null || claim is null)
             return await DenyRemoveClaimNotFoundAsync(name, claimType, cancellationToken);

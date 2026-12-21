@@ -98,6 +98,13 @@ public interface IUserDetailsService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    ///     Returns lightweight display details (ID, username, and full name) for a user by ID,
+    ///     without loading roles, claims, or persisted grant counts. Returns null if not found.
+    /// </summary>
+    Task<UserDisplaySummary?> GetUserDisplaySummaryAsync(UserId userId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     ///     Assigns a role to a user. Returns Success = false if the user or role is not found.
     /// </summary>
     Task<RoleChangeResult> AddRoleAsync(UserId userId, string role, CancellationToken cancellationToken = default);

@@ -24,4 +24,20 @@ public static class ModelStateExtensions
                 modelState.AddModelError(key, message);
         }
     }
+
+    public static string FieldKey(string prefix, string propertyName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(propertyName);
+        return string.IsNullOrWhiteSpace(prefix) ? propertyName : $"{prefix}.{propertyName}";
+    }
+
+    public static void AddFieldError(
+        this ModelStateDictionary modelState,
+        string prefix,
+        string propertyName,
+        string errorMessage)
+    {
+        ArgumentNullException.ThrowIfNull(modelState);
+        modelState.AddModelError(FieldKey(prefix, propertyName), errorMessage);
+    }
 }

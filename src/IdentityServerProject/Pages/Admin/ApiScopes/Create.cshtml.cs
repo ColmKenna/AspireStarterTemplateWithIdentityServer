@@ -39,7 +39,7 @@ public sealed class CreateModel(IApiScopeEditorService apiScopeEditorService) : 
 
         if (string.IsNullOrWhiteSpace(Input.Name))
         {
-            ModelState.AddModelError(nameof(Input.Name), "Scope name is required");
+            ModelState.AddFieldError(nameof(Input), nameof(Input.Name), "Scope name is required");
             return Page();
         }
 
@@ -52,7 +52,7 @@ public sealed class CreateModel(IApiScopeEditorService apiScopeEditorService) : 
 
         if (!result.Succeeded)
         {
-            ModelState.AddModelError(nameof(Input.Name), result.ErrorMessage ?? "Failed to create scope.");
+            ModelState.AddFieldError(nameof(Input), nameof(Input.Name), result.ErrorMessage ?? "Failed to create scope.");
             return Page();
         }
 

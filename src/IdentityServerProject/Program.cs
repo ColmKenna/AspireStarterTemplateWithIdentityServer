@@ -23,6 +23,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
+builder.AddStaticAssetCompression();
 
 builder.AddSqlServerDbContext<ApplicationDbContext>("IdentityDb");
 
@@ -359,7 +360,7 @@ app.Use(async (context, next) =>
 });
 
 app.UseHttpsRedirection();
-app.UseStaticFiles();
+app.UseCompressedStaticAssets();
 
 app.UseRouting();
 app.UseAuthentication();

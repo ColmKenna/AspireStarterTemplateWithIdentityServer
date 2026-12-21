@@ -6,6 +6,7 @@ using Sales.Web.Services;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
+builder.AddStaticAssetCompression();
 
 string authority = builder.Configuration["Auth:Authority"] ?? "https://localhost:7201";
 string clientId = builder.Configuration["Auth:ClientId"] ?? "sales-web";
@@ -80,7 +81,7 @@ app.Use(async (context, next) =>
 });
 
 app.UseHttpsRedirection();
-app.UseStaticFiles();
+app.UseCompressedStaticAssets();
 
 app.UseRouting();
 app.UseAuthentication();

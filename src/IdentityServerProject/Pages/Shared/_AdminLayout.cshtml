@@ -99,11 +99,11 @@
             var sideUserName = User.Identity?.Name ?? "sysadmin";
             var sideUserInitial = string.IsNullOrWhiteSpace(User.Identity?.Name) ? "S" : User.Identity.Name.Substring(0, 1).ToUpper();
         }
-        <button type="button" class="side-user" data-tip="@sideUserName" data-tip-scope="collapsed-sidebar"
-                aria-label="Signed in as @sideUserName">
+        <div class="side-user" data-tip="@sideUserName" data-tip-scope="collapsed-sidebar">
             <span class="side-avatar" aria-hidden="true">@sideUserInitial</span>
+            <span class="visually-hidden">Signed in as </span>
             <span class="name label">@sideUserName</span>
-        </button>
+        </div>
     </aside>
     <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
 }

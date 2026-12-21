@@ -40,4 +40,49 @@ public class TokenSettingsPageTests
         Assert.IsType<PageResult>(await page.OnPostAsync(default));
         Assert.Equal(0, page.ActiveTabIndex);
     }
+
+    [Theory]
+    [InlineData("Input.RequireConsent")]
+    [InlineData("Input.AllowOfflineAccess")]
+    [InlineData("Input.RefreshTokenUsage")]
+    [InlineData("Input.RefreshTokenExpiration")]
+    [InlineData("Input.AbsoluteRefreshTokenLifetime")]
+    [InlineData("Input.SlidingRefreshTokenLifetime")]
+    public async Task Should_SelectConsentTab_When_InvalidModelStateOnTab1Field(string fieldKey)
+    {
+        var service = new Mock<IClientTokenSettingsService>();
+        service.Setup(s => s.GetClientTokenSettingsAsync(ClientId.Create("client"), default))
+            .ReturnsAsync(new ClientTokenSettingsModel { ClientId = ClientId.Create("client"), ClientName = "Client" });
+        var page = new TokenSettingsModel(service.Object) { Id = "client" };
+        page.ModelState.AddModelError(fieldKey, "Invalid value");
+
+        Assert.IsType<PageResult>(await page.OnPostAsync(default));
+        Assert.Equal(1, page.ActiveTabIndex);
+    }
+
+    [Theory]
+    [InlineData("Input.AbsoluteRefreshTokenLifetime")]
+    [InlineData("Input.SlidingRefreshTokenLifetime")]
+    public async Task Should_SelectConsentTab_When_ServiceValidationFailsOnRefreshTokenLifetime(string fieldKey)
+    {
+        var service = new Mock<IClientTokenSettingsService>();
+        service.Setup(s => s.UpdateClientTokenSettingsAsync(ClientId.Create("client"),
+                It.IsAny<ClientTokenSettingsInputModel>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(IdentityServerProject.Services.Validation.AdminMutationResult.ValidationFailure(
+                fieldKey, "Out of range."));
+        service.Setup(s => s.GetClientTokenSettingsAsync(ClientId.Create("client"), default))
+            .ReturnsAsync(new ClientTokenSettingsModel { ClientId = ClientId.Create("client"), ClientName = "Client" });
+        var page = new TokenSettingsModel(service.Object)
+        {
+            Id = "client",
+            Input = new TokenSettingsInputModel
+            {
+                AccessTokenLifetime = 3600,
+                IdentityTokenLifetime = 300
+            }
+        };
+
+        Assert.IsType<PageResult>(await page.OnPostAsync(default));
+        Assert.Equal(1, page.ActiveTabIndex);
+    }
 }

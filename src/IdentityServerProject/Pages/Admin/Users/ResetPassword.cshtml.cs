@@ -62,9 +62,8 @@ public sealed class ResetPasswordModel(IUserDetailsService userDetailsService) :
 
     private async Task<IActionResult> LoadPageAsync(CancellationToken cancellationToken)
     {
-        UserDetailsModel? account =
-            await _userDetailsService.GetUserDetailsAsync(new UserActionContext(UserId.Create(Id), null),
-                cancellationToken);
+        UserDisplaySummary? account =
+            await _userDetailsService.GetUserDisplaySummaryAsync(UserId.Create(Id), cancellationToken);
         if (account is null)
             return NotFound();
 
