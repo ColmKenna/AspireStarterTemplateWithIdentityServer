@@ -232,13 +232,7 @@ WebApplication app = builder.Build();
 if (!app.Environment.IsDevelopment())
     app.UseHsts();
 
-app.Use(async (context, next) =>
-{
-    context.Response.Headers.Append("X-Content-Type-Options", "nosniff");
-    context.Response.Headers.Append("X-Frame-Options", "SAMEORIGIN");
-    context.Response.Headers.Append("Referrer-Policy", "strict-origin-when-cross-origin");
-    await next();
-});
+app.UseDefaultSecurityHeaders();
 
 app.UseHttpsRedirection();
 
