@@ -137,7 +137,7 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
             Assert.True(editor.Required);
             Assert.True(editor.Emphasize);
             Assert.False(editor.ShowInDiscoveryDocument);
-            Assert.Equal(new[] { "email", "name" }, editor.UserClaims.OrderBy(claim => claim));
+            Assert.Equal(new[] { "email", "name" }, editor.UserClaims.Order());
         });
     }
 

@@ -37,7 +37,7 @@ public sealed partial class ClientDetailsService
             mismatches.Add(
                 $"Client secret is {(entity.RequireClientSecret ? "required" : "not required")}, preset '{preset}' expects {(expectedSecret ? "required" : "not required")}");
 
-        var expectedSorted = expectedGrantTypes.OrderBy(g => g, StringComparer.Ordinal).ToList();
+        var expectedSorted = expectedGrantTypes.Order(StringComparer.Ordinal).ToList();
         if (!currentGrantTypes.SequenceEqual(expectedSorted, StringComparer.Ordinal))
             mismatches.Add(
                 $"Grant types are [{string.Join(", ", currentGrantTypes)}], preset '{preset}' expects [{string.Join(", ", expectedSorted)}]");

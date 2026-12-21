@@ -274,7 +274,7 @@ public sealed class ApiScopeEditorService(
             Required = entity.Required,
             Emphasize = entity.Emphasize,
             ShowInDiscoveryDocument = entity.ShowInDiscoveryDocument,
-            Claims = entity.UserClaims.Select(c => c.Type).OrderBy(c => c).ToList()
+            Claims = entity.UserClaims.Select(c => c.Type).Order().ToList()
         };
     }
 

@@ -92,8 +92,8 @@ public sealed partial class ApiResourceEditorService : IApiResourceEditorService
                     Created = s.Created
                 })
                 .ToList(),
-            Scopes = entity.Scopes.Select(s => s.Scope).OrderBy(s => s).ToList(),
-            Claims = entity.UserClaims.Select(c => c.Type).OrderBy(c => c).ToList()
+            Scopes = entity.Scopes.Select(s => s.Scope).Order().ToList(),
+            Claims = entity.UserClaims.Select(c => c.Type).Order().ToList()
         };
     }
 }

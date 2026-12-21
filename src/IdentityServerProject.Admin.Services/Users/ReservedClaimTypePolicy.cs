@@ -81,7 +81,7 @@ public sealed class ReservedClaimTypePolicy
             ])
             .ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-        ReservedTypes = _reservedTypes.OrderBy(t => t, StringComparer.OrdinalIgnoreCase).ToList();
+        ReservedTypes = _reservedTypes.Order(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     /// <summary>

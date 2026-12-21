@@ -416,8 +416,8 @@ public class RoleServiceTests : IDisposable
         Assert.Equal(maxConcurrency, maxObservedConcurrency);
         Assert.Equal(userCount, distinctServiceInstances.Count);
         Assert.Equal(
-            affectedUsers.Select(u => u.Value).OrderBy(v => v),
-            notifiedSubjects.OrderBy(v => v));
+            affectedUsers.Select(u => u.Value).Order(),
+            notifiedSubjects.Order());
     }
 
     [Fact]

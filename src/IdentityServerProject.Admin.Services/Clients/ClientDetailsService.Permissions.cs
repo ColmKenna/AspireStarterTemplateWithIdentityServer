@@ -32,14 +32,14 @@ public sealed partial class ClientDetailsService
             ? await _configurationDbContext.IdentityResources
                 .AsNoTracking()
                 .Select(i => i.Name)
-                .OrderBy(n => n)
+                .Order()
                 .ToListAsync(cancellationToken)
             : [];
 
         List<string> apiScopes = await _configurationDbContext.ApiScopes
             .AsNoTracking()
             .Select(a => a.Name)
-            .OrderBy(n => n)
+            .Order()
             .ToListAsync(cancellationToken);
 
         return new ClientPermissionsModel

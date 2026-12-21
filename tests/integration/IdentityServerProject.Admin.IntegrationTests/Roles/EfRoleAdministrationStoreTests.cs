@@ -185,8 +185,8 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
 
             Assert.False(transactionActiveDuringEviction);
             Assert.Equal(
-                new[] { member1.Id, member2.Id }.OrderBy(x => x),
-                evictedUserIds.OrderBy(x => x));
+                new[] { member1.Id, member2.Id }.Order(),
+                evictedUserIds.Order());
 
             dbContext.ChangeTracker.Clear();
             ApplicationUser member1After = await dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == member1.Id);

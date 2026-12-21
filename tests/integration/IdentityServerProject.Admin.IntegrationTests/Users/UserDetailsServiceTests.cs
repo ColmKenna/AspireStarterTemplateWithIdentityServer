@@ -720,7 +720,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
             _factory.BackChannelLogout.Calls, c => c.SubjectId == targetUserId);
         Assert.Equal(
             [$"{tag}-mobile-client", $"{tag}-web-client"],
-            notification.ClientIds.OrderBy(id => id, StringComparer.Ordinal).ToArray());
+            notification.ClientIds.Order(StringComparer.Ordinal).ToArray());
     }
 
     [Fact]
