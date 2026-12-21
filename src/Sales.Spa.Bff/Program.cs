@@ -241,6 +241,34 @@ app.Use(async (context, next) =>
 });
 
 app.UseHttpsRedirection();
+
+StaticFileOptions staticFileOptions = new()
+{
+    OnPrepareResponse = context =>
+    {
+        bool isHashedAsset = context.Context.Request.Path.StartsWithSegments(
+            "/assets",
+            StringComparison.OrdinalIgnoreCase);
+
+        context.Context.Response.Headers.CacheControl = isHashedAsset
+            ? "public, max-age=31536000, immutable"
+            : "no-cache";
+    }
+};
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseWhen(
+        context => !IsApiOrBffRequest(context.Request.Path),
+        branch =>
+        {
+            branch.UseResponseCompression();
+            branch.UseDefaultFiles();
+            branch.UseStaticFiles(staticFileOptions);
+        });
+}
+
+app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
 
@@ -323,26 +351,6 @@ app.MapPost("/bff/logout", async (HttpContext httpContext, IAntiforgery antiforg
 
 if (!app.Environment.IsDevelopment())
 {
-    app.UseWhen(
-        context => !IsApiOrBffRequest(context.Request.Path),
-        branch => branch.UseResponseCompression());
-
-    StaticFileOptions staticFileOptions = new()
-    {
-        OnPrepareResponse = context =>
-        {
-            bool isHashedAsset = context.Context.Request.Path.StartsWithSegments(
-                "/assets",
-                StringComparison.OrdinalIgnoreCase);
-
-            context.Context.Response.Headers.CacheControl = isHashedAsset
-                ? "public, max-age=31536000, immutable"
-                : "no-cache";
-        }
-    };
-
-    app.UseDefaultFiles();
-    app.UseStaticFiles(staticFileOptions);
     app.MapFallbackToFile("index.html", staticFileOptions).AllowAnonymous();
 }
 
