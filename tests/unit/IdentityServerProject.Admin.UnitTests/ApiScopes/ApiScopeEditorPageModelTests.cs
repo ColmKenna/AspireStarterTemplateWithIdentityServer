@@ -25,7 +25,7 @@ public class ApiScopeEditorPageModelTests
     // ---------- OnGetAsync ----------
 
     [Fact]
-    public async Task OnGetAsync_NameResolvesToScope_PopulatesEditorAndInput()
+    public async Task Should_PopulateEditorAndInput_When_OnGetWithNameResolvesToScope()
     {
         ApiScopeEditorModel editor = MakeEditor();
         var mock = new Mock<IApiScopeEditorService>();
@@ -43,7 +43,7 @@ public class ApiScopeEditorPageModelTests
     }
 
     [Fact]
-    public async Task OnGetAsync_NameDoesNotResolve_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_OnGetWithNameDoesNotResolve()
     {
         var mock = new Mock<IApiScopeEditorService>();
         mock.Setup(s => s.GetForEditAsync(ScopeName.Create("missing"), It.IsAny<CancellationToken>()))
@@ -57,7 +57,7 @@ public class ApiScopeEditorPageModelTests
     }
 
     [Fact]
-    public async Task OnGetAsync_NoName_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_OnGetWithNoName()
     {
         var mock = new Mock<IApiScopeEditorService>();
 
@@ -72,7 +72,7 @@ public class ApiScopeEditorPageModelTests
     // ---------- OnPostSaveAsync ----------
 
     [Fact]
-    public async Task OnPostSaveAsync_Valid_UpdatesBasicsAndRedirectsToSameScope()
+    public async Task Should_UpdateBasicsAndRedirectToSameScope_When_OnPostSaveWithValid()
     {
         var mock = new Mock<IApiScopeEditorService>();
         mock.Setup(s => s.UpdateBasicsAsync(
@@ -98,22 +98,24 @@ public class ApiScopeEditorPageModelTests
     }
 
     [Fact]
-    public async Task OnPostSaveAsync_ServiceReportsNotFound_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_OnPostSaveWhenServiceReportsNotFound()
     {
         var mock = new Mock<IApiScopeEditorService>();
         mock.Setup(s =>
-                s.UpdateBasicsAsync("gone.scope", null, null, true, false, false, true, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+                s.UpdateBasicsAsync(It.Is<UpdateApiScopeBasicsCommand>(c => c.Name == ScopeName.Create("gone.scope")),
+                    It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false).Verifiable();
 
         var model = new EditModel(mock.Object) { Name = "gone.scope", Input = new EditInputModel() };
 
         IActionResult result = await model.OnPostSaveAsync(CancellationToken.None);
 
         Assert.IsType<NotFoundResult>(result);
+        mock.Verify();
     }
 
     [Fact]
-    public async Task OnPostSaveAsync_InvalidModelState_RedisplaysPageWithoutCallingService()
+    public async Task Should_RedisplayPageWithoutCallingService_When_OnPostSaveInvalidModelState()
     {
         ApiScopeEditorModel editor = MakeEditor();
         var mock = new Mock<IApiScopeEditorService>();
@@ -132,14 +134,13 @@ public class ApiScopeEditorPageModelTests
         Assert.IsType<PageResult>(result);
         Assert.Same(editor, model.Editor);
         mock.Verify(
-            s => s.UpdateBasicsAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<bool>(),
-                It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+            s => s.UpdateBasicsAsync(It.IsAny<UpdateApiScopeBasicsCommand>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     // ---------- OnPostAddClaimAsync ----------
 
     [Fact]
-    public async Task OnPostAddClaimAsync_Success_RedirectsToSameScope()
+    public async Task Should_RedirectToSameScope_When_OnPostAddClaimWithSuccess()
     {
         var mock = new Mock<IApiScopeEditorService>();
         mock.Setup(s => s.AddClaimAsync(ScopeName.Create("sales.scope"), ClaimType.Create("email"),
@@ -158,7 +159,7 @@ public class ApiScopeEditorPageModelTests
     }
 
     [Fact]
-    public async Task OnPostAddClaimAsync_ScopeNotFound_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_OnPostAddClaimWithScopeNotFound()
     {
         var mock = new Mock<IApiScopeEditorService>();
         mock.Setup(s =>
@@ -180,7 +181,7 @@ public class ApiScopeEditorPageModelTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task OnPostAddClaimAsync_EmptyClaimType_ReturnsPageWithModelStateError(string? claimType)
+    public async Task Should_ReturnPageWithModelStateError_When_OnPostAddClaimWithEmptyClaimType(string? claimType)
     {
         ApiScopeEditorModel editor = MakeEditor();
         var mock = new Mock<IApiScopeEditorService>();
@@ -206,7 +207,7 @@ public class ApiScopeEditorPageModelTests
     }
 
     [Fact]
-    public async Task OnPostAddClaimAsync_TooLongClaimType_ReturnsPageWithModelStateError()
+    public async Task Should_ReturnPageWithModelStateError_When_OnPostAddClaimTooLongClaimType()
     {
         ApiScopeEditorModel editor = MakeEditor();
         var mock = new Mock<IApiScopeEditorService>();
@@ -233,7 +234,7 @@ public class ApiScopeEditorPageModelTests
     // ---------- OnPostRemoveClaimAsync ----------
 
     [Fact]
-    public async Task OnPostRemoveClaimAsync_Success_RedirectsToSameScope()
+    public async Task Should_RedirectToSameScope_When_OnPostRemoveClaimWithSuccess()
     {
         var mock = new Mock<IApiScopeEditorService>();
         mock.Setup(s => s.RemoveClaimAsync(ScopeName.Create("sales.scope"), ClaimType.Create("email"),
@@ -248,7 +249,7 @@ public class ApiScopeEditorPageModelTests
     }
 
     [Fact]
-    public async Task OnPostRemoveClaimAsync_ScopeOrClaimNotFound_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_OnPostRemoveClaimWithScopeOrClaimNotFound()
     {
         var mock = new Mock<IApiScopeEditorService>();
         mock.Setup(s => s.RemoveClaimAsync(ScopeName.Create("sales.scope"), ClaimType.Create("missing-claim"),

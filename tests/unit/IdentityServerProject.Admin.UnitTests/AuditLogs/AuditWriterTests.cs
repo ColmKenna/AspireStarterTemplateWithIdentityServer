@@ -1,16 +1,13 @@
 using System.Net;
 using System.Security.Claims;
-using IdentityServerProject.Data;
-using IdentityServerProject.Data.Adapters;
+using Moq;
 using IdentityServerProject.Services.AuditLogs;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 
-namespace IdentityServerProject.Admin.IntegrationTests.AuditLogs;
+namespace IdentityServerProject.Admin.UnitTests.AuditLogs;
 
 /// <summary>
 ///     Unit tests for <see cref="AuditWriter" /> constructed directly (not via <c>AdminWebFactory</c>)
@@ -18,29 +15,20 @@ namespace IdentityServerProject.Admin.IntegrationTests.AuditLogs;
 /// </summary>
 public class AuditWriterTests : IDisposable
 {
-    private readonly SqliteConnection _connection;
+    private readonly List<AuditLogRecord> _entries = [];
     private readonly RecordingLogger<AuditWriter> _logger = new();
     private readonly ServiceProvider _provider;
 
     public AuditWriterTests()
     {
-        _connection = new SqliteConnection("DataSource=:memory:");
-        _connection.Open();
-
-        var services = new ServiceCollection();
-        services.AddDbContext<ApplicationDbContext>(o => o.UseSqlite(_connection));
-        services.AddScoped<IAdminAuditStore, EfAdminAuditStore>();
-        _provider = services.BuildServiceProvider();
-
-        using IServiceScope scope = _provider.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Database.EnsureCreated();
+        var store = new Mock<IAdminAuditStore>();
+        store.Setup(s => s.WriteAsync(It.IsAny<AuditLogRecord>(), It.IsAny<CancellationToken>()))
+            .Callback<AuditLogRecord, CancellationToken>((record, _) => _entries.Add(record))
+            .Returns(Task.CompletedTask);
+        _provider = new ServiceCollection().AddSingleton(store.Object).BuildServiceProvider();
     }
 
-    public void Dispose()
-    {
-        _provider.Dispose();
-        _connection.Dispose();
-    }
+    public void Dispose() => _provider.Dispose();
 
     private AuditWriter CreateWriter(HttpContext? httpContext, TimeProvider? timeProvider = null)
     {
@@ -50,13 +38,6 @@ public class AuditWriterTests : IDisposable
             _logger,
             accessor,
             timeProvider ?? TimeProvider.System);
-    }
-
-    private async Task<AuditLogEntry> GetOnlyEntryAsync()
-    {
-        using IServiceScope scope = _provider.CreateScope();
-        ApplicationDbContext db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        return await db.AuditLogEntries.SingleAsync();
     }
 
     private static HttpContext MakeAuthenticatedHttpContext(string subjectId, string name, string? ip = "203.0.113.7")
@@ -75,7 +56,7 @@ public class AuditWriterTests : IDisposable
     }
 
     [Fact]
-    public async Task WriteAsync_AuthenticatedActor_EnrichesActorSubjectIdAndName()
+    public async Task Should_EnrichActorSubjectIdAndName_When_WriteWithAuthenticatedActor()
     {
         HttpContext context = MakeAuthenticatedHttpContext("user-42", "alice@sales.local");
         AuditWriter writer = CreateWriter(context);
@@ -83,13 +64,13 @@ public class AuditWriterTests : IDisposable
         await writer.WriteAsync(new AdminAuditEvent(
             AuditCategory.Client, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded));
 
-        AuditLogEntry entry = await GetOnlyEntryAsync();
-        Assert.Equal("user-42", entry.ActorSubjectId);
+        AuditLogRecord entry = Assert.Single(_entries);
+        Assert.Equal("user-42", entry.ActorSubjectId.Value);
         Assert.Equal("alice@sales.local", entry.ActorName);
     }
 
     [Fact]
-    public async Task WriteAsync_ActorWithOnlySubClaim_FallsBackToSubClaim()
+    public async Task Should_FallBackToSubClaim_When_WriteWithActorWithOnlySubClaim()
     {
         var context = new DefaultHttpContext();
         var identity = new ClaimsIdentity(new[] { new Claim("sub", "subject-from-sub-claim") }, "TestAuth");
@@ -99,25 +80,25 @@ public class AuditWriterTests : IDisposable
         await writer.WriteAsync(new AdminAuditEvent(
             AuditCategory.Client, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded));
 
-        AuditLogEntry entry = await GetOnlyEntryAsync();
-        Assert.Equal("subject-from-sub-claim", entry.ActorSubjectId);
+        AuditLogRecord entry = Assert.Single(_entries);
+        Assert.Equal("subject-from-sub-claim", entry.ActorSubjectId.Value);
     }
 
     [Fact]
-    public async Task WriteAsync_NoHttpContext_DoesNotThrowAndLeavesActorEmpty()
+    public async Task Should_NotThrowAndLeaveActorEmpty_When_WriteWithNoHttpContext()
     {
         AuditWriter writer = CreateWriter(null);
 
         await writer.WriteAsync(new AdminAuditEvent(
             AuditCategory.Client, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded));
 
-        AuditLogEntry entry = await GetOnlyEntryAsync();
-        Assert.Equal(string.Empty, entry.ActorSubjectId);
+        AuditLogRecord entry = Assert.Single(_entries);
+        Assert.Equal(string.Empty, entry.ActorSubjectId.Value);
         Assert.Equal(string.Empty, entry.ActorName);
     }
 
     [Fact]
-    public async Task WriteAsync_UnauthenticatedUser_LeavesActorEmpty()
+    public async Task Should_LeaveActorEmpty_When_WriteWithUnauthenticatedUser()
     {
         var context = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity()) };
         AuditWriter writer = CreateWriter(context);
@@ -125,12 +106,12 @@ public class AuditWriterTests : IDisposable
         await writer.WriteAsync(new AdminAuditEvent(
             AuditCategory.Client, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded));
 
-        AuditLogEntry entry = await GetOnlyEntryAsync();
-        Assert.Equal(string.Empty, entry.ActorSubjectId);
+        AuditLogRecord entry = Assert.Single(_entries);
+        Assert.Equal(string.Empty, entry.ActorSubjectId.Value);
     }
 
     [Fact]
-    public async Task WriteAsync_EnrichesCorrelationIdAndIpAddressFromHttpContext()
+    public async Task Should_EnrichCorrelationIdAndIpAddressFromHttpContext_When_Write()
     {
         HttpContext context = MakeAuthenticatedHttpContext("user-1", "bob@sales.local", "198.51.100.5");
         AuditWriter writer = CreateWriter(context);
@@ -138,13 +119,13 @@ public class AuditWriterTests : IDisposable
         await writer.WriteAsync(new AdminAuditEvent(
             AuditCategory.Client, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded));
 
-        AuditLogEntry entry = await GetOnlyEntryAsync();
+        AuditLogRecord entry = Assert.Single(_entries);
         Assert.Equal("trace-123", entry.CorrelationId);
         Assert.Equal("198.51.100.5", entry.IpAddress);
     }
 
     [Fact]
-    public async Task WriteAsync_UsesInjectedTimeProviderForUtcTimestamp()
+    public async Task Should_UseInjectedTimeProviderForUtcTimestamp_When_Write()
     {
         var fixedInstant = new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero);
         var fakeTime = new FakeTimeProvider(fixedInstant);
@@ -153,7 +134,7 @@ public class AuditWriterTests : IDisposable
         await writer.WriteAsync(new AdminAuditEvent(
             AuditCategory.Client, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded));
 
-        AuditLogEntry entry = await GetOnlyEntryAsync();
+        AuditLogRecord entry = Assert.Single(_entries);
         Assert.Equal(fixedInstant.UtcDateTime, entry.Timestamp);
     }
 
@@ -161,20 +142,20 @@ public class AuditWriterTests : IDisposable
     [InlineData(AuditOutcome.Succeeded, true)]
     [InlineData(AuditOutcome.Denied, false)]
     [InlineData(AuditOutcome.Failed, false)]
-    public async Task WriteAsync_DerivesIsSuccessFromOutcome(AuditOutcome outcome, bool expectedIsSuccess)
+    public async Task Should_DeriveIsSuccessFromOutcome_When_Write(AuditOutcome outcome, bool expectedIsSuccess)
     {
         AuditWriter writer = CreateWriter(null);
 
         await writer.WriteAsync(new AdminAuditEvent(
             AuditCategory.Client, AuditAction.Create, outcome, AuditReasonCode.Succeeded));
 
-        AuditLogEntry entry = await GetOnlyEntryAsync();
+        AuditLogRecord entry = Assert.Single(_entries);
         Assert.Equal(outcome, entry.Outcome);
         Assert.Equal(expectedIsSuccess, entry.IsSuccess);
     }
 
     [Fact]
-    public async Task WriteAsync_SerializesOldAndNewValues()
+    public async Task Should_SerializeOldAndNewValues_When_Write()
     {
         AuditWriter writer = CreateWriter(null);
 
@@ -183,26 +164,26 @@ public class AuditWriterTests : IDisposable
             OldValues: new AllowedAuditValue("old-name"),
             NewValues: new AllowedAuditValue("new-name")));
 
-        AuditLogEntry entry = await GetOnlyEntryAsync();
+        AuditLogRecord entry = Assert.Single(_entries);
         Assert.Contains("old-name", entry.OldValuesJson);
         Assert.Contains("new-name", entry.NewValuesJson);
     }
 
     [Fact]
-    public async Task WriteAsync_NullOldAndNewValues_PersistsNullJson()
+    public async Task Should_PersistNullJson_When_WriteWithNullOldAndNewValues()
     {
         AuditWriter writer = CreateWriter(null);
 
         await writer.WriteAsync(new AdminAuditEvent(
             AuditCategory.Client, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded));
 
-        AuditLogEntry entry = await GetOnlyEntryAsync();
+        AuditLogRecord entry = Assert.Single(_entries);
         Assert.Null(entry.OldValuesJson);
         Assert.Null(entry.NewValuesJson);
     }
 
     [Fact]
-    public async Task WriteAsync_ArbitraryValueObjects_AreRedactedFromPersistenceAndTelemetry()
+    public async Task Should_BeRedactedFromPersistenceAndTelemetry_When_WriteWithArbitraryValueObjects()
     {
         const string forbidden = "submitted-password-or-secret";
         AuditWriter writer = CreateWriter(null);
@@ -215,7 +196,7 @@ public class AuditWriterTests : IDisposable
             OldValues: new { Password = forbidden },
             NewValues: new { Secret = forbidden }));
 
-        AuditLogEntry entry = await GetOnlyEntryAsync();
+        AuditLogRecord entry = Assert.Single(_entries);
         Assert.Equal("{\"redacted\":true}", entry.OldValuesJson);
         Assert.Equal("{\"redacted\":true}", entry.NewValuesJson);
         Assert.DoesNotContain(forbidden,
@@ -223,19 +204,15 @@ public class AuditWriterTests : IDisposable
     }
 
     [Fact]
-    public async Task WriteAsync_LogsTelemetryBeforeAttemptingPersistence_EvenWhenPersistenceFails()
+    public async Task Should_LogTelemetryBeforeAttemptingPersistenceEvenWhenPersistenceFails_When_Write()
     {
-        // A scope factory pointed at a database with no schema: the insert will fail,
-        // but the structured telemetry log must already have been recorded (Fallback Policy).
-        using var brokenConnection = new SqliteConnection("DataSource=:memory:");
-        brokenConnection.Open();
-        var services = new ServiceCollection();
-        services.AddDbContext<ApplicationDbContext>(o => o.UseSqlite(brokenConnection));
-        services.AddScoped<IAdminAuditStore, EfAdminAuditStore>();
-        using ServiceProvider brokenProvider = services.BuildServiceProvider();
-        // Deliberately do NOT call EnsureCreated() - AuditLogEntries table does not exist.
-
         var logger = new RecordingLogger<AuditWriter>();
+        var store = new Mock<IAdminAuditStore>();
+        bool loggedBeforeWrite = false;
+        store.Setup(s => s.WriteAsync(It.IsAny<AuditLogRecord>(), It.IsAny<CancellationToken>()))
+            .Callback(() => loggedBeforeWrite = logger.Entries.Any(e => e.Level == LogLevel.Warning))
+            .ThrowsAsync(new IOException("Unavailable"));
+        using var brokenProvider = new ServiceCollection().AddSingleton(store.Object).BuildServiceProvider();
         var writer = new AuditWriter(
             brokenProvider.GetRequiredService<IServiceScopeFactory>(),
             logger,
@@ -246,39 +223,18 @@ public class AuditWriterTests : IDisposable
             AuditCategory.Client, AuditAction.Create, AuditOutcome.Denied, AuditReasonCode.NotFound,
             "client-1", Details: "not found")));
 
+        Assert.True(loggedBeforeWrite);
         Assert.Null(exception);
         Assert.Contains(logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("Client/Create"));
         Assert.Contains(logger.Entries,
             e => e.Level == LogLevel.Error && e.Message.Contains("Failed to persist audit log entry"));
     }
 
-    [Fact]
-    public async Task WriteAsync_PersistenceFailure_DoesNotThrow()
-    {
-        using var brokenConnection = new SqliteConnection("DataSource=:memory:");
-        brokenConnection.Open();
-        var services = new ServiceCollection();
-        services.AddDbContext<ApplicationDbContext>(o => o.UseSqlite(brokenConnection));
-        services.AddScoped<IAdminAuditStore, EfAdminAuditStore>();
-        using ServiceProvider brokenProvider = services.BuildServiceProvider();
-
-        var writer = new AuditWriter(
-            brokenProvider.GetRequiredService<IServiceScopeFactory>(),
-            new RecordingLogger<AuditWriter>(),
-            new HttpContextAccessorStub(null),
-            TimeProvider.System);
-
-        Exception? exception = await Record.ExceptionAsync(() => writer.WriteAsync(new AdminAuditEvent(
-            AuditCategory.Client, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded)));
-
-        Assert.Null(exception);
-    }
-
     [Theory]
     [InlineData(AuditOutcome.Succeeded, LogLevel.Information)]
     [InlineData(AuditOutcome.Denied, LogLevel.Warning)]
     [InlineData(AuditOutcome.Failed, LogLevel.Error)]
-    public async Task WriteAsync_LogLevelMatchesOutcome(AuditOutcome outcome, LogLevel expectedLevel)
+    public async Task Should_MatchLogLevelToOutcome_When_Write(AuditOutcome outcome, LogLevel expectedLevel)
     {
         var logger = new RecordingLogger<AuditWriter>();
         var writer = new AuditWriter(

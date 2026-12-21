@@ -1,5 +1,3 @@
-using System.Security.Claims;
-using Sales.Api.Auth;
 using Sales.Api.Features.Catalog;
 
 namespace Sales.Api.UnitTests;
@@ -7,7 +5,7 @@ namespace Sales.Api.UnitTests;
 public sealed class CatalogStoreTests
 {
     [Fact]
-    public async Task SeededCatalog_ContainsStarterItems_AndLookupWorks()
+    public async Task Should_ContainStarterItemsAndLookupWorks_When_SeededCatalog()
     {
         var store = new InMemoryCatalogStore();
 
@@ -20,7 +18,7 @@ public sealed class CatalogStoreTests
     }
 
     [Fact]
-    public void TryAdd_NormalizesSku_AndRejectsDuplicatesCaseInsensitively()
+    public void Should_NormalizeSkuAndRejectDuplicatesCaseInsensitively_When_TryAdd()
     {
         var store = new InMemoryCatalogStore();
 
@@ -32,29 +30,5 @@ public sealed class CatalogStoreTests
         CatalogCreateResult duplicate = store.TryAdd("SKU-900", "Another", 10m);
         Assert.True(duplicate.IsDuplicateSku);
         Assert.Null(duplicate.Item);
-    }
-
-    [Theory]
-    [InlineData("api", true)]
-    [InlineData("openid profile api offline_access", true)]
-    [InlineData("openid profile", false)]
-    [InlineData("api.read", false)]
-    public void HasRequiredScope_MatchesSpaceSeparatedTokens(string scopeClaimValue, bool expected)
-    {
-        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("scope", scopeClaimValue)], "Test"));
-
-        Assert.Equal(expected, SalesAuthPolicies.HasRequiredScope(principal));
-    }
-
-    [Fact]
-    public void HasRequiredScope_MatchesAcrossMultipleScopeClaims()
-    {
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(
-        [
-            new Claim("scope", "openid"),
-            new Claim("scope", "api")
-        ], "Test"));
-
-        Assert.True(SalesAuthPolicies.HasRequiredScope(principal));
     }
 }

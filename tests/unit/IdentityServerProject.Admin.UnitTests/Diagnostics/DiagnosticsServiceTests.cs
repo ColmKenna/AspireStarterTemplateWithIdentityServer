@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using Moq;
 using System.Text;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Options;
@@ -59,7 +59,7 @@ public class DiagnosticsServiceTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task GetDiagnosticsAsync_RunsAllFourLanesConcurrently()
+    public async Task Should_RunAllFourLanesConcurrently_When_GetDiagnostics()
     {
         // Four-party synchronization barrier: all four independent lanes must enter concurrently
         // before any of them is allowed to complete. If GetDiagnosticsAsync reverts to sequential
@@ -116,72 +116,17 @@ public class DiagnosticsServiceTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task GetDiagnosticsAsync_With100MsPerLaneDelays_CompletesBoundedBySlowestLane()
+    public async Task Should_PreserveFixedStoreHealthOrderRegardlessOfCompletionOrder_When_GetDiagnostics()
     {
-        const int delayMs = 100;
-
+        var releaseIdentity = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseConfiguration = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var identityFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var identityStore = new FakeIdentityDiagnosticsStore
         {
             CanConnectHandler = async ct =>
             {
-                await Task.Delay(delayMs, ct);
-                return true;
-            }
-        };
-
-        SigningCredentials signingCredentials = CreateTestSigningCredentials();
-        var keyMaterialService = new FakeKeyMaterialService
-        {
-            GetSigningCredentialsHandler = async ct =>
-            {
-                await Task.Delay(delayMs, ct);
-                return signingCredentials;
-            },
-            GetValidationKeysHandler = _ => Task.FromResult<IReadOnlyCollection<SecurityKeyInfo>>(
-                [new SecurityKeyInfo { Key = signingCredentials.Key, SigningAlgorithm = signingCredentials.Algorithm }])
-        };
-
-        await using ConfigurationDbContext configDb = CreateConfigurationDbContext(async ct =>
-        {
-            await Task.Delay(delayMs, ct);
-            return true;
-        });
-        await using PersistedGrantDbContext operationalDb = CreatePersistedGrantDbContext(async ct =>
-        {
-            await Task.Delay(delayMs, ct);
-            return true;
-        });
-
-        var service = new DiagnosticsService(
-            identityStore,
-            configDb,
-            operationalDb,
-            keyMaterialService,
-            CreateReservedClaimPolicy(),
-            NullLogger<DiagnosticsService>.Instance);
-
-        var stopwatch = Stopwatch.StartNew();
-        DiagnosticsModel result = await service.GetDiagnosticsAsync();
-        stopwatch.Stop();
-
-        _output.WriteLine($"GetDiagnosticsAsync wall-clock duration with {delayMs}ms per lane: {stopwatch.ElapsedMilliseconds}ms");
-
-        Assert.Equal(3, result.StoreHealth.Count);
-        Assert.All(result.StoreHealth, s => Assert.True(s.IsHealthy));
-        // Sequential execution across 4 lanes takes >= 400ms; concurrent execution is bounded by the slowest 100ms lane.
-        Assert.True(
-            stopwatch.ElapsedMilliseconds < 200,
-            $"Expected concurrent diagnostics to complete in < 200ms (bounded by 100ms lane), but took {stopwatch.ElapsedMilliseconds}ms.");
-    }
-
-    [Fact]
-    public async Task GetDiagnosticsAsync_PreservesFixedStoreHealthOrder_RegardlessOfCompletionOrder()
-    {
-        var identityStore = new FakeIdentityDiagnosticsStore
-        {
-            CanConnectHandler = async ct =>
-            {
-                await Task.Delay(60, ct);
+                await releaseIdentity.Task.WaitAsync(ct);
+                identityFinished.SetResult();
                 return true;
             }
         };
@@ -190,7 +135,7 @@ public class DiagnosticsServiceTests(ITestOutputHelper output)
 
         await using ConfigurationDbContext configDb = CreateConfigurationDbContext(async ct =>
         {
-            await Task.Delay(30, ct);
+            await releaseConfiguration.Task.WaitAsync(ct);
             return true;
         });
         await using PersistedGrantDbContext operationalDb = CreatePersistedGrantDbContext(_ => Task.FromResult(true));
@@ -203,7 +148,13 @@ public class DiagnosticsServiceTests(ITestOutputHelper output)
             CreateReservedClaimPolicy(),
             NullLogger<DiagnosticsService>.Instance);
 
-        DiagnosticsModel result = await service.GetDiagnosticsAsync();
+        var pending = service.GetDiagnosticsAsync();
+        Assert.False(pending.IsCompleted);
+        releaseIdentity.SetResult(true);
+        await identityFinished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(pending.IsCompleted);
+        releaseConfiguration.SetResult(true);
+        DiagnosticsModel result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal(
             ["Identity Store", "Configuration Store", "Operational Store"],
@@ -211,8 +162,9 @@ public class DiagnosticsServiceTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task GetDiagnosticsAsync_ExecutesIdentityStoreAndKeyMaterialCallsStrictlySequentiallyWithinEachLane()
+    public async Task Should_ExecuteIdentityStoreAndKeyMaterialCallsStrictlySequentiallyWithinEachLane_When_GetDiagnostics()
     {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var expectedHolder = new ReservedClaimHolder
         {
             UserId = UserId.Create("user-1"),
@@ -225,17 +177,17 @@ public class DiagnosticsServiceTests(ITestOutputHelper output)
         {
             CanConnectHandler = async ct =>
             {
-                await Task.Delay(15, ct);
+                await release.Task.WaitAsync(ct);
                 return true;
             },
             GetDistinctClaimTypesHandler = async ct =>
             {
-                await Task.Delay(15, ct);
+                await release.Task.WaitAsync(ct);
                 return ["role", "department"];
             },
             GetClaimHoldersHandler = async (claimTypes, ct) =>
             {
-                await Task.Delay(15, ct);
+                await release.Task.WaitAsync(ct);
                 Assert.Equal(["role"], claimTypes.ToArray());
                 return [expectedHolder];
             }
@@ -246,12 +198,12 @@ public class DiagnosticsServiceTests(ITestOutputHelper output)
         {
             GetSigningCredentialsHandler = async ct =>
             {
-                await Task.Delay(15, ct);
+                await release.Task.WaitAsync(ct);
                 return signingCredentials;
             },
             GetValidationKeysHandler = async ct =>
             {
-                await Task.Delay(15, ct);
+                await release.Task.WaitAsync(ct);
                 return new[] { new SecurityKeyInfo { Key = signingCredentials.Key, SigningAlgorithm = signingCredentials.Algorithm } };
             }
         };
@@ -267,7 +219,11 @@ public class DiagnosticsServiceTests(ITestOutputHelper output)
             CreateReservedClaimPolicy(),
             NullLogger<DiagnosticsService>.Instance);
 
-        DiagnosticsModel result = await service.GetDiagnosticsAsync();
+        var pending = service.GetDiagnosticsAsync();
+        Assert.Equal([nameof(IIdentityDiagnosticsStore.CanConnectAsync)], identityStore.CallLog);
+        Assert.Equal([nameof(IKeyMaterialService.GetSigningCredentialsAsync)], keyMaterialService.CallLog);
+        release.SetResult();
+        DiagnosticsModel result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal(
             [
@@ -291,7 +247,7 @@ public class DiagnosticsServiceTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task GetDiagnosticsAsync_StoreOrKeyFailures_AreIsolatedPerCheck()
+    public async Task Should_BeIsolatedPerCheck_When_GetDiagnosticsWithStoreOrKeyFailures()
     {
         var identityStore = new FakeIdentityDiagnosticsStore
         {
@@ -341,7 +297,7 @@ public class DiagnosticsServiceTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task GetDiagnosticsAsync_IdentityStoreExceptionAndValidationKeysException_AreIsolated()
+    public async Task Should_BeIsolated_When_GetDiagnosticsWithIdentityStoreExceptionAndValidationKeysException()
     {
         var identityStore = new FakeIdentityDiagnosticsStore
         {
@@ -519,5 +475,55 @@ public class DiagnosticsServiceTests(ITestOutputHelper output)
                 Interlocked.Decrement(ref _activeCalls);
             }
         }
+    }
+
+    [Fact]
+    public async Task Should_CountReservedClaimsWithoutFetchingHolderRows_When_GetDashboardDiagnostics()
+    {
+        var identityStore = new Mock<IIdentityDiagnosticsStore>();
+        identityStore.Setup(s => s.CanConnectAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        identityStore.Setup(s => s.GetDistinctUserClaimTypesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { "dept", "ROLE", "AspNet.Identity.SecurityStamp" });
+        identityStore.Setup(s => s.CountClaimHoldersAsync(
+                It.Is<IReadOnlyCollection<string>>(types =>
+                    types.Count == 2 && types.Contains("ROLE") && types.Contains("AspNet.Identity.SecurityStamp")),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(325);
+
+        await using var config = CreateConfigurationDbContext();
+        await using var grants = CreatePersistedGrantDbContext();
+        var service = new DiagnosticsService(
+            identityStore.Object,
+            config,
+            grants,
+            new FakeKeyMaterialService(),
+            CreateReservedClaimPolicy(),
+            NullLogger<DiagnosticsService>.Instance);
+
+        DiagnosticsModel result = await service.GetDashboardDiagnosticsAsync();
+
+        Assert.Equal(325, result.TotalReservedClaimHolders);
+        Assert.Empty(result.ReservedClaimHolders);
+        identityStore.Verify(
+            s => s.CountClaimHoldersAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        identityStore.Verify(
+            s => s.GetClaimHoldersAsync(
+                It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<int>(),
+                It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task Should_BeRejectedBeforeQuerying_When_NegativeHolderLimit()
+    {
+        await using var config = CreateConfigurationDbContext();
+        await using var grants = CreatePersistedGrantDbContext();
+        var store = new FakeIdentityDiagnosticsStore();
+        var service = new DiagnosticsService(store, config, grants, new FakeKeyMaterialService(),
+            CreateReservedClaimPolicy(), NullLogger<DiagnosticsService>.Instance);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.GetDiagnosticsAsync(-1));
+        Assert.Empty(store.CallLog);
     }
 }

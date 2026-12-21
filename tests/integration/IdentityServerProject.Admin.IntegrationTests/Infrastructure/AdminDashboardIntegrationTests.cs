@@ -1,3 +1,4 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
 using AngleSharp;
 using AngleSharp.Dom;
@@ -9,7 +10,7 @@ using Moq;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 
-public class AdminDashboardIntegrationTests : IDisposable
+public class AdminDashboardIntegrationTests(AdminWebFactory fixture) : IClassFixture<AdminWebFactory>, IDisposable
 {
     private readonly List<IDisposable> _disposables = new();
 
@@ -20,8 +21,7 @@ public class AdminDashboardIntegrationTests : IDisposable
 
     private HttpClient CreateClientWithDiagnostics(DiagnosticsModel diagnostics)
     {
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
+        var baseFactory = fixture;
 
         var mock = new Mock<IDiagnosticsService>();
         mock.Setup(s => s.GetDashboardDiagnosticsAsync(It.IsAny<CancellationToken>()))
@@ -36,15 +36,8 @@ public class AdminDashboardIntegrationTests : IDisposable
         return factory.CreateClient();
     }
 
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string content = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(req => req.Content(content));
-    }
-
     [Fact]
-    public async Task Get_WithSingleDiagnosticIssue_RendersWarningIconAndSingularIssueLabel()
+    public async Task Should_RenderWarningIconAndSingularIssueLabel_When_GetWithSingleDiagnosticIssue()
     {
         var diagnostics = new DiagnosticsModel
         {
@@ -52,8 +45,8 @@ public class AdminDashboardIntegrationTests : IDisposable
             StoreHealth = [new StoreHealthStatus { Name = "Configuration", IsHealthy = true }]
         };
 
-        HttpClient client = CreateClientWithDiagnostics(diagnostics);
-        HttpResponseMessage response = await client.GetAsync("/Admin");
+        using HttpClient client = CreateClientWithDiagnostics(diagnostics);
+        using HttpResponseMessage response = await client.GetAsync("/Admin");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument document = await GetDocumentAsync(response);
@@ -70,7 +63,7 @@ public class AdminDashboardIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_WithMultipleDiagnosticIssues_RendersPluralIssuesLabel()
+    public async Task Should_RenderPluralIssuesLabel_When_GetWithMultipleDiagnosticIssues()
     {
         var diagnostics = new DiagnosticsModel
         {
@@ -81,8 +74,8 @@ public class AdminDashboardIntegrationTests : IDisposable
             ]
         };
 
-        HttpClient client = CreateClientWithDiagnostics(diagnostics);
-        HttpResponseMessage response = await client.GetAsync("/Admin");
+        using HttpClient client = CreateClientWithDiagnostics(diagnostics);
+        using HttpResponseMessage response = await client.GetAsync("/Admin");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument document = await GetDocumentAsync(response);

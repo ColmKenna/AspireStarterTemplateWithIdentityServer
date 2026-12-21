@@ -1,82 +1,47 @@
+using Microsoft.Data.Sqlite;
 using IdentityServerProject.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 
-public class AdminBootstrapTests : IClassFixture<AdminWebFactory>
+public class AdminBootstrapTests
 {
-    private readonly AdminWebFactory _factory;
-
-    public AdminBootstrapTests(AdminWebFactory factory)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_PreserveAdminRevocation_When_Restart(bool delete)
     {
-        _factory = factory;
-    }
+        const string email = "admin@sales.local";
+        string connectionString = $"Data Source={Guid.NewGuid():N};Mode=Memory;Cache=Shared;Pooling=False";
+        await using var anchor = new SqliteConnection(connectionString);
+        await anchor.OpenAsync();
 
-    [Fact]
-    public async Task DeletedAdmin_IsNotResurrectedOnHostStartup()
-    {
-        using IServiceScope scope = _factory.Services.CreateScope();
-        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
-
-        // Ensure the role exists (the host no longer seeds it unconditionally)
-        if (!await roleManager.RoleExistsAsync(Config.SysAdminRole))
-            await roleManager.CreateAsync(new IdentityRole(Config.SysAdminRole));
-
-        string adminEmail = "admin-revocation-test@sales.local";
-        var user = new ApplicationUser
+        await using (var first = new AdminWebFactory { DatabaseConnectionString = connectionString })
         {
-            UserName = adminEmail,
-            Email = adminEmail,
-            EmailConfirmed = true,
-            FullName = "Revocation Test Admin"
-        };
-        await userManager.CreateAsync(user, "Password123!");
-        await userManager.AddToRoleAsync(user, Config.SysAdminRole);
+            using var scope = first.Services.CreateScope();
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+            Assert.True((await roles.CreateAsync(new IdentityRole(Config.SysAdminRole))).Succeeded);
+            var user = new ApplicationUser { UserName = email, Email = email, FullName = "Test Admin" };
+            Assert.True((await users.CreateAsync(user, "Password123!")).Succeeded);
+            Assert.True((await users.AddToRoleAsync(user, Config.SysAdminRole)).Succeeded);
+            var result = delete ? await users.DeleteAsync(user) : await users.RemoveFromRoleAsync(user, Config.SysAdminRole);
+            Assert.True(result.Succeeded);
+        }
 
-        // Delete user
-        await userManager.DeleteAsync(user);
-        Assert.Null(await userManager.FindByEmailAsync(adminEmail));
-
-        // Start a second scope (simulating subsequent request / verification)
-        using IServiceScope secondScope = _factory.Services.CreateScope();
-        var secondUserManager = secondScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        Assert.Null(await secondUserManager.FindByEmailAsync(adminEmail));
-    }
-
-    [Fact]
-    public async Task DemotedAdmin_IsNotRePromotedOnHostStartup()
-    {
-        using IServiceScope scope = _factory.Services.CreateScope();
-        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
-
-        // Ensure the role exists (the host no longer seeds it unconditionally)
-        if (!await roleManager.RoleExistsAsync(Config.SysAdminRole))
-            await roleManager.CreateAsync(new IdentityRole(Config.SysAdminRole));
-
-        string adminEmail = "admin-demotion-test@sales.local";
-        var user = new ApplicationUser
+        await using var second = new AdminWebFactory { DatabaseConnectionString = connectionString };
+        using var verification = second.Services.CreateScope();
+        var manager = verification.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var roleManager = verification.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+        Assert.True(await roleManager.RoleExistsAsync(Config.SysAdminRole));
+        var reloaded = await manager.FindByEmailAsync(email);
+        if (delete)
+            Assert.Null(reloaded);
+        else
         {
-            UserName = adminEmail,
-            Email = adminEmail,
-            EmailConfirmed = true,
-            FullName = "Demotion Test Admin"
-        };
-        await userManager.CreateAsync(user, "Password123!");
-        await userManager.AddToRoleAsync(user, Config.SysAdminRole);
-
-        // Demote — remove the role
-        await userManager.RemoveFromRoleAsync(user, Config.SysAdminRole);
-        Assert.False(await userManager.IsInRoleAsync(user, Config.SysAdminRole));
-
-        // Verify in a second scope that the demotion persists
-        using IServiceScope secondScope = _factory.Services.CreateScope();
-        var secondUserManager = secondScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        ApplicationUser? reloadedUser = await secondUserManager.FindByEmailAsync(adminEmail);
-        Assert.NotNull(reloadedUser);
-        Assert.False(await secondUserManager.IsInRoleAsync(reloadedUser, Config.SysAdminRole));
+            Assert.NotNull(reloaded);
+            Assert.False(await manager.IsInRoleAsync(reloaded, Config.SysAdminRole));
+        }
     }
 }
-

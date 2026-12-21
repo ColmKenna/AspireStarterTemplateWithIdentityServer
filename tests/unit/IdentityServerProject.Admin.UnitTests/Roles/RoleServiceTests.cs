@@ -17,47 +17,7 @@ public class RoleServiceTests
     }
 
     [Fact]
-    public async Task GetRolesAsync_DelegatesToStore()
-    {
-        var expected = new ListResult<RoleListItem>
-        {
-            Items = new List<RoleListItem>
-            {
-                new() { Id = RoleId.Create("1"), Name = "SysAdmin", IsProtected = true },
-                new() { Id = RoleId.Create("2"), Name = "Editor", IsProtected = false }
-            },
-            TotalCount = 2,
-            PageNumber = 1,
-            PageSize = 10
-        };
-
-        _storeMock.Setup(s =>
-                s.GetRolesAsync(new ListQuery("edit", Pagination.From(1, 10)), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(expected);
-
-        ListResult<RoleListItem> result = await _sut.GetRolesAsync(new ListQuery("edit", Pagination.From(1, 10)));
-
-        Assert.Same(expected, result);
-        _storeMock.Verify(
-            s => s.GetRolesAsync(new ListQuery("edit", Pagination.From(1, 10)), It.IsAny<CancellationToken>()),
-            Times.Once);
-    }
-
-    [Fact]
-    public async Task GetRoleAsync_DelegatesToStore()
-    {
-        var expected = new RoleDetailsModel { Id = RoleId.Create("1"), Name = "SysAdmin", IsProtected = true };
-        _storeMock.Setup(s => s.FindRoleAsync(RoleId.Create("1"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(expected);
-
-        RoleDetailsModel? result = await _sut.GetRoleAsync(RoleId.Create("1"));
-
-        Assert.Same(expected, result);
-        _storeMock.Verify(s => s.FindRoleAsync(RoleId.Create("1"), It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task CreateRoleAsync_SuccessfulCreation_WritesSucceededAudit()
+    public async Task Should_WriteSucceededAudit_When_CreateRoleWithSuccessfulCreation()
     {
         var input = new RoleCreateInputModel { Name = "Manager" };
         _storeMock.Setup(s => s.CreateRoleAsync(input, It.IsAny<CancellationToken>()))
@@ -80,7 +40,7 @@ public class RoleServiceTests
     }
 
     [Fact]
-    public async Task CreateRoleAsync_NameCollision_WritesDeniedAudit()
+    public async Task Should_WriteDeniedAudit_When_CreateRoleWithNameCollision()
     {
         var input = new RoleCreateInputModel { Name = "SysAdmin" };
         _storeMock.Setup(s => s.CreateRoleAsync(input, It.IsAny<CancellationToken>()))
@@ -102,7 +62,7 @@ public class RoleServiceTests
     }
 
     [Fact]
-    public async Task CreateRoleAsync_ValidationFailed_WritesDeniedAudit()
+    public async Task Should_WriteDeniedAudit_When_CreateRoleWithValidationFailed()
     {
         var input = new RoleCreateInputModel { Name = "BadRole" };
         _storeMock.Setup(s => s.CreateRoleAsync(input, It.IsAny<CancellationToken>()))
@@ -124,7 +84,7 @@ public class RoleServiceTests
     }
 
     [Fact]
-    public async Task CreateRoleAsync_Exception_WritesFailedAuditAndRethrows()
+    public async Task Should_WriteFailedAuditAndRethrows_When_CreateRoleWithException()
     {
         var input = new RoleCreateInputModel { Name = "ExceptionRole" };
         _storeMock.Setup(s => s.CreateRoleAsync(input, It.IsAny<CancellationToken>()))
@@ -143,7 +103,7 @@ public class RoleServiceTests
     }
 
     [Fact]
-    public async Task DeleteRoleAsync_SuccessfulDeletion_WritesSucceededAudit()
+    public async Task Should_WriteSucceededAudit_When_DeleteRoleWithSuccessfulDeletion()
     {
         _storeMock.Setup(s => s.DeleteRoleAsync(RoleId.Create("role-1"), "SysAdmin", It.IsAny<CancellationToken>()))
             .ReturnsAsync((RoleDeleteOutcome.Succeeded, "Auditor"));
@@ -164,7 +124,7 @@ public class RoleServiceTests
     }
 
     [Fact]
-    public async Task DeleteRoleAsync_ProtectedRole_WritesDeniedAudit()
+    public async Task Should_WriteDeniedAudit_When_DeleteRoleWithProtectedRole()
     {
         _storeMock
             .Setup(s => s.DeleteRoleAsync(RoleId.Create("sysadmin-id"), "SysAdmin", It.IsAny<CancellationToken>()))
@@ -187,7 +147,7 @@ public class RoleServiceTests
     }
 
     [Fact]
-    public async Task DeleteRoleAsync_NotFound_WritesDeniedAudit()
+    public async Task Should_WriteDeniedAudit_When_DeleteRoleWithNotFound()
     {
         _storeMock.Setup(s => s.DeleteRoleAsync(RoleId.Create("missing-id"), "SysAdmin", It.IsAny<CancellationToken>()))
             .ReturnsAsync((RoleDeleteOutcome.RoleNotFound, "missing-id"));
@@ -208,7 +168,7 @@ public class RoleServiceTests
     }
 
     [Fact]
-    public async Task DeleteRoleAsync_ValidationFailed_WritesDeniedAudit()
+    public async Task Should_WriteDeniedAudit_When_DeleteRoleWithValidationFailed()
     {
         _storeMock.Setup(s => s.DeleteRoleAsync(RoleId.Create("bad-id"), "SysAdmin", It.IsAny<CancellationToken>()))
             .ReturnsAsync((RoleDeleteOutcome.ValidationFailed, "bad-role"));
@@ -230,7 +190,7 @@ public class RoleServiceTests
     }
 
     [Fact]
-    public async Task DeleteRoleAsync_Exception_WritesFailedAuditAndRethrows()
+    public async Task Should_WriteFailedAuditAndRethrows_When_DeleteRoleWithException()
     {
         _storeMock.Setup(s => s.DeleteRoleAsync(RoleId.Create("ex-id"), "SysAdmin", It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("DB error"));

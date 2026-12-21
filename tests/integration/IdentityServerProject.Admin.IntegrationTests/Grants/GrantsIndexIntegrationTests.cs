@@ -5,35 +5,14 @@ using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Services.Clients;
 using IdentityServerProject.Services.Grants;
 using IdentityServerProject.Services.Users;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Grants;
 
-public class GrantsIndexIntegrationTests : IDisposable
+public class GrantsIndexIntegrationTests(AdminPageFactory<IGrantListService> fixture) : IClassFixture<AdminPageFactory<IGrantListService>>
 {
-    private readonly List<IDisposable> _disposables = new();
-
-    public void Dispose()
-    {
-        foreach (IDisposable disposable in _disposables) disposable.Dispose();
-    }
-
-    private HttpClient CreateClient(IGrantListService grantListService)
-    {
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
-
-        WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureTestServices(services => { services.AddSingleton(grantListService); });
-        });
-        _disposables.Add(factory);
-
-        return factory.CreateClient();
-    }
+    private HttpClient CreateClient(IGrantListService grantListService) =>
+        fixture.CreatePageClient(grantListService);
 
     private static IGrantListService MockService(ListResult<GrantListItem> result)
     {
@@ -68,7 +47,7 @@ public class GrantsIndexIntegrationTests : IDisposable
     };
 
     [Fact]
-    public async Task GetIndex_Returns200_AndRendersGrantsTable()
+    public async Task Should_Return200AndRenderGrantsTable_When_GetIndex()
     {
         GrantListItem item1 = MakeItem("grant-key-1", "client-1", "Client One", "user-101");
         GrantListItem item2 = MakeItem("grant-key-2", "client-2", "Client Two", "user-102");
@@ -81,9 +60,9 @@ public class GrantsIndexIntegrationTests : IDisposable
             PageSize = 10
         });
 
-        HttpClient client = CreateClient(service);
+        using HttpClient client = CreateClient(service);
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Grants");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Grants");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         string content = await response.Content.ReadAsStringAsync();
@@ -106,12 +85,12 @@ public class GrantsIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task GetIndex_WhenNoItems_RendersEmptyState()
+    public async Task Should_RenderEmptyState_When_GetIndexWithNoItems()
     {
         IGrantListService service = MockService(EmptyResult());
-        HttpClient client = CreateClient(service);
+        using HttpClient client = CreateClient(service);
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Grants");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Grants");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         string content = await response.Content.ReadAsStringAsync();
@@ -124,7 +103,7 @@ public class GrantsIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task GetIndex_RendersGrantFiltersAndPreservesThemInNavigationAndRevocation()
+    public async Task Should_RenderGrantFiltersAndPreserveThemInNavigationAndRevocation_When_GetIndex()
     {
         IGrantListService service = MockService(new ListResult<GrantListItem>
         {
@@ -133,7 +112,7 @@ public class GrantsIndexIntegrationTests : IDisposable
             PageNumber = 2,
             PageSize = 10
         });
-        HttpClient client = CreateClient(service);
+        using HttpClient client = CreateClient(service);
 
         HttpResponseMessage response =
             await client.GetAsync(

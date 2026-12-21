@@ -36,7 +36,7 @@ public sealed class SalesApiIntegrationTests
         });
 
     [Fact]
-    public async Task InfoAndCatalogItems_ArePubliclyAccessible()
+    public async Task Should_BePubliclyAccessible_When_InfoAndCatalogItems()
     {
         await using var factory = new WebApplicationFactory<SalesApiEntryPoint>()
             .WithWebHostBuilder(b => b.UseEnvironment("Development"));
@@ -56,7 +56,7 @@ public sealed class SalesApiIntegrationTests
     }
 
     [Fact]
-    public async Task OrdersAndCatalogMutations_RequireAuthentication()
+    public async Task Should_RequireAuthentication_When_OrdersAndCatalogMutations()
     {
         await using var factory = new WebApplicationFactory<SalesApiEntryPoint>()
             .WithWebHostBuilder(b => b.UseEnvironment("Development"));
@@ -72,7 +72,7 @@ public sealed class SalesApiIntegrationTests
     }
 
     [Fact]
-    public async Task AuthenticatedUserWithApiScope_CanCreateOrder_AndOtherUserGetsForbidden()
+    public async Task Should_CreateAndListOrder_When_AuthenticatedUserWithApiScope()
     {
         await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
         using HttpClient aliceClient = factory.CreateClient();
@@ -95,15 +95,10 @@ public sealed class SalesApiIntegrationTests
         List<OrderSummary>? aliceOrders = await aliceClient.GetFromJsonAsync<List<OrderSummary>>("/api/v1/orders");
         Assert.Contains(aliceOrders!, o => o.Id == createdOrder.Id);
 
-        using HttpClient bobClient = factory.CreateClient();
-        bobClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName, "bob|api");
-
-        using HttpResponseMessage bobGet = await bobClient.GetAsync($"/api/v1/orders/{createdOrder.Id}");
-        Assert.Equal(HttpStatusCode.Forbidden, bobGet.StatusCode);
     }
 
     [Fact]
-    public async Task AuthenticatedUserWithoutApiScope_GetsForbiddenOnOrders()
+    public async Task Should_GetForbiddenOnOrders_When_AuthenticatedUserWithoutApiScope()
     {
         await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
         using HttpClient client = factory.CreateClient();
@@ -113,8 +108,10 @@ public sealed class SalesApiIntegrationTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
-    [Fact]
-    public async Task OrdersEndpoint_SupportsCursorPagination_ForCustomerAndSysAdmin()
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 3)]
+    public async Task Should_PaginateOnlyVisibleOrders_When_OrdersEndpoint(bool admin, int limit)
     {
         await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
         using HttpClient aliceClient = factory.CreateClient();
@@ -146,58 +143,29 @@ public sealed class SalesApiIntegrationTests
             bobIds.Add(created!.Id);
         }
 
-        // Paginate Alice's orders with limit=2 (wire-compatible JSON array + X-Next-Cursor header)
-        List<OrderSummary> aliceCollected = [];
+        var client = admin ? adminClient : aliceClient;
+        var expected = admin ? aliceIds.Concat(bobIds) : aliceIds;
+        List<Guid> collected = [];
         string? cursor = null;
-        int alicePageCount = 0;
+        int pages = 0;
         do
         {
-            string url = cursor is null
-                ? "/api/v1/orders?limit=2"
-                : $"/api/v1/orders?limit=2&cursor={Uri.EscapeDataString(cursor)}";
-            using HttpResponseMessage pageResponse = await aliceClient.GetAsync(url);
-            Assert.Equal(HttpStatusCode.OK, pageResponse.StatusCode);
-
-            List<OrderSummary>? pageItems = await pageResponse.Content.ReadFromJsonAsync<List<OrderSummary>>();
-            Assert.NotNull(pageItems);
-            Assert.True(pageItems!.Count <= 2);
-            Assert.All(pageItems, o => Assert.Equal("alice", o.CustomerSubjectId));
-            aliceCollected.AddRange(pageItems);
-
-            cursor = pageResponse.Headers.TryGetValues(OrdersEndpoints.NextCursorHeaderName, out IEnumerable<string>? values)
-                ? values.FirstOrDefault()
-                : null;
-            alicePageCount++;
+            string url = $"/api/v1/orders?limit={limit}";
+            if (cursor is not null) url += $"&cursor={Uri.EscapeDataString(cursor)}";
+            using var response = await client.GetAsync(url);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var itemsOnPage = await response.Content.ReadFromJsonAsync<List<OrderSummary>>();
+            Assert.NotNull(itemsOnPage);
+            Assert.InRange(itemsOnPage.Count, 1, limit);
+            if (!admin) Assert.All(itemsOnPage, order => Assert.Equal("alice", order.CustomerSubjectId));
+            collected.AddRange(itemsOnPage.Select(order => order.Id));
+            cursor = response.Headers.TryGetValues(OrdersEndpoints.NextCursorHeaderName, out var values)
+                ? Assert.Single(values) : null;
+            Assert.InRange(++pages, 1, 3);
         } while (cursor is not null);
 
-        Assert.Equal(3, alicePageCount);
-        Assert.Equal(aliceIds.AsEnumerable().Reverse().ToArray(), aliceCollected.Select(o => o.Id).ToArray());
-
-        // Paginate SysAdmin orders with limit=3 across both customers
-        List<OrderSummary> adminCollected = [];
-        string? adminCursor = null;
-        do
-        {
-            string url = adminCursor is null
-                ? "/api/v1/orders?limit=3"
-                : $"/api/v1/orders?limit=3&cursor={Uri.EscapeDataString(adminCursor)}";
-            using HttpResponseMessage pageResponse = await adminClient.GetAsync(url);
-            Assert.Equal(HttpStatusCode.OK, pageResponse.StatusCode);
-
-            List<OrderSummary>? pageItems = await pageResponse.Content.ReadFromJsonAsync<List<OrderSummary>>();
-            Assert.NotNull(pageItems);
-            Assert.True(pageItems!.Count <= 3);
-            adminCollected.AddRange(pageItems);
-
-            adminCursor = pageResponse.Headers.TryGetValues(OrdersEndpoints.NextCursorHeaderName, out IEnumerable<string>? values)
-                ? values.FirstOrDefault()
-                : null;
-        } while (adminCursor is not null);
-
-        Assert.Equal(aliceIds.Count + bobIds.Count, adminCollected.Count);
-        Assert.Equal(
-            aliceIds.Concat(bobIds).Reverse().ToArray(),
-            adminCollected.Select(o => o.Id).ToArray());
+        Assert.Equal(3, pages);
+        Assert.Equal(expected.Reverse(), collected);
     }
 
     [Theory]
@@ -208,7 +176,7 @@ public sealed class SalesApiIntegrationTests
     [InlineData("/api/v1/orders?limit=")]
     [InlineData("/api/v1/orders?cursor=not-a-valid-cursor")]
     [InlineData("/api/v1/orders?cursor=")]
-    public async Task OrdersEndpoint_ReturnsBadRequest_ForInvalidLimitOrCursor(string requestUrl)
+    public async Task Should_ReturnBadRequestForInvalidLimitOrCursor_When_OrdersEndpoint(string requestUrl)
     {
         await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
         using HttpClient aliceClient = factory.CreateClient();
@@ -219,7 +187,7 @@ public sealed class SalesApiIntegrationTests
     }
 
     [Fact]
-    public async Task SalesAuthorizedApiClient_RequestsBoundedPages_AndFollowsNextCursor()
+    public async Task Should_RequestBoundedPagesAndFollowNextCursor_When_SalesAuthorizedApiClient()
     {
         await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
         using HttpClient httpClient = factory.CreateClient();
@@ -257,7 +225,7 @@ public sealed class SalesApiIntegrationTests
     }
 
     [Fact]
-    public async Task AuthenticatedUserWithoutSysAdminRole_GetsForbiddenOnCatalogCreation()
+    public async Task Should_GetForbiddenOnCatalogCreation_When_AuthenticatedUserWithoutSysAdminRole()
     {
         await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
         using HttpClient client = factory.CreateClient();
@@ -274,7 +242,7 @@ public sealed class SalesApiIntegrationTests
     }
 
     [Fact]
-    public async Task SysAdminWithoutApiScope_GetsForbiddenOnCatalogCreation()
+    public async Task Should_GetForbiddenOnCatalogCreation_When_SysAdminWithoutApiScope()
     {
         await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
         using HttpClient client = factory.CreateClient();
@@ -287,7 +255,7 @@ public sealed class SalesApiIntegrationTests
     }
 
     [Fact]
-    public async Task SysAdminWithApiScope_CanCreateCatalogItem()
+    public async Task Should_CreateCatalogItem_When_SysAdminWithApiScope()
     {
         await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
         using HttpClient client = factory.CreateClient();
@@ -332,12 +300,13 @@ public sealed class SalesApiIntegrationTests
 
             List<Claim> claims =
             [
-                new Claim("sub", sub),
                 new Claim("name", sub),
                 new Claim("scope", scope)
             ];
 
-            foreach (string role in rolesPart.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (sub.Length > 0) claims.Add(new Claim("sub", sub));
+
+            foreach (string role in rolesPart.Split(['+', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 claims.Add(new Claim("role", role));
 
             var identity = new ClaimsIdentity(claims, SchemeName, nameType: "name", roleType: "role");
@@ -345,5 +314,85 @@ public sealed class SalesApiIntegrationTests
             var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName);
             return Task.FromResult(AuthenticateResult.Success(ticket));
         }
+    }
+
+    [Theory]
+    [InlineData("/api/v1/orders")]
+    [InlineData("/api/v1/catalog/items")]
+    public async Task Should_ReturnNotFound_When_UnknownItem(string path)
+    {
+        await using var factory = CreateAuthenticatedFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, "alice|api");
+        using var result = await client.GetAsync($"{path}/{Guid.NewGuid()}");
+        Assert.Equal(HttpStatusCode.NotFound, result.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("alice|api", 0, HttpStatusCode.BadRequest)]
+    [InlineData("|api", 1, HttpStatusCode.Unauthorized)]
+    public async Task Should_RejectRequest_When_InvalidOrder(string identity, int quantity, HttpStatusCode expected)
+    {
+        await using var factory = CreateAuthenticatedFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, identity);
+        using var result = await client.PostAsJsonAsync("/api/v1/orders", new CreateOrderRequest(Guid.Parse("11111111-1111-1111-1111-111111111101"), quantity));
+        Assert.Equal(expected, result.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("alice|api", HttpStatusCode.OK)]
+    [InlineData("admin|api|SysAdmin", HttpStatusCode.OK)]
+    [InlineData("bob|api", HttpStatusCode.Forbidden)]
+    public async Task Should_EnforceOwnership_When_OrderLookup(string identity, HttpStatusCode expected)
+    {
+        await using var factory = CreateAuthenticatedFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, "alice|api");
+        using var created = await client.PostAsJsonAsync("/api/v1/orders", new CreateOrderRequest(Guid.Parse("11111111-1111-1111-1111-111111111101"), 1));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var order = await created.Content.ReadFromJsonAsync<OrderSummary>();
+        client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, identity);
+        using var found = await client.GetAsync($"/api/v1/orders/{order!.Id}");
+        Assert.Equal(expected, found.StatusCode);
+        if (expected == HttpStatusCode.OK)
+            Assert.Equal(order, await found.Content.ReadFromJsonAsync<OrderSummary>());
+    }
+
+    [Fact]
+    public async Task Should_RejectInvalidInput_When_CatalogCreation()
+    {
+        await using var factory = CreateAuthenticatedFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, "admin|api|SysAdmin");
+        using var response = await client.PostAsJsonAsync("/api/v1/catalog/items", new { Sku = "", Name = "", UnitPrice = -1m });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("errors", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Should_RejectDuplicateSku_When_CatalogCreation()
+    {
+        await using var factory = CreateAuthenticatedFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, "admin|api|SysAdmin");
+        var item = new { Sku = "SKU-REPEAT", Name = "Item", UnitPrice = 5m };
+        using var first = await client.PostAsJsonAsync("/api/v1/catalog/items", item);
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        using var duplicate = await client.PostAsJsonAsync("/api/v1/catalog/items", item);
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+    }
+
+    [Fact]
+    public async Task Should_ReturnDistinctRolesAndScopes_When_Me()
+    {
+        await using var factory = CreateAuthenticatedFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, "alice|api|SysAdmin+SysAdmin");
+        var me = await client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/me");
+        Assert.Equal("alice", me.GetProperty("sub").GetString());
+        Assert.Equal("alice", me.GetProperty("name").GetString());
+        Assert.Equal("SysAdmin", Assert.Single(me.GetProperty("roles").EnumerateArray()).GetString());
+        Assert.Equal("api", Assert.Single(me.GetProperty("scopes").EnumerateArray()).GetString());
     }
 }

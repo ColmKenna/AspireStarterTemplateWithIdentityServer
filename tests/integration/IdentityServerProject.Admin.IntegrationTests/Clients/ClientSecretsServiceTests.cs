@@ -33,7 +33,7 @@ public class ClientSecretsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientSecretsAsync_NonExistentClient_ReturnsNull()
+    public async Task Should_ReturnNull_When_GetClientSecretsWithNonExistentClient()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -45,7 +45,7 @@ public class ClientSecretsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientSecretsAsync_ExistingClient_ReturnsMetadataOnly()
+    public async Task Should_ReturnMetadataOnly_When_GetClientSecretsWithExistingClient()
     {
         string clientId = "secrets-client-" + Guid.NewGuid().ToString("N");
         await SeedClientAsync(new Client
@@ -72,7 +72,7 @@ public class ClientSecretsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GenerateClientSecretAsync_ExistingClient_AddsHashedSecretAndReturnsPlaintextOnce()
+    public async Task Should_AddHashedSecretAndReturnPlaintextOnce_When_GenerateClientSecretWithExistingClient()
     {
         string clientId = "generate-secret-" + Guid.NewGuid().ToString("N");
         await SeedClientAsync(new Client
@@ -103,7 +103,7 @@ public class ClientSecretsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GenerateClientSecretAsync_NonExistentClient_ReturnsFailure()
+    public async Task Should_ReturnFailure_When_GenerateClientSecretWithNonExistentClient()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -115,7 +115,7 @@ public class ClientSecretsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GenerateClientSecretAsync_OverlongDescription_ReturnsFieldErrorAndDoesNotMutate()
+    public async Task Should_ReturnFieldErrorAndNotMutate_When_GenerateClientSecretWithOverlongDescription()
     {
         string clientId = "generate-secret-validation-" + Guid.NewGuid().ToString("N");
         await SeedClientAsync(new Client
@@ -147,7 +147,7 @@ public class ClientSecretsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task RevokeClientSecretAsync_NotLastSecret_Succeeds()
+    public async Task Should_Succeed_When_RevokeClientSecretWithNotLastSecret()
     {
         string clientId = "revoke-not-last-" + Guid.NewGuid().ToString("N");
         await SeedClientAsync(new Client
@@ -179,7 +179,7 @@ public class ClientSecretsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task RevokeClientSecretAsync_LastSecretOnConfidentialClient_IsBlocked()
+    public async Task Should_BeBlocked_When_RevokeClientSecretWithLastSecretOnConfidentialClient()
     {
         string clientId = "revoke-last-confidential-" + Guid.NewGuid().ToString("N");
         await SeedClientAsync(new Client
@@ -212,7 +212,7 @@ public class ClientSecretsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task RevokeClientSecretAsync_LastSecretOnPublicClient_Succeeds()
+    public async Task Should_Succeed_When_RevokeClientSecretWithLastSecretOnPublicClient()
     {
         // Client does not require a secret to authenticate, so removing its last stray secret is safe.
         string clientId = "revoke-last-public-" + Guid.NewGuid().ToString("N");
@@ -243,7 +243,7 @@ public class ClientSecretsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task RevokeClientSecretAsync_NonExistentSecret_ReturnsFailure()
+    public async Task Should_ReturnFailure_When_RevokeClientSecretWithNonExistentSecret()
     {
         string clientId = "revoke-nonexistent-secret-" + Guid.NewGuid().ToString("N");
         await SeedClientAsync(new Client
@@ -263,7 +263,7 @@ public class ClientSecretsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task RevokeClientSecretAsync_NonExistentClient_ReturnsFailure()
+    public async Task Should_ReturnFailure_When_RevokeClientSecretWithNonExistentClient()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -275,7 +275,7 @@ public class ClientSecretsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GenerateClientSecretAsync_UsesInjectedTimeProviderForExpirationAndCreatedTimestamp()
+    public async Task Should_UseInjectedTimeProviderForExpirationAndCreatedTimestamp_When_GenerateClientSecret()
     {
         string clientId = "generate-secret-time-" + Guid.NewGuid().ToString("N");
         var now = new DateTimeOffset(2026, 9, 10, 15, 30, 0, TimeSpan.Zero);
@@ -335,6 +335,42 @@ public class ClientSecretsServiceTests : IClassFixture<AdminWebFactory>
                 entity.ClientSecrets.Single(s => s.Description == "Valid secret").Created);
             Assert.Equal(advancedNow.UtcDateTime,
                 entity.ClientSecrets.Single(s => s.Description == "Second secret").Created);
+        });
+    }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public async Task Should_RequireAnotherUnexpiredSecret_When_RevokingSecretForConfidentialClient(int remainingOffset, bool allowed)
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 20, 10, 0, 0, TimeSpan.Zero));
+        var now = clock.GetUtcNow().UtcDateTime;
+        string id = Guid.NewGuid().ToString("N");
+        await SeedClientAsync(new Client
+        {
+            ClientId = id,
+            ClientName = "Expiring credentials",
+            RequireClientSecret = true,
+            ClientSecrets =
+            [
+                new Secret("target") { Description = "target", Expiration = now.AddHours(allowed ? -1 : 1) },
+                new Secret("other") { Description = "other", Expiration = now.AddSeconds(remainingOffset) }
+            ]
+        });
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var service = new ClientDetailsService(sp.GetRequiredService<ConfigurationDbContext>(),
+                sp.GetRequiredService<IAuditWriter>(), sp.GetRequiredService<IClientConfigurationValidator>(),
+                clock, sp.GetRequiredService<IConfigurationStoreCacheInvalidator>());
+            var clientId = ClientId.Create(id);
+            var secrets = await service.GetClientSecretsAsync(clientId);
+            int target = secrets!.Secrets.Single(s => s.Description == "target").Id;
+            var result = await service.RevokeClientSecretAsync(clientId, target);
+            Assert.Equal(allowed, result.Success);
+            if (!allowed) Assert.Equal(AuditReasonCode.LastUsableSecret, result.ReasonCode);
+            var after = await service.GetClientSecretsAsync(clientId);
+            Assert.Equal(!allowed, after!.Secrets.Any(s => s.Id == target));
         });
     }
 }

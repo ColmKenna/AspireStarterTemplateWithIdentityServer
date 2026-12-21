@@ -90,7 +90,7 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     [InlineData("basics")]
     [InlineData("add")]
     [InlineData("remove")]
-    public async Task Mutations_OnAMissingResource_ReportNotFoundRatherThanProtected(string operation)
+    public async Task Should_ReportNotFoundRatherThanProtected_When_MutationsOnAMissingResource(string operation)
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -111,7 +111,7 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     #endregion
 
     [Fact]
-    public async Task CreateAsync_NewResource_PersistsAllEditorFieldsAndClaims()
+    public async Task Should_PersistAllEditorFieldsAndClaims_When_CreateWithNewResource()
     {
         string name = $"{Guid.NewGuid():N}-resource";
 
@@ -142,7 +142,7 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task CreateAsync_DuplicateClaims_PropagatesTheDatabaseConstraintFailure()
+    public async Task Should_PropagateTheDatabaseConstraintFailure_When_CreateWithDuplicateClaims()
     {
         string name = $"{Guid.NewGuid():N}-duplicate-claims";
 
@@ -163,7 +163,7 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task CreateAsync_NameUsedByAnApiScope_ReturnsFailureWithoutCreatingAResource()
+    public async Task Should_ReturnFailureWithoutCreatingAResource_When_CreateWithNameUsedByAnApiScope()
     {
         string name = $"{Guid.NewGuid():N}-shared";
 
@@ -186,7 +186,7 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     #region The genuine built-in openid resource
 
     [Fact]
-    public void TheBuiltInOpenIdResource_CarriesSubAsARequiredResource()
+    public void Should_CarrySubAsARequiredResource_When_TheBuiltInOpenIdResource()
     {
         // Pins the two facts every other test in this region depends on. If Duende ever changed
         // either, the protection below would still pass while guarding the wrong thing.
@@ -198,7 +198,7 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateBasicsAsync_BuiltInOpenIdResource_IsRefusedAndNothingChanges()
+    public async Task Should_RejectChangesWithoutMutation_When_UpdatingBuiltInOpenIdResource()
     {
         await EnsureBuiltInOpenIdResourceAsync();
         IdentityResource before = await LoadAsync("openid");
@@ -228,7 +228,7 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateBasicsAsync_BuiltInOpenIdResource_CannotBeDisabled()
+    public async Task Should_NotBeDisabled_When_UpdateBasicsWithBuiltInOpenIdResource()
     {
         // Called out separately from the test above because disabling is the single change that
         // breaks every client at once, and it is reachable from one checkbox in the editor.
@@ -247,7 +247,7 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task AddClaimAsync_BuiltInOpenIdResource_IsRefusedAndNoClaimIsStored()
+    public async Task Should_RejectClaimWithoutSaving_When_AddingClaimToBuiltInOpenIdResource()
     {
         // The hole the previous implementation left open: AddClaimAsync was the one mutation that
         // never consulted NonEditable, so a protected resource could be broadened and then never
@@ -267,7 +267,7 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task RemoveClaimAsync_SubFromBuiltInOpenIdResource_IsRefusedAndSubSurvives()
+    public async Task Should_RejectRemovalAndPreserveSub_When_RemovingSubFromBuiltInOpenIdResource()
     {
         await EnsureBuiltInOpenIdResourceAsync();
 
@@ -288,7 +288,7 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task DeleteIdentityResourceAsync_BuiltInOpenIdResource_IsBlocked()
+    public async Task Should_BeBlocked_When_DeleteIdentityResourceWithBuiltInOpenIdResource()
     {
         await EnsureBuiltInOpenIdResourceAsync();
 
@@ -308,7 +308,7 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     #region NonEditable is honoured identically by all three mutations
 
     [Fact]
-    public async Task AllThreeMutations_RejectANonEditableResource_Identically()
+    public async Task Should_RejectANonEditableResourceIdentically_When_AllThreeMutations()
     {
         // The three methods drifted apart once already. Asserting them together, rather than in
         // three separate tests, is what makes a future divergence fail loudly.
@@ -335,7 +335,7 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task DeleteIdentityResourceAsync_NonEditableResource_IsBlocked()
+    public async Task Should_BeBlocked_When_DeleteIdentityResourceWithNonEditableResource()
     {
         string name = await CreateCustomResourceAsync(true);
 
@@ -353,7 +353,7 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     #region Ordinary resources stay fully editable
 
     [Fact]
-    public async Task UpdateBasicsAsync_OrdinaryResource_Succeeds()
+    public async Task Should_Succeed_When_UpdateBasicsWithOrdinaryResource()
     {
         string name = await CreateCustomResourceAsync(false);
 
@@ -374,7 +374,7 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task AddAndRemoveClaimAsync_OrdinaryResource_Succeed()
+    public async Task Should_Succeed_When_AddAndRemoveClaimWithOrdinaryResource()
     {
         string name = await CreateCustomResourceAsync(false, "email");
 
@@ -393,7 +393,7 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task RemoveClaimAsync_SubFromAnOrdinaryResource_Succeeds()
+    public async Task Should_Succeed_When_RemoveClaimWithSubFromAnOrdinaryResource()
     {
         // The sub invariant is scoped to the openid resource, not to the claim type globally.
         // A custom resource that happens to carry sub stays editable.
@@ -410,4 +410,33 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     #endregion
+
+    [Theory]
+    [InlineData("  ", "required")]
+    [InlineData("bad name", "name")]
+    [InlineData("openid", "openid")]
+    public Task Should_ReturnErrorWithoutInserting_When_CreateInvalidOrReservedName(string name, string expected) =>
+        _factory.RunInScopeAsync(async sp =>
+        {
+            var service = sp.GetRequiredService<IIdentityResourceEditorService>();
+            var db = sp.GetRequiredService<ConfigurationDbContext>();
+            int before = await db.IdentityResources.CountAsync();
+            var result = await service.CreateAsync(name, null, null, true, false, false, true, []);
+            Assert.False(result.Succeeded);
+            Assert.Contains(expected, result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(before, await db.IdentityResources.CountAsync());
+        });
+
+    [Fact]
+    public async Task Should_RejectCollision_When_CreateWithDuplicateName()
+    {
+        string name = await CreateCustomResourceAsync(false);
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var service = sp.GetRequiredService<IIdentityResourceEditorService>();
+            var result = await service.CreateAsync(name, null, null, true, false, false, true, []);
+            Assert.False(result.Succeeded);
+            Assert.Equal("An identity resource with this name already exists.", result.ErrorMessage);
+        });
+    }
 }

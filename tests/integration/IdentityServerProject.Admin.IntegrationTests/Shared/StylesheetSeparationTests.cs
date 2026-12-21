@@ -10,24 +10,24 @@ namespace IdentityServerProject.Admin.IntegrationTests.Shared;
 ///     Each surface loads the shared stylesheet plus its own, and neither loads the other's.
 ///     shared.css must come first: the public and admin sheets build on its tokens and reset.
 /// </summary>
-public class StylesheetSeparationTests
+public class StylesheetSeparationTests(AdminWebFactory fixture) : IClassFixture<AdminWebFactory>
 {
-    private static async Task<string[]> StylesheetsAsync(string url, string? identity = null)
+    private async Task<string[]> StylesheetsAsync(string url, string? identity = null)
     {
-        using var factory = new AdminWebFactory();
-        HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        var factory = fixture;
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false
         });
 
         if (identity is not null) client.DefaultRequestHeaders.Add("X-Test-Auth", identity);
 
-        HttpResponseMessage response = await client.GetAsync(url);
+        using HttpResponseMessage response = await client.GetAsync(url);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        IDocument document = await context.OpenAsync(
-            request => request.Content(response.Content.ReadAsStringAsync().Result));
+        string html = await response.Content.ReadAsStringAsync();
+        IDocument document = await context.OpenAsync(request => request.Content(html));
 
         return document.QuerySelectorAll("link[rel=stylesheet]")
             .Select(link => link.GetAttribute("href")!.Split('?')[0])
@@ -39,7 +39,7 @@ public class StylesheetSeparationTests
     [InlineData("/Account/Logout")]
     [InlineData("/Account/AccessDenied")]
     [InlineData("/Error")]
-    public async Task PublicPage_LoadsSharedThenPublic_AndNotAdmin(string url)
+    public async Task Should_LoadSharedThenPublicAndNotAdmin_When_PublicPage(string url)
     {
         string[] sheets = await StylesheetsAsync(url, "anonymous");
 
@@ -50,7 +50,7 @@ public class StylesheetSeparationTests
     [InlineData("/Admin")]
     [InlineData("/Admin/Clients")]
     [InlineData("/Admin/Users/Create")]
-    public async Task AdminPage_LoadsSharedThenAdmin_AndNotPublic(string url)
+    public async Task Should_LoadSharedThenAdminAndNotPublic_When_AdminPage(string url)
     {
         string[] sheets = await StylesheetsAsync(url);
 

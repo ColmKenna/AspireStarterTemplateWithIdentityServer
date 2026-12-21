@@ -29,7 +29,7 @@ public sealed class SigningCredentialStartupTests : IDisposable
     }
 
     [Fact]
-    public async Task OutsideDevelopment_WithoutASigningCertificate_StartupFailsAndNamesBothSettings()
+    public async Task Should_FailStartupAndNameBothSettings_When_OutsideDevelopmentWithoutASigningCertificate()
     {
         using var baseFactory = new AdminWebFactory();
         using WebApplicationFactory<Program> factory =
@@ -50,7 +50,7 @@ public sealed class SigningCredentialStartupTests : IDisposable
     }
 
     [Fact]
-    public async Task OutsideDevelopment_WithASigningCertificate_ClearsTheSigningCredentialGate()
+    public async Task Should_ClearTheSigningCredentialGate_When_OutsideDevelopmentWithASigningCertificate()
     {
         using var baseFactory = new AdminWebFactory();
         using WebApplicationFactory<Program> factory =
@@ -65,10 +65,7 @@ public sealed class SigningCredentialStartupTests : IDisposable
             await client.GetAsync("/Account/Login");
         });
 
-        // Asserts the gate is conditional, not that the whole Production host is healthy:
-        // supplying the certificate must stop the startup failing for this reason.
-        Assert.DoesNotContain(
-            "SigningCertificatePath", exception?.ToString() ?? string.Empty, StringComparison.Ordinal);
+        Assert.Null(exception);
     }
 
     private Action<IWebHostBuilder> ConfigureProduction(bool withSigningCertificate)
@@ -77,6 +74,7 @@ public sealed class SigningCredentialStartupTests : IDisposable
         {
             // Program.cs demands this pair outside Development as well, and checks it before
             // the signing credential, so it has to be satisfied to reach the gate under test.
+            ["IdentityServer:IssuerUri"] = "https://localhost",
             ["DataProtection:CertificatePath"] = _certificatePath,
             ["DataProtection:CertificatePassword"] = CertificatePassword
         };
@@ -107,5 +105,33 @@ public sealed class SigningCredentialStartupTests : IDisposable
         using X509Certificate2 certificate = request.CreateSelfSigned(
             DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
         return certificate.Export(X509ContentType.Pkcs12, password);
+    }
+
+    [Theory]
+    [InlineData("path")]
+    [InlineData("password")]
+    [InlineData("invalid")]
+    public void Should_StopStartup_When_DataProtectionInvalidCertificateConfiguration(string missing)
+    {
+        using var root = new AdminWebFactory();
+        using var factory = root.WithWebHostBuilder(builder =>
+        {
+            ConfigureProduction(true)(builder);
+            if (missing == "path") builder.UseSetting("DataProtection:CertificatePath", "");
+            else builder.UseSetting("DataProtection:CertificatePassword", missing == "invalid" ? "wrong" : "");
+        });
+        var error = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+        Assert.Contains(missing == "invalid" ? "Data Protection certificate could not be loaded" : "DataProtection:CertificatePath", error.Message);
+    }
+
+    [Theory]
+    [InlineData("IdentityServer:Caching:ClientStoreExpirationSeconds", "IdentityServer:Caching")]
+    [InlineData("IdentityServer:BackChannelLogout:TimeoutSeconds", "IdentityServer:BackChannelLogout")]
+    public void Should_StopStartup_When_InvalidOptions(string setting, string section)
+    {
+        using var root = new AdminWebFactory();
+        using var factory = root.WithWebHostBuilder(builder => builder.UseSetting(setting, "0"));
+        var error = Assert.Throws<Microsoft.Extensions.Options.OptionsValidationException>(() => factory.CreateClient());
+        Assert.Contains(section, error.Message);
     }
 }

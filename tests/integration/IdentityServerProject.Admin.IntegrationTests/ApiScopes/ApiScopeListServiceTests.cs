@@ -59,7 +59,7 @@ public class ApiScopeListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetApiScopesAsync_FilterMatchesName_ReturnsOnlyMatchingScope()
+    public async Task Should_ReturnOnlyMatchingScope_When_GetApiScopesFilteringByName()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(new[] { MakeApiScope(tag, "alpha"), MakeApiScope(tag, "beta") });
@@ -77,7 +77,7 @@ public class ApiScopeListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetApiScopesAsync_FilterMatchesDisplayName_ReturnsOnlyMatchingScope()
+    public async Task Should_ReturnOnlyMatchingScope_When_GetApiScopesFilteringByDisplayName()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(new[] { MakeApiScope(tag, "gamma"), MakeApiScope(tag, "delta") });
@@ -95,7 +95,7 @@ public class ApiScopeListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetApiScopesAsync_FilterIsCaseInsensitive_ReturnsMatch()
+    public async Task Should_ReturnMatch_When_GetApiScopesWithFilterIsCaseInsensitive()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(new[] { MakeApiScope(tag, "epsilon") });
@@ -112,8 +112,11 @@ public class ApiScopeListServiceTests : IClassFixture<AdminWebFactory>
         });
     }
 
-    [Fact]
-    public async Task GetApiScopesAsync_NoFilter_ReturnsScopesOrderedByName()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Should_ReturnScopesOrderedByName_When_GetApiScopesWithNoFilter(string? filter)
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(new[] { MakeApiScope(tag, "zeta"), MakeApiScope(tag, "alpha2") });
@@ -123,15 +126,15 @@ public class ApiScopeListServiceTests : IClassFixture<AdminWebFactory>
             IApiScopeListService service = sp.GetRequiredService<IApiScopeListService>();
 
             ListResult<ApiScopeListItem> result =
-                await service.GetApiScopesAsync(new ListQuery(tag, Pagination.From(1, 10)));
+                await service.GetApiScopesAsync(new ListQuery(filter, Pagination.From(1, 200)));
 
-            Assert.Equal(2, result.Items.Count);
-            Assert.True(string.Compare(result.Items[0].Name, result.Items[1].Name, StringComparison.Ordinal) <= 0);
+            Assert.Equal([$"{tag}-scope-alpha2", $"{tag}-scope-zeta"],
+                result.Items.Select(x => x.Name).Where(name => name.StartsWith(tag, StringComparison.Ordinal)));
         });
     }
 
     [Fact]
-    public async Task GetApiScopesAsync_Pagination_ReturnsCorrectPageAndTotalCount()
+    public async Task Should_ReturnCorrectPageAndTotalCount_When_GetApiScopesWithPagination()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(new[]
@@ -154,7 +157,7 @@ public class ApiScopeListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetApiScopesAsync_ScopeDisabled_MapsEnabledFalse()
+    public async Task Should_MapEnabledFalse_When_GetApiScopesWithScopeDisabled()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(new[] { MakeApiScope(tag, "off", false) });
@@ -171,7 +174,7 @@ public class ApiScopeListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetApiScopesAsync_NoMatchingScopes_ReturnsEmptyResultWithZeroTotalCount()
+    public async Task Should_ReturnEmptyResultWithZeroTotalCount_When_GetApiScopesWithNoMatchingScopes()
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -188,7 +191,7 @@ public class ApiScopeListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetApiScopesAsync_ScopeUnreferenced_ReportsZeroClientReferenceCount()
+    public async Task Should_ReportZeroClientReferenceCount_When_GetApiScopesWithScopeUnreferenced()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(new[] { MakeApiScope(tag, "unused") });
@@ -205,7 +208,7 @@ public class ApiScopeListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetApiScopesAsync_ScopeReferencedByMultipleClients_ReportsDistinctClientCount()
+    public async Task Should_ReportDistinctClientCount_When_GetApiScopesWithScopeReferencedByMultipleClients()
     {
         string tag = Guid.NewGuid().ToString("N");
         string scopeName = $"{tag}-scope-shared";
@@ -229,7 +232,7 @@ public class ApiScopeListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task DeleteApiScopeAsync_ScopeUnreferenced_DeletesAndReturnsDeleted()
+    public async Task Should_DeleteAndReturnDeleted_When_DeleteApiScopeWithScopeUnreferenced()
     {
         string tag = Guid.NewGuid().ToString("N");
         string scopeName = $"{tag}-scope-deleteme";
@@ -253,7 +256,7 @@ public class ApiScopeListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task DeleteApiScopeAsync_ScopeReferencedByClient_ReturnsBlockedAndLeavesScopeIntact()
+    public async Task Should_ReturnBlockedAndLeaveScopeIntact_When_DeleteApiScopeWithScopeReferencedByClient()
     {
         string tag = Guid.NewGuid().ToString("N");
         string scopeName = $"{tag}-scope-inuse";
@@ -279,7 +282,7 @@ public class ApiScopeListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task DeleteApiScopeAsync_ScopeDoesNotExist_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_DeleteApiScopeWithMissingScope()
     {
         await _factory.RunInScopeAsync(async sp =>
         {

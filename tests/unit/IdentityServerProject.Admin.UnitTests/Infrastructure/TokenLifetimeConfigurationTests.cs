@@ -14,7 +14,7 @@ namespace IdentityServerProject.Admin.UnitTests.Infrastructure;
 public class TokenLifetimeConfigurationTests
 {
     [Fact]
-    public void Clients_AppliesTheConfiguredTokenLifetimesToEveryClient()
+    public void Should_ApplyTheConfiguredTokenLifetimesToEveryClient_When_Clients()
     {
         var tokenLifetimes = new TokenLifetimes(
             AccessTokenLifetimeSeconds: 1200,
@@ -37,7 +37,7 @@ public class TokenLifetimeConfigurationTests
     }
 
     [Fact]
-    public void ConfiguredSection_OverridesTheCodeDefaults()
+    public void Should_OverrideTheCodeDefaults_When_ConfiguredSection()
     {
         IConfiguration configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -48,41 +48,23 @@ public class TokenLifetimeConfigurationTests
             })
             .Build();
 
-        var tokenLifetimes = new TokenLifetimes(
-            configuration.GetValue(
-                "IdentityServer:TokenLifetimes:AccessTokenLifetimeSeconds",
-                TokenLifetimes.Default.AccessTokenLifetimeSeconds),
-            configuration.GetValue(
-                "IdentityServer:TokenLifetimes:IdentityTokenLifetimeSeconds",
-                TokenLifetimes.Default.IdentityTokenLifetimeSeconds),
-            configuration.GetValue(
-                "IdentityServer:TokenLifetimes:AuthorizationCodeLifetimeSeconds",
-                TokenLifetimes.Default.AuthorizationCodeLifetimeSeconds));
+        var tokenLifetimes = TokenLifetimes.FromConfiguration(configuration);
 
         Assert.Equal(new TokenLifetimes(900, 120, 180), tokenLifetimes);
     }
 
     [Fact]
-    public void AbsentSection_FallsBackToTheCodeDefaults()
+    public void Should_FallBackToTheCodeDefaults_When_AbsentSection()
     {
         IConfiguration configuration = new ConfigurationBuilder().Build();
 
-        var tokenLifetimes = new TokenLifetimes(
-            configuration.GetValue(
-                "IdentityServer:TokenLifetimes:AccessTokenLifetimeSeconds",
-                TokenLifetimes.Default.AccessTokenLifetimeSeconds),
-            configuration.GetValue(
-                "IdentityServer:TokenLifetimes:IdentityTokenLifetimeSeconds",
-                TokenLifetimes.Default.IdentityTokenLifetimeSeconds),
-            configuration.GetValue(
-                "IdentityServer:TokenLifetimes:AuthorizationCodeLifetimeSeconds",
-                TokenLifetimes.Default.AuthorizationCodeLifetimeSeconds));
+        var tokenLifetimes = TokenLifetimes.FromConfiguration(configuration);
 
         Assert.Equal(TokenLifetimes.Default, tokenLifetimes);
     }
 
     [Fact]
-    public void ShippedAppsettingsJson_DeclaresTheSameValuesAsTheCodeDefault()
+    public void Should_DeclareTheSameValuesAsTheCodeDefault_When_ShippedAppsettingsJson()
     {
         // Guards against the file and Config.TokenLifetimes.Default drifting apart silently —
         // both are meant to say the same thing (Duende's own defaults), stated explicitly rather

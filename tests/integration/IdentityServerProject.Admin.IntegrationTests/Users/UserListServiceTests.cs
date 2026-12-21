@@ -49,7 +49,7 @@ public class UserListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetUsersAsync_FilterMatchesUserName_ReturnsOnlyMatchingUser()
+    public async Task Should_ReturnOnlyMatchingUser_When_GetUsersFilteringByUserName()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(MakeUser(tag, "alpha"), MakeUser(tag, "beta"));
@@ -67,7 +67,7 @@ public class UserListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetUsersAsync_FilterMatchesEmail_ReturnsOnlyMatchingUser()
+    public async Task Should_ReturnOnlyMatchingUser_When_GetUsersFilteringByEmail()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(MakeUser(tag, "gamma"), MakeUser(tag, "delta"));
@@ -85,7 +85,7 @@ public class UserListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetUsersAsync_Pagination_ReturnsCorrectPageAndTotalCount()
+    public async Task Should_ReturnCorrectPageAndTotalCount_When_GetUsersWithPagination()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(
@@ -105,7 +105,7 @@ public class UserListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetUsersAsync_PageNumberBeyondLastPage_ReturnsEmptyItemsWithCorrectTotalCount()
+    public async Task Should_ReturnEmptyItemsWithCorrectTotalCount_When_GetUsersWithPageNumberBeyondLastPage()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(MakeUser(tag, "1"), MakeUser(tag, "2"));
@@ -123,7 +123,7 @@ public class UserListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetUsersAsync_UserLockedOut_MapsIsLockedOutTrue()
+    public async Task Should_MapIsLockedOutTrue_When_GetUsersWithUserLockedOut()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(MakeUser(tag, "locked", true));
@@ -139,7 +139,7 @@ public class UserListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UnlockUserAsync_LockedUser_ClearsLockoutEnd()
+    public async Task Should_ClearLockoutEnd_When_UnlockUserWithLockedUser()
     {
         string tag = Guid.NewGuid().ToString("N");
         ApplicationUser user = MakeUser(tag, "unlocktarget", true);
@@ -160,7 +160,7 @@ public class UserListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetUsersAsync_MixedCaseUserNames_SortsCaseInsensitivelyAcrossPages()
+    public async Task Should_SortCaseInsensitivelyAcrossPages_When_GetUsersWithMixedCaseUserNames()
     {
         string tag = Guid.NewGuid().ToString("N");
         ApplicationUser MakeMixedCaseUser(string name) => new()
@@ -208,7 +208,7 @@ public class UserListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetUsersAsync_EqualNormalizedUserName_BreaksTiesDeterministicallyByIdAcrossPages()
+    public async Task Should_BreakTiesDeterministicallyByIdAcrossPages_When_GetUsersWithEqualNormalizedUserName()
     {
         string tag = Guid.NewGuid().ToString("N");
         ApplicationUser MakeNullNormalizedUser(string idSuffix) => new()
@@ -253,12 +253,12 @@ public class UserListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetUsersAsync_UnfilteredQuery_UsesUserNameIndexWithoutFullTableSort()
+    public async Task Should_UseUserNameIndexWithoutFullTableSort_When_GetUsersWithUnfilteredQuery()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
             ApplicationDbContext db = sp.GetRequiredService<ApplicationDbContext>();
-            DbConnection connection = db.Database.GetDbConnection();
+            await using var connection = SqlitePlanDatabase.Snapshot(db.Database.GetDbConnection());
 
             var capture = new SqlCaptureInterceptor();
             DbContextOptions<ApplicationDbContext> options = new DbContextOptionsBuilder<ApplicationDbContext>()
@@ -307,7 +307,7 @@ public class UserListServiceTests : IClassFixture<AdminWebFactory>
     ///     are excluded so B-tree index seeks remain eligible.
     /// </summary>
     [Fact]
-    public async Task GetUsersAsync_FilterMatchesFullNamePrefix_CaseInsensitivelyAndExcludesMidStringSubstring()
+    public async Task Should_MatchFullNamePrefixIgnoringCaseAndExcludeMidStringMatches_When_FilteringUsers()
     {
         string tag = Guid.NewGuid().ToString("N");
         ApplicationUser target = MakeUser(tag, "fullname-target");
@@ -337,12 +337,12 @@ public class UserListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetUsersAsync_FilteredQuery_UsesIndexedPrefixSeeksWithoutUpperOrLeadingWildcard()
+    public async Task Should_UseIndexedPrefixSeeksWithoutUpperOrLeadingWildcard_When_GetUsersWithFilteredQuery()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
             ApplicationDbContext db = sp.GetRequiredService<ApplicationDbContext>();
-            DbConnection connection = db.Database.GetDbConnection();
+            await using var connection = SqlitePlanDatabase.Snapshot(db.Database.GetDbConnection());
 
             var capture = new SqlCaptureInterceptor();
             DbContextOptions<ApplicationDbContext> options = new DbContextOptionsBuilder<ApplicationDbContext>()

@@ -18,7 +18,7 @@ public sealed class DatabaseSchemaReadinessTests
     }
 
     [Fact]
-    public async Task FullyMigratedDatabases_PassReadOnlyReadinessValidation()
+    public async Task Should_PassReadOnlyReadinessValidation_When_FullyMigratedDatabases()
     {
         await _factory.RunInScopeAsync(services => services
             .GetRequiredService<IDatabaseSchemaReadinessValidator>()
@@ -26,7 +26,7 @@ public sealed class DatabaseSchemaReadinessTests
     }
 
     [Fact]
-    public async Task FullyMigratedIdentityDatabase_ContainsAuditFilterIndexes()
+    public async Task Should_ContainAuditFilterIndexes_When_FullyMigratedIdentityDatabase()
     {
         string[] expectedIndexes = new[]
         {
@@ -52,7 +52,7 @@ public sealed class DatabaseSchemaReadinessTests
     }
 
     [Fact]
-    public async Task FullyMigratedIdentityDatabase_ContainsAspNetUsersFullNameIndex()
+    public async Task Should_ContainAspNetUsersFullNameIndex_When_FullyMigratedIdentityDatabase()
     {
         await using var connection = new SqlConnection(_factory.IdentityConnectionString);
         await connection.OpenAsync();
@@ -65,7 +65,7 @@ public sealed class DatabaseSchemaReadinessTests
     }
 
     [Fact]
-    public async Task FullyMigratedOperationalDatabase_ContainsPersistedGrantsFilterIndexes()
+    public async Task Should_ContainPersistedGrantsFilterIndexes_When_FullyMigratedOperationalDatabase()
     {
         string[] expectedIndexes = new[]
         {
@@ -88,7 +88,7 @@ public sealed class DatabaseSchemaReadinessTests
     }
 
     [Fact]
-    public async Task FullyMigratedOperationalDatabase_ContainsPersistedGrantsCreationTimeCoveringIndex()
+    public async Task Should_ContainPersistedGrantsCreationTimeCoveringIndex_When_FullyMigratedOperationalDatabase()
     {
         await using var connection = new SqlConnection(_factory.OperationalConnectionString);
         await connection.OpenAsync();
@@ -169,7 +169,7 @@ public sealed class DatabaseSchemaReadinessTests
     }
 
     [Fact]
-    public async Task LegacySchemaWithoutHistory_FailsBeforeSeedAndNamesRequiredBundle()
+    public async Task Should_FailBeforeSeedAndNameRequiredBundle_When_LegacySchemaWithoutHistory()
     {
         string databaseName = $"Task06_Pending_{Guid.NewGuid():N}";
         var builder = new SqlConnectionStringBuilder(_factory.IdentityConnectionString)
@@ -207,6 +207,89 @@ public sealed class DatabaseSchemaReadinessTests
         finally
         {
             await pendingApplicationDb.Database.EnsureDeletedAsync();
+        }
+    }
+
+    [Theory]
+    [InlineData(true, "ConfigurationDbContext", "configuration")]
+    [InlineData(false, "PersistedGrantDbContext", "operational")]
+    public Task Should_NameTheRequiredBundle_When_PendingStoreMigrations(bool configuration, string contextName, string bundle) =>
+        _factory.RunInScopeAsync(async sp =>
+        {
+            DbContext store = configuration ? sp.GetRequiredService<ConfigurationDbContext>()
+                : sp.GetRequiredService<PersistedGrantDbContext>();
+            string? original = store.Database.GetConnectionString();
+            try
+            {
+                // SQL Server reports all migrations as pending for a database that does not exist.
+                store.Database.SetConnectionString(_factory.BuildConnectionString($"NotCreated_{Guid.NewGuid():N}"));
+                var validator = sp.GetRequiredService<IDatabaseSchemaReadinessValidator>();
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(() => validator.EnsureReadyAsync());
+                Assert.Contains($"{contextName} has pending migrations", error.Message);
+                Assert.Contains($"'{bundle}' migration bundle", error.Message);
+            }
+            finally
+            {
+                store.Database.SetConnectionString(original);
+            }
+        });
+
+    [Fact]
+    public Task Should_ExposeContextAndPreserveCause_When_ConnectionFailure() => _factory.RunInScopeAsync(async sp =>
+    {
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlServer("Server=127.0.0.1,1;Database=missing;User ID=sa;Password=x;Connect Timeout=1;ConnectRetryCount=0")
+            .Options;
+        await using var unavailable = new ApplicationDbContext(options);
+        var validator = new DatabaseSchemaReadinessValidator(unavailable,
+            sp.GetRequiredService<ConfigurationDbContext>(), sp.GetRequiredService<PersistedGrantDbContext>(),
+            NullLogger<DatabaseSchemaReadinessValidator>.Instance);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => validator.EnsureReadyAsync());
+        Assert.Contains("Unable to verify the migration state for ApplicationDbContext", error.Message);
+        Assert.IsType<SqlException>(error.InnerException);
+    });
+
+    [Theory]
+    [InlineData("a%", "abc")]
+    [InlineData("a_", "ab")]
+    [InlineData("a[", "ab")]
+    public async Task Should_MatchOnlyLiteralWildcards_When_SearchingSqlServerWithEscapedPrefix(string prefix, string unrelated)
+    {
+        await using var connection = new SqlConnection(_factory.IdentityConnectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(
+            "SELECT CASE WHEN @literal LIKE @pattern AND @other NOT LIKE @pattern THEN 1 ELSE 0 END", connection);
+        command.Parameters.AddWithValue("@literal", prefix + "suffix");
+        command.Parameters.AddWithValue("@other", unrelated);
+        command.Parameters.AddWithValue("@pattern", Services.LikeExtensions.EscapeLikePattern(prefix) + "%");
+        Assert.Equal(1, await command.ExecuteScalarAsync());
+    }
+
+    [Theory]
+    [InlineData("NormalizedUserName", "UserNameIndex")]
+    [InlineData("NormalizedEmail", "EmailIndex")]
+    [InlineData("NormalizedFullName", "FullNameIndex")]
+    public async Task Should_UseExpectedIndex_When_SqlServerWithNormalizedPrefixSearch(string column, string index)
+    {
+        await using var connection = new SqlConnection(_factory.IdentityConnectionString);
+        await connection.OpenAsync();
+        await using var enable = new SqlCommand("SET SHOWPLAN_XML ON", connection);
+        await enable.ExecuteNonQueryAsync();
+        try
+        {
+            // Column names come exclusively from the fixed theory cases above.
+            await using var query = new SqlCommand(
+                $"SELECT [Id] FROM [dbo].[AspNetUsers] WHERE [{column}] IS NOT NULL AND [{column}] LIKE N'ADMIN%'", connection);
+            var xml = System.Xml.Linq.XDocument.Parse(Assert.IsType<string>(await query.ExecuteScalarAsync()));
+            System.Xml.Linq.XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+            Assert.Contains(xml.Descendants(ns + "IndexScan"), access =>
+                access.Element(ns + "SeekPredicates") != null &&
+                access.Element(ns + "Object")?.Attribute("Index")?.Value == $"[{index}]");
+        }
+        finally
+        {
+            await using var disable = new SqlCommand("SET SHOWPLAN_XML OFF", connection);
+            await disable.ExecuteNonQueryAsync();
         }
     }
 }

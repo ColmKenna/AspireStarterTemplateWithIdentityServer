@@ -1,3 +1,7 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
+using IdentityServerProject.Services.Diagnostics;
+using Microsoft.AspNetCore.TestHost;
+using Moq;
 using System.Net;
 using AngleSharp;
 using AngleSharp.Dom;
@@ -24,13 +28,6 @@ public class AdminAccessibilityMarkupTests : IClassFixture<AdminWebFactory>
         {
             AllowAutoRedirect = false
         });
-    }
-
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string content = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(req => req.Content(content));
     }
 
     private static string GetVisibleAccessibleText(IElement root)
@@ -67,7 +64,7 @@ public class AdminAccessibilityMarkupTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task AllTwelveDetailAndSubEditorPages_RenderStructuredTitles()
+    public async Task Should_RenderStructuredTitles_When_AllTwelveDetailAndSubEditorPages()
     {
         string clientId = $"a11y-client-{Guid.NewGuid():N}";
         const string clientName = "Customer Portal";
@@ -138,7 +135,7 @@ public class AdminAccessibilityMarkupTests : IClassFixture<AdminWebFactory>
 
         foreach ((string url, string expectedTitle) in expectedTitles)
         {
-            HttpResponseMessage response = await _client.GetAsync(url);
+            using HttpResponseMessage response = await _client.GetAsync(url);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
             IDocument doc = await GetDocumentAsync(response);
@@ -147,9 +144,9 @@ public class AdminAccessibilityMarkupTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task BrandIcons_InAdminLayoutAndAuthCardHeader_AreAriaHidden()
+    public async Task Should_BeAriaHidden_When_BrandIconsInAdminLayoutAndAuthCardHeader()
     {
-        HttpResponseMessage adminResponse = await _client.GetAsync("/Admin");
+        using HttpResponseMessage adminResponse = await _client.GetAsync("/Admin");
         Assert.Equal(HttpStatusCode.OK, adminResponse.StatusCode);
         IDocument adminDoc = await GetDocumentAsync(adminResponse);
 
@@ -157,13 +154,13 @@ public class AdminAccessibilityMarkupTests : IClassFixture<AdminWebFactory>
         Assert.NotNull(adminBrandIcon);
         Assert.Equal("true", adminBrandIcon!.GetAttribute("aria-hidden"));
 
-        HttpClient anonClient = _factory.CreateClient(new WebApplicationFactoryClientOptions
+        using HttpClient anonClient = _factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false
         });
         anonClient.DefaultRequestHeaders.Add("X-Test-Auth", "anonymous");
 
-        HttpResponseMessage loginResponse = await anonClient.GetAsync("/Account/Login");
+        using HttpResponseMessage loginResponse = await anonClient.GetAsync("/Account/Login");
         Assert.Equal(HttpStatusCode.OK, loginResponse.StatusCode);
         IDocument loginDoc = await GetDocumentAsync(loginResponse);
 
@@ -173,7 +170,7 @@ public class AdminAccessibilityMarkupTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task ClientsDetails_HidesStatusBulletAndCardActionArrowsFromScreenReaders()
+    public async Task Should_HideStatusBulletAndCardActionArrowsFromScreenReaders_When_ClientsDetails()
     {
         string clientId = $"a11y-glyphs-{Guid.NewGuid():N}";
         await _factory.RunInScopeAsync(async sp =>
@@ -190,7 +187,7 @@ public class AdminAccessibilityMarkupTests : IClassFixture<AdminWebFactory>
             await configDb.SaveChangesAsync();
         });
 
-        HttpResponseMessage response = await _client.GetAsync($"/Admin/Clients/Details/{clientId}");
+        using HttpResponseMessage response = await _client.GetAsync($"/Admin/Clients/Details/{clientId}");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         IDocument doc = await GetDocumentAsync(response);
 
@@ -210,24 +207,28 @@ public class AdminAccessibilityMarkupTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task AdminDashboard_WrapsDiagnosticsAlertArrowInAriaHiddenSpan()
+    public async Task Should_WrapDiagnosticsAlertArrowInAriaHiddenSpan_When_AdminDashboard()
     {
-        HttpResponseMessage response = await _client.GetAsync("/Admin");
+        var mock = new Mock<IDiagnosticsService>();
+        mock.Setup(s => s.GetDashboardDiagnosticsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DiagnosticsModel { SigningKeyId = null, StoreHealth = [] });
+        await using var host = _factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddSingleton(mock.Object)));
+        using var client = host.CreateClient();
+        using var response = await client.GetAsync("/Admin");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         IDocument doc = await GetDocumentAsync(response);
 
         Assert.Equal("Admin Dashboard - IdentityServer", doc.Title);
 
         IElement? alertLink = doc.QuerySelector("a.dashboard-alert-link");
-        if (alertLink is not null)
-        {
-            Assert.DoesNotContain("→", GetVisibleAccessibleText(alertLink));
-            Assert.NotNull(alertLink.QuerySelector("span[aria-hidden='true']"));
-        }
+        Assert.NotNull(alertLink);
+        Assert.DoesNotContain("\u2192", GetVisibleAccessibleText(alertLink));
+        Assert.NotNull(alertLink.QuerySelector("span[aria-hidden='true']"));
     }
 
     [Fact]
-    public async Task SecretRevealBanner_UsesAriaHiddenSvgIconsAndNoRawEmojis()
+    public async Task Should_UseAriaHiddenSvgIconsAndNoRawEmojis_When_SecretRevealBanner()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -244,7 +245,7 @@ public class AdminAccessibilityMarkupTests : IClassFixture<AdminWebFactory>
             }
         });
 
-        HttpResponseMessage getCreate = await _client.GetAsync("/Admin/Clients/Create");
+        using HttpResponseMessage getCreate = await _client.GetAsync("/Admin/Clients/Create");
         Assert.Equal(HttpStatusCode.OK, getCreate.StatusCode);
         IDocument createDoc = await GetDocumentAsync(getCreate);
         var tokenInput = createDoc.QuerySelector("input[name='__RequestVerificationToken']") as IHtmlInputElement;
@@ -269,7 +270,7 @@ public class AdminAccessibilityMarkupTests : IClassFixture<AdminWebFactory>
         };
         postRequest.Headers.Add("Cookie", cookie);
 
-        HttpResponseMessage postResponse = await _client.SendAsync(postRequest);
+        using HttpResponseMessage postResponse = await _client.SendAsync(postRequest);
         Assert.Equal(HttpStatusCode.Redirect, postResponse.StatusCode);
 
         var getReveal = new HttpRequestMessage(HttpMethod.Get, postResponse.Headers.Location);
@@ -278,7 +279,7 @@ public class AdminAccessibilityMarkupTests : IClassFixture<AdminWebFactory>
             : cookie;
         getReveal.Headers.Add("Cookie", responseCookies);
 
-        HttpResponseMessage revealResponse = await _client.SendAsync(getReveal);
+        using HttpResponseMessage revealResponse = await _client.SendAsync(getReveal);
         Assert.Equal(HttpStatusCode.OK, revealResponse.StatusCode);
         IDocument revealDoc = await GetDocumentAsync(revealResponse);
 

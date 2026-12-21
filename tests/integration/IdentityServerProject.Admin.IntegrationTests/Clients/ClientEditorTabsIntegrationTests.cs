@@ -1,3 +1,4 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
 using AngleSharp;
 using AngleSharp.Dom;
@@ -15,7 +16,7 @@ namespace IdentityServerProject.Admin.IntegrationTests.Clients;
 ///     once shared (WI-07): no editor page renders the strip, and each one carries a standalone
 ///     back link to the client's Details page instead.
 /// </summary>
-public class ClientEditorTabsIntegrationTests : IDisposable
+public class ClientEditorTabsIntegrationTests(AdminWebFactory fixture) : IClassFixture<AdminWebFactory>, IDisposable
 {
     private const string ClientId = "coop.market.razor";
 
@@ -37,8 +38,7 @@ public class ClientEditorTabsIntegrationTests : IDisposable
 
     private HttpClient CreateClient()
     {
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
+        var baseFactory = fixture;
 
         WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
         {
@@ -135,20 +135,13 @@ public class ClientEditorTabsIntegrationTests : IDisposable
         return mock;
     }
 
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string content = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(req => req.Content(content));
-    }
-
     [Theory]
     [MemberData(nameof(EditorPages))]
-    public async Task EditorPage_DoesNotRenderTabStrip(string url, string _)
+    public async Task Should_NotRenderTabStrip_When_EditorPage(string url, string _)
     {
-        HttpClient httpClient = CreateClient();
+        using HttpClient httpClient = CreateClient();
 
-        HttpResponseMessage response = await httpClient.GetAsync(url);
+        using HttpResponseMessage response = await httpClient.GetAsync(url);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument document = await GetDocumentAsync(response);
@@ -158,11 +151,11 @@ public class ClientEditorTabsIntegrationTests : IDisposable
 
     [Theory]
     [MemberData(nameof(EditorPages))]
-    public async Task EditorPage_RendersStandaloneBackLink_ToClientDetails(string url, string _)
+    public async Task Should_RenderStandaloneBackLinkToClientDetails_When_EditorPage(string url, string _)
     {
-        HttpClient httpClient = CreateClient();
+        using HttpClient httpClient = CreateClient();
 
-        HttpResponseMessage response = await httpClient.GetAsync(url);
+        using HttpResponseMessage response = await httpClient.GetAsync(url);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument document = await GetDocumentAsync(response);

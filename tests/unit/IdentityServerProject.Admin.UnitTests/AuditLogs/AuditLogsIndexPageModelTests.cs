@@ -10,7 +10,7 @@ public class AuditLogsIndexPageModelTests
     private static Pagination DefaultPagination => Pagination.From(1, TestOptions.PageSize);
 
     [Fact]
-    public async Task OnGetAsync_PopulatesAuditLogEntriesFromService()
+    public async Task Should_PopulateAuditLogEntriesFromService_When_OnGet()
     {
         var mockService = new Mock<IAuditLogListService>();
         var expectedResult = new ListResult<AuditLogListItem>
@@ -48,9 +48,10 @@ public class AuditLogsIndexPageModelTests
     }
 
     [Fact]
-    public async Task OnGetAsync_PassesStructuredFiltersAndPageNumberToService()
+    public async Task Should_PassStructuredFiltersAndPageNumberToService_When_OnGet()
     {
         var page2 = Pagination.From(2, TestOptions.PageSize);
+        var expectedResult = ListResult<AuditLogListItem>.Empty(2);
         var mockService = new Mock<IAuditLogListService>();
         mockService
             .Setup(s => s.GetAuditLogEntriesAsync(It.Is<AuditLogFilter>(filter =>
@@ -60,7 +61,7 @@ public class AuditLogsIndexPageModelTests
                 filter.Action == AuditAction.Update &&
                 filter.Outcome == AuditOutcome.Succeeded &&
                 filter.CorrelationId == "correlation-123"), page2, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ListResult<AuditLogListItem>.Empty(2));
+            .ReturnsAsync(expectedResult).Verifiable(Times.Once);
 
         var model = new IndexModel(mockService.Object, TestOptions.AdminConsole)
         {
@@ -77,14 +78,12 @@ public class AuditLogsIndexPageModelTests
         };
 
         await model.OnGetAsync(CancellationToken.None);
-
-        mockService.Verify(s => s.GetAuditLogEntriesAsync(It.Is<AuditLogFilter>(filter =>
-                filter.ActorSubjectId == "admin-123" && filter.TargetId == "client-123"), page2,
-            It.IsAny<CancellationToken>()), Times.Once);
+        mockService.Verify();
+        Assert.Same(expectedResult, model.AuditLogEntries);
     }
 
     [Fact]
-    public async Task OnGetAsync_NormalizesNonPositivePageNumberToOne()
+    public async Task Should_NormalizeNonPositivePageNumberToOne_When_OnGet()
     {
         var mockService = new Mock<IAuditLogListService>();
         mockService

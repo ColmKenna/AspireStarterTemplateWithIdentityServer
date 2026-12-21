@@ -1,7 +1,6 @@
 using IdentityServerProject.Services.Apis;
 using IdentityServerProject.Services.Scopes;
 using IdentityServerProject.Services.SecretReveals;
-using IdentityServerProject.Services.Secrets;
 using IdentityServerProject.Services.Users;
 
 namespace IdentityServerProject.Admin.UnitTests.Secrets;
@@ -9,7 +8,7 @@ namespace IdentityServerProject.Admin.UnitTests.Secrets;
 public sealed class SecretSecurityContextTests
 {
     [Fact]
-    public void Create_WithValidParameters_InitializesCorrectly()
+    public void Should_InitializeCorrectly_When_CreateWithValidParameters()
     {
         var context = SecretSecurityContext.Create(
             new UserId("user-123"),
@@ -25,7 +24,7 @@ public sealed class SecretSecurityContextTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void Create_WithInvalidTargetId_ThrowsArgumentException(string? invalidTargetId)
+    public void Should_ThrowArgumentException_When_CreateWithInvalidTargetId(string? invalidTargetId)
     {
         Assert.Throws<ArgumentException>(() =>
             SecretSecurityContext.Create(
@@ -35,20 +34,9 @@ public sealed class SecretSecurityContextTests
     }
 
     [Fact]
-    public void CreateSecretCommand_InitializesProperties()
+    public void Should_MapProperties_When_AddApiResourceSecretCommandToCreateSecretCommand()
     {
-        DateTime expiration = DateTime.UtcNow.AddDays(30);
-        var command = new CreateSecretCommand("client-a", "My Description", expiration);
-
-        Assert.Equal("client-a", command.TargetId);
-        Assert.Equal("My Description", command.Description);
-        Assert.Equal(expiration, command.ExpirationUtc);
-    }
-
-    [Fact]
-    public void AddApiResourceSecretCommand_ToCreateSecretCommand_MapsProperties()
-    {
-        DateTime expiration = DateTime.UtcNow.AddDays(7);
+        DateTime expiration = new DateTime(2026, 12, 27, 0, 0, 0, DateTimeKind.Utc);
         var apiSecretCmd = new AddApiResourceSecretCommand(ScopeName.Create("api-1"), "Api Secret", expiration);
 
         var unifiedCmd = apiSecretCmd.ToCreateSecretCommand();

@@ -1,3 +1,4 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
 using AngleSharp;
 using AngleSharp.Dom;
@@ -34,7 +35,7 @@ namespace IdentityServerProject.Admin.IntegrationTests.Shared;
 ///         these tests cover what the view does when it meets one.
 ///     </para>
 /// </remarks>
-public class OutputEncodingIntegrationTests : IDisposable
+public class OutputEncodingIntegrationTests(AdminWebFactory fixture) : IClassFixture<AdminWebFactory>, IDisposable
 {
     // No "/" in the payload: ASP.NET Core deliberately does not decode %2F inside a path
     // segment, so a closing tag would arrive at the page as literal "%2F" and the test would
@@ -49,36 +50,11 @@ public class OutputEncodingIntegrationTests : IDisposable
         foreach (IDisposable disposable in _disposables) disposable.Dispose();
     }
 
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string content = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(req => req.Content(content));
-    }
-
-    private static async Task<(string Token, string Cookie)> ExtractAntiForgeryTokenAndCookieAsync(
-        HttpClient httpClient, string pageUrl)
-    {
-        HttpResponseMessage response = await httpClient.GetAsync(pageUrl);
-        IDocument document = await GetDocumentAsync(response);
-
-        var tokenInput = document.QuerySelector("input[name='__RequestVerificationToken']") as IHtmlInputElement;
-        Assert.NotNull(tokenInput);
-
-        string token = tokenInput!.Value;
-        IEnumerable<string> cookies = response.Headers.GetValues("Set-Cookie");
-        string? cookie = cookies.FirstOrDefault(c => c.StartsWith(".AspNetCore.Antiforgery"));
-        Assert.NotNull(cookie);
-
-        return (token, cookie!);
-    }
-
     [Fact]
-    public async Task ConfirmationModal_ResourceNameContainingMarkup_IsEncodedButKeepsLiteralMarkup()
+    public async Task Should_BeEncodedButKeepLiteralMarkup_When_ConfirmationModalWithResourceNameContainingMarkup()
     {
-        var factory = new AdminWebFactory();
-        _disposables.Add(factory);
-        HttpClient client = factory.CreateClient();
+        var factory = fixture;
+        using HttpClient client = factory.CreateClient();
 
         string name = $"{Guid.NewGuid():N}-{Injected}-api";
         await factory.RunInScopeAsync(async sp =>
@@ -108,7 +84,7 @@ public class OutputEncodingIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task SecretRevealBanner_ClientIdContainingMarkup_IsEncodedButKeepsLiteralMarkup()
+    public async Task Should_BeEncodedButKeepLiteralMarkup_When_SecretRevealBannerWithClientIdContainingMarkup()
     {
         string clientId = $"{Guid.NewGuid():N}-{Injected}-client";
 
@@ -128,14 +104,13 @@ public class OutputEncodingIntegrationTests : IDisposable
                 It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ClientSecretGenerateResult.Succeeded("brand-new-plaintext-secret"));
 
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
+        var baseFactory = fixture;
         WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureTestServices(services => services.AddSingleton(mock.Object));
         });
         _disposables.Add(factory);
-        HttpClient httpClient = factory.CreateClient(new WebApplicationFactoryClientOptions
+        using HttpClient httpClient = factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = true
         });
@@ -148,10 +123,10 @@ public class OutputEncodingIntegrationTests : IDisposable
             { new StringContent(token), "__RequestVerificationToken" },
             { new StringContent("Rotated secret"), "Description" }
         };
-        var request = new HttpRequestMessage(HttpMethod.Post, $"{url}?handler=Generate") { Content = content };
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{url}?handler=Generate") { Content = content };
         request.Headers.Add("Cookie", cookie);
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument document = await GetDocumentAsync(response);

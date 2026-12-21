@@ -26,41 +26,11 @@ public class DevelopmentSeederTests
         "Server=127.0.0.1,1;Database=nonexistent;User ID=sa;Password=x;" +
         "TrustServerCertificate=True;Connect Timeout=2";
 
-    [Fact]
-    public async Task SeedIfDevelopmentAsync_WhenNotDevelopment_DoesNotExecuteTheCallback()
-    {
-        IHostEnvironment environment = FakeEnvironment(Environments.Production);
-
-        bool executed = false;
-        await DevelopmentSeeder.SeedIfDevelopmentAsync(environment, () =>
-        {
-            executed = true;
-            return Task.CompletedTask;
-        });
-
-        Assert.False(executed);
-    }
-
-    [Fact]
-    public async Task SeedIfDevelopmentAsync_WhenDevelopment_ExecutesTheCallback()
-    {
-        IHostEnvironment environment = FakeEnvironment(Environments.Development);
-
-        bool executed = false;
-        await DevelopmentSeeder.SeedIfDevelopmentAsync(environment, () =>
-        {
-            executed = true;
-            return Task.CompletedTask;
-        });
-
-        Assert.True(executed);
-    }
-
     [Theory]
     [InlineData("Production")]
     [InlineData("Staging")]
     [InlineData("Testing")]
-    public async Task ApplyDevelopmentMigrationsAsync_OutsideDevelopment_NeverTouchesAnyDatabase(
+    public async Task Should_NeverTouchAnyDatabase_When_ApplyingMigrationsOutsideDevelopment(
         string environmentName)
     {
         IHostEnvironment environment = FakeEnvironment(environmentName);
@@ -76,7 +46,7 @@ public class DevelopmentSeederTests
     }
 
     [Fact]
-    public async Task ApplyDevelopmentMigrationsAsync_WhenDevelopment_ActuallyAttemptsTheMigration()
+    public async Task Should_AttemptMigration_When_RunningInDevelopment()
     {
         // Positive control for the three tests above: proves the unreachable connection string
         // really would fail the call, so their "no exception" result is the guard working and

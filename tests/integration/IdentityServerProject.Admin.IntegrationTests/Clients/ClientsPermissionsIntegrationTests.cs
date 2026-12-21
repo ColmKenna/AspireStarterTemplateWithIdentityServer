@@ -1,43 +1,19 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
-using AngleSharp;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Services.Clients;
 using IdentityServerProject.Services.Scopes;
 using IdentityServerProject.Services.Validation;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Clients;
 
-public class ClientsPermissionsIntegrationTests : IDisposable
+public class ClientsPermissionsIntegrationTests(AdminPageFactory<IClientPermissionsService> fixture) : IClassFixture<AdminPageFactory<IClientPermissionsService>>
 {
-    private readonly List<IDisposable> _disposables = new();
-
-    public void Dispose()
-    {
-        foreach (IDisposable disposable in _disposables) disposable.Dispose();
-    }
-
-    private HttpClient CreateClient(IClientPermissionsService clientDetailsService, bool allowAutoRedirect = true)
-    {
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
-
-        WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureTestServices(services => { services.AddSingleton(clientDetailsService); });
-        });
-        _disposables.Add(factory);
-
-        return factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = allowAutoRedirect
-        });
-    }
+    private HttpClient CreateClient(IClientPermissionsService clientDetailsService, bool allowAutoRedirect = true) =>
+        fixture.CreatePageClient(clientDetailsService, allowAutoRedirect);
 
     private static ClientPermissionsModel SampleInteractivePermissions(string id = "test-client") => new()
     {
@@ -77,37 +53,12 @@ public class ClientsPermissionsIntegrationTests : IDisposable
         return mock.Object;
     }
 
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string content = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(req => req.Content(content));
-    }
-
-    private static async Task<(string Token, string Cookie)> ExtractAntiForgeryTokenAndCookieAsync(
-        HttpClient httpClient, string pageUrl)
-    {
-        HttpResponseMessage response = await httpClient.GetAsync(pageUrl);
-        IDocument document = await GetDocumentAsync(response);
-
-        var tokenInput = document.QuerySelector("input[name='__RequestVerificationToken']") as IHtmlInputElement;
-        Assert.NotNull(tokenInput);
-
-        string token = tokenInput!.Value;
-
-        IEnumerable<string> cookies = response.Headers.GetValues("Set-Cookie");
-        string? cookie = cookies.FirstOrDefault(c => c.StartsWith(".AspNetCore.Antiforgery"));
-        Assert.NotNull(cookie);
-
-        return (token, cookie!);
-    }
-
     [Fact]
-    public async Task Get_InteractiveClient_RendersOpenIdCheckedAndDisabled()
+    public async Task Should_RenderOpenIdCheckedAndDisabled_When_GetInteractiveClient()
     {
-        HttpClient httpClient = CreateClient(MockService(SampleInteractivePermissions()));
+        using HttpClient httpClient = CreateClient(MockService(SampleInteractivePermissions()));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Permissions/test-client");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Permissions/test-client");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument document = await GetDocumentAsync(response);
@@ -133,11 +84,11 @@ public class ClientsPermissionsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_M2MClient_DoesNotRenderIdentityResourcesSection()
+    public async Task Should_NotRenderIdentityResourcesSection_When_GetWithM2MClient()
     {
-        HttpClient httpClient = CreateClient(MockService(SampleM2MPermissions()));
+        using HttpClient httpClient = CreateClient(MockService(SampleM2MPermissions()));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Permissions/test-m2m-client");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Permissions/test-m2m-client");
         IDocument document = await GetDocumentAsync(response);
 
         IEnumerable<string> panelHeadings =
@@ -152,16 +103,16 @@ public class ClientsPermissionsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_NonExistentClient_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_GetWithNonExistentClient()
     {
-        HttpClient httpClient = CreateClient(MockService());
+        using HttpClient httpClient = CreateClient(MockService());
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Permissions/non-existent");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Permissions/non-existent");
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
-    public async Task Post_AddingAndRemovingApiScopes_RedirectsToDetailsAndPersists()
+    public async Task Should_RedirectToDetailsAndPersists_When_PostWithAddingAndRemovingApiScopes()
     {
         var mock = new Mock<IClientPermissionsService>();
         mock.Setup(s => s.GetClientPermissionsAsync(ClientId.Create("test-client"), It.IsAny<CancellationToken>()))
@@ -171,7 +122,7 @@ public class ClientsPermissionsIntegrationTests : IDisposable
                     It.IsAny<CancellationToken>()))
             .ReturnsAsync(AdminMutationResult.Success());
 
-        HttpClient httpClient = CreateClient(mock.Object, false);
+        using HttpClient httpClient = CreateClient(mock.Object, false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Clients/Permissions/test-client");
 
@@ -180,13 +131,13 @@ public class ClientsPermissionsIntegrationTests : IDisposable
         content.Add(new StringContent("openid"), "Input.AllowedScopes");
         content.Add(new StringContent("coop.market.admin"), "Input.AllowedScopes");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Permissions/test-client")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Permissions/test-client")
         {
             Content = content
         };
         request.Headers.Add("Cookie", cookie);
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal("/Admin/Clients/Details/test-client", response.Headers.Location?.OriginalString);
@@ -200,9 +151,9 @@ public class ClientsPermissionsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Post_NonExistentClient_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_PostWithNonExistentClient()
     {
-        HttpClient httpClient = CreateClient(MockService(), false);
+        using HttpClient httpClient = CreateClient(MockService(), false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Clients/Permissions/test-client");
 
@@ -210,23 +161,23 @@ public class ClientsPermissionsIntegrationTests : IDisposable
         content.Add(new StringContent(token), "__RequestVerificationToken");
         content.Add(new StringContent("openid"), "Input.AllowedScopes");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Permissions/non-existent")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Permissions/non-existent")
         {
             Content = content
         };
         request.Headers.Add("Cookie", cookie);
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
-    public async Task Get_InteractiveClient_NamesBothScopeGroups()
+    public async Task Should_NameBothScopeGroups_When_GetInteractiveClient()
     {
-        HttpClient httpClient = CreateClient(MockService(SampleInteractivePermissions()));
+        using HttpClient httpClient = CreateClient(MockService(SampleInteractivePermissions()));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Permissions/test-client");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Permissions/test-client");
         IDocument document = await GetDocumentAsync(response);
 
         // Both collections are grouped, so a screen reader announces which set a
@@ -242,11 +193,11 @@ public class ClientsPermissionsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_InteractiveClient_KeepsSubmittedScopeNamesAndTheOpenIdHiddenValue()
+    public async Task Should_KeepSubmittedScopeNamesAndTheOpenIdHiddenValue_When_GetInteractiveClient()
     {
-        HttpClient httpClient = CreateClient(MockService(SampleInteractivePermissions()));
+        using HttpClient httpClient = CreateClient(MockService(SampleInteractivePermissions()));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Permissions/test-client");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Permissions/test-client");
         IDocument document = await GetDocumentAsync(response);
 
         Assert.All(document.QuerySelectorAll("fieldset.fieldset-plain input[type=checkbox][name]"),
@@ -258,11 +209,11 @@ public class ClientsPermissionsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_MachineClient_NamesItsOnlyScopeGroup()
+    public async Task Should_NameItsOnlyScopeGroup_When_GetWithMachineClient()
     {
-        HttpClient httpClient = CreateClient(MockService(SampleM2MPermissions()));
+        using HttpClient httpClient = CreateClient(MockService(SampleM2MPermissions()));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Permissions/test-m2m-client");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Permissions/test-m2m-client");
         IDocument document = await GetDocumentAsync(response);
 
         string[] legends = document.QuerySelectorAll("fieldset.fieldset-plain > legend")

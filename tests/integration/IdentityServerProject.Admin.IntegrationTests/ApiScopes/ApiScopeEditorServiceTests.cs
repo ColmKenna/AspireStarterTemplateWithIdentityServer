@@ -37,7 +37,7 @@ public class ApiScopeEditorServiceTests : IClassFixture<AdminWebFactory>
     // ---------- GetForEditAsync ----------
 
     [Fact]
-    public async Task GetForEditAsync_ScopeExists_ReturnsPopulatedModelWithClaims()
+    public async Task Should_ReturnPopulatedModelWithClaims_When_GetForEditWithScopeExists()
     {
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-scope";
@@ -64,7 +64,7 @@ public class ApiScopeEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetForEditAsync_ScopeDoesNotExist_ReturnsNull()
+    public async Task Should_ReturnNull_When_GetForEditWithMissingScope()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -79,7 +79,7 @@ public class ApiScopeEditorServiceTests : IClassFixture<AdminWebFactory>
     // ---------- UpdateBasicsAsync ----------
 
     [Fact]
-    public async Task UpdateBasicsAsync_ScopeExists_UpdatesDisplayNameAndDescriptionButNotName()
+    public async Task Should_UpdateDisplayNameAndDescriptionButNotName_When_UpdateBasicsWithScopeExists()
     {
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-scope";
@@ -89,7 +89,7 @@ public class ApiScopeEditorServiceTests : IClassFixture<AdminWebFactory>
         {
             IApiScopeEditorService service = sp.GetRequiredService<IApiScopeEditorService>();
 
-            bool success = await service.UpdateBasicsAsync(name, "New", "New desc", true, false, false, true);
+            bool success = await service.UpdateBasicsAsync(name, "New", "New desc", false, true, true, false);
 
             Assert.True(success);
         });
@@ -102,11 +102,15 @@ public class ApiScopeEditorServiceTests : IClassFixture<AdminWebFactory>
             Assert.Equal(name, scope.Name);
             Assert.Equal("New", scope.DisplayName);
             Assert.Equal("New desc", scope.Description);
+            Assert.False(scope.Enabled);
+            Assert.True(scope.Required);
+            Assert.True(scope.Emphasize);
+            Assert.False(scope.ShowInDiscoveryDocument);
         });
     }
 
     [Fact]
-    public async Task UpdateBasicsAsync_ScopeDoesNotExist_ReturnsFalse()
+    public async Task Should_ReturnFalse_When_UpdateBasicsWithMissingScope()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -122,7 +126,7 @@ public class ApiScopeEditorServiceTests : IClassFixture<AdminWebFactory>
     // ---------- AddClaimAsync ----------
 
     [Fact]
-    public async Task AddClaimAsync_NewClaimType_AddsClaim()
+    public async Task Should_AddClaim_When_AddClaimWithNewClaimType()
     {
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-scope";
@@ -147,7 +151,7 @@ public class ApiScopeEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task AddClaimAsync_DuplicateClaimType_IsNoOp()
+    public async Task Should_BeNoOp_When_AddClaimWithDuplicateClaimType()
     {
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-scope";
@@ -173,7 +177,7 @@ public class ApiScopeEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task AddClaimAsync_ScopeDoesNotExist_ReturnsFalse()
+    public async Task Should_ReturnFalse_When_AddClaimWithMissingScope()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -189,7 +193,7 @@ public class ApiScopeEditorServiceTests : IClassFixture<AdminWebFactory>
     // ---------- RemoveClaimAsync ----------
 
     [Fact]
-    public async Task RemoveClaimAsync_ExistingClaimType_RemovesClaim()
+    public async Task Should_RemoveClaim_When_RemoveClaimWithExistingClaimType()
     {
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-scope";
@@ -215,7 +219,7 @@ public class ApiScopeEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task RemoveClaimAsync_ClaimTypeNotPresent_ReturnsFalse()
+    public async Task Should_ReturnFalse_When_RemoveClaimWithClaimTypeNotPresent()
     {
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-scope";
@@ -232,7 +236,7 @@ public class ApiScopeEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task RemoveClaimAsync_ScopeDoesNotExist_ReturnsFalse()
+    public async Task Should_ReturnFalse_When_RemoveClaimWithMissingScope()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -246,7 +250,7 @@ public class ApiScopeEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task CreateAsync_NewScope_PersistsTheSuppliedDisplayFieldsAndEnablesIt()
+    public async Task Should_PersistTheSuppliedDisplayFieldsAndEnableIt_When_CreateWithNewScope()
     {
         string name = $"{Guid.NewGuid():N}-scope";
 
@@ -265,7 +269,7 @@ public class ApiScopeEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task CreateAsync_NameUsedByAnIdentityResource_ReturnsFailureWithoutCreatingAScope()
+    public async Task Should_ReturnFailureWithoutCreatingAScope_When_CreateWithNameUsedByAnIdentityResource()
     {
         string name = $"{Guid.NewGuid():N}-shared";
         await _factory.RunInScopeAsync(async sp =>

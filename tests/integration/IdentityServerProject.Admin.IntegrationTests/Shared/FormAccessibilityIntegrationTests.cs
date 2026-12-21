@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
 using AngleSharp;
 using AngleSharp.Dom;
@@ -13,7 +15,7 @@ using Moq;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Shared;
 
-public class FormAccessibilityIntegrationTests : IDisposable
+public class FormAccessibilityIntegrationTests(AdminWebFactory fixture) : IClassFixture<AdminWebFactory>, IDisposable
 {
     private readonly List<IDisposable> _disposables = new();
 
@@ -24,21 +26,13 @@ public class FormAccessibilityIntegrationTests : IDisposable
 
     private AdminWebFactory CreateFactory()
     {
-        var factory = new AdminWebFactory();
-        _disposables.Add(factory);
+        var factory = fixture;
         return factory;
-    }
-
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string content = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(req => req.Content(content));
     }
 
     private static async Task<(string Token, string? Cookie)> GetAntiForgeryAsync(HttpClient client, string url)
     {
-        HttpResponseMessage response = await client.GetAsync(url);
+        using HttpResponseMessage response = await client.GetAsync(url);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         IDocument document = await GetDocumentAsync(response);
 
@@ -105,14 +99,14 @@ public class FormAccessibilityIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Login_InvalidPost_SetsAriaInvalidAndLinksToErrorSpans()
+    public async Task Should_SetAriaInvalidAndLinkToErrorSpans_When_LoginInvalidPost()
     {
         AdminWebFactory factory = CreateFactory();
-        HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         (string token, string? cookie) = await GetAntiForgeryAsync(client, "/Account/Login");
 
-        HttpResponseMessage response = await PostFormAsync(client, "/Account/Login", token, cookie, new Dictionary<string, string>
+        using HttpResponseMessage response = await PostFormAsync(client, "/Account/Login", token, cookie, new Dictionary<string, string>
         {
             ["Input.Username"] = "",
             ["Input.Password"] = ""
@@ -126,15 +120,15 @@ public class FormAccessibilityIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task ClientsCreate_HasUriFieldsetsCheckboxFieldset_AndInvalidPostSetsAriaInvalid()
+    public async Task Should_RenderFieldsetsAndMarkInvalidInputs_When_ClientsCreateValidationFails()
     {
         AdminWebFactory factory = CreateFactory();
-        HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         (string token, string? cookie) = await GetAntiForgeryAsync(client, "/Admin/Clients/Create");
 
         // Verify GET markup: URI sections use fieldset/legend with zero orphaned labels, and all fieldsets have legends.
-        HttpResponseMessage getResponse = await client.GetAsync("/Admin/Clients/Create");
+        using HttpResponseMessage getResponse = await client.GetAsync("/Admin/Clients/Create");
         IDocument getDoc = await GetDocumentAsync(getResponse);
         AssertAllFieldsetsHaveLegends(getDoc);
 
@@ -147,7 +141,7 @@ public class FormAccessibilityIntegrationTests : IDisposable
         }
 
         // Verify POST with invalid fields sets aria-invalid and links to inline error spans.
-        HttpResponseMessage postResponse = await PostFormAsync(client, "/Admin/Clients/Create", token, cookie, new Dictionary<string, string>
+        using HttpResponseMessage postResponse = await PostFormAsync(client, "/Admin/Clients/Create", token, cookie, new Dictionary<string, string>
         {
             ["Input.ClientId"] = "",
             ["Input.ClientName"] = "",
@@ -162,7 +156,7 @@ public class FormAccessibilityIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task ClientsAuthentication_AndTokenSettings_HaveFieldsetLegends_AndInvalidPostSetsAriaInvalid()
+    public async Task Should_RenderFieldsetLegendsAndMarkInvalidInputs_When_AuthenticationOrTokenSettingsValidationFails()
     {
         AdminWebFactory factory = CreateFactory();
         using (IServiceScope scope = factory.Services.CreateScope())
@@ -177,15 +171,15 @@ public class FormAccessibilityIntegrationTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         // Clients/Authentication
         (string authToken, string? authCookie) = await GetAntiForgeryAsync(client, "/Admin/Clients/Authentication/a11y-client");
-        HttpResponseMessage authGet = await client.GetAsync("/Admin/Clients/Authentication/a11y-client");
+        using HttpResponseMessage authGet = await client.GetAsync("/Admin/Clients/Authentication/a11y-client");
         IDocument authDoc = await GetDocumentAsync(authGet);
         AssertAllFieldsetsHaveLegends(authDoc);
 
-        HttpResponseMessage authPost = await PostFormAsync(client, "/Admin/Clients/Authentication/a11y-client", authToken, authCookie, new Dictionary<string, string>
+        using HttpResponseMessage authPost = await PostFormAsync(client, "/Admin/Clients/Authentication/a11y-client", authToken, authCookie, new Dictionary<string, string>
         {
             ["Input.FrontChannelLogoutUri"] = "not-a-uri"
         });
@@ -195,11 +189,11 @@ public class FormAccessibilityIntegrationTests : IDisposable
 
         // Clients/TokenSettings
         (string tokToken, string? tokCookie) = await GetAntiForgeryAsync(client, "/Admin/Clients/TokenSettings/a11y-client");
-        HttpResponseMessage tokGet = await client.GetAsync("/Admin/Clients/TokenSettings/a11y-client");
+        using HttpResponseMessage tokGet = await client.GetAsync("/Admin/Clients/TokenSettings/a11y-client");
         IDocument tokDoc = await GetDocumentAsync(tokGet);
         AssertAllFieldsetsHaveLegends(tokDoc);
 
-        HttpResponseMessage tokPost = await PostFormAsync(client, "/Admin/Clients/TokenSettings/a11y-client", tokToken, tokCookie, new Dictionary<string, string>
+        using HttpResponseMessage tokPost = await PostFormAsync(client, "/Admin/Clients/TokenSettings/a11y-client", tokToken, tokCookie, new Dictionary<string, string>
         {
             ["Input.AccessTokenLifetime"] = "10",
             ["Input.IdentityTokenLifetime"] = "10"
@@ -211,7 +205,7 @@ public class FormAccessibilityIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task ApiScopesEdit_AndIdentityResources_HaveFieldsetLegends_AndInvalidPostSetsAriaInvalid()
+    public async Task Should_RenderFieldsetLegendsAndMarkInvalidInputs_When_ApiScopeOrIdentityResourceValidationFails()
     {
         AdminWebFactory factory = CreateFactory();
         using (IServiceScope scope = factory.Services.CreateScope())
@@ -232,14 +226,14 @@ public class FormAccessibilityIntegrationTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         // ApiScopes/Edit
         (string scopeToken, string? scopeCookie) = await GetAntiForgeryAsync(client, "/Admin/ApiScopes/Edit?name=a11y.scope");
         IDocument scopeDoc = await GetDocumentAsync(await client.GetAsync("/Admin/ApiScopes/Edit?name=a11y.scope"));
         AssertAllFieldsetsHaveLegends(scopeDoc);
 
-        HttpResponseMessage scopePost = await PostFormAsync(client, "/Admin/ApiScopes/Edit?handler=Save&name=a11y.scope", scopeToken, scopeCookie, new Dictionary<string, string>
+        using HttpResponseMessage scopePost = await PostFormAsync(client, "/Admin/ApiScopes/Edit?handler=Save&name=a11y.scope", scopeToken, scopeCookie, new Dictionary<string, string>
         {
             ["Input.DisplayName"] = new string('a', 500)
         });
@@ -252,7 +246,7 @@ public class FormAccessibilityIntegrationTests : IDisposable
         IDocument createDoc = await GetDocumentAsync(await client.GetAsync("/Admin/IdentityResources/Create"));
         AssertAllFieldsetsHaveLegends(createDoc);
 
-        HttpResponseMessage createPost = await PostFormAsync(client, "/Admin/IdentityResources/Create", createToken, createCookie, new Dictionary<string, string>
+        using HttpResponseMessage createPost = await PostFormAsync(client, "/Admin/IdentityResources/Create", createToken, createCookie, new Dictionary<string, string>
         {
             ["Input.Name"] = ""
         });
@@ -266,7 +260,7 @@ public class FormAccessibilityIntegrationTests : IDisposable
         Assert.Equal(3, editDoc.QuerySelectorAll("fieldset").Length);
         AssertAllFieldsetsHaveLegends(editDoc);
 
-        HttpResponseMessage editPost = await PostFormAsync(client, "/Admin/IdentityResources/Edit?handler=Save&name=a11y.resource", editToken, editCookie, new Dictionary<string, string>
+        using HttpResponseMessage editPost = await PostFormAsync(client, "/Admin/IdentityResources/Edit?handler=Save&name=a11y.resource", editToken, editCookie, new Dictionary<string, string>
         {
             ["Input.DisplayName"] = new string('b', 500)
         });
@@ -276,7 +270,7 @@ public class FormAccessibilityIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task UsersDetails_RendersVisibleLabelsForClaimAndDeleteInputs_AndInlineDeleteErrorContainer()
+    public async Task Should_RenderVisibleLabelsForClaimAndDeleteInputsAndInlineDeleteErrorContainer_When_UsersDetails()
     {
         AdminWebFactory baseFactory = CreateFactory();
         var mockUserService = new Mock<IUserDetailsService>();
@@ -296,8 +290,8 @@ public class FormAccessibilityIntegrationTests : IDisposable
             b.ConfigureTestServices(s => s.AddSingleton(mockUserService.Object)));
         _disposables.Add(factory);
 
-        HttpClient client = factory.CreateClient();
-        HttpResponseMessage response = await client.GetAsync("/Admin/Users/Details?id=user-1");
+        using HttpClient client = factory.CreateClient();
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Users/Details?id=user-1");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument doc = await GetDocumentAsync(response);
@@ -320,13 +314,13 @@ public class FormAccessibilityIntegrationTests : IDisposable
         Assert.NotNull(deleteError);
     }
 
-    [Fact]
-    public async Task UpdatedForms_ExposeHelpTextLinksRequiredStateLegendAndValidHeadingHierarchy()
+    private async Task EnsureFormDataAsync()
     {
         AdminWebFactory factory = CreateFactory();
         using (IServiceScope scope = factory.Services.CreateScope())
         {
             ConfigurationDbContext db = scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>();
+            if (await db.Clients.AnyAsync(c => c.ClientId == "forms-a11y-client")) return;
             db.Clients.Add(new Client
             {
                 ClientId = "forms-a11y-client",
@@ -353,19 +347,30 @@ public class FormAccessibilityIntegrationTests : IDisposable
             });
             await db.SaveChangesAsync();
         }
+    }
 
-        HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-
-        // 1. Account/Login: novalidate preserved, aria-required="true", required legend, aria-hidden on asterisks
-        IDocument loginDoc = await GetDocumentAsync(await client.GetAsync("/Account/Login"));
+    [Fact]
+    public async Task Should_RequireUsernameAndPassword_When_Login()
+    {
+        using var client = fixture.CreateClient();
+        using var response = await client.GetAsync("/Account/Login");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        IDocument loginDoc = await GetDocumentAsync(response);
         Assert.NotNull(loginDoc.QuerySelector("form[novalidate]"));
         Assert.NotNull(loginDoc.QuerySelector(".required-fields-legend"));
         Assert.Equal("true", loginDoc.QuerySelector("input[name='Input.Username']")?.GetAttribute("aria-required"));
         Assert.Equal("true", loginDoc.QuerySelector("input[name='Input.Password']")?.GetAttribute("aria-required"));
         AssertAllRequiredAsterisksHidden(loginDoc);
+    }
 
-        // 2. Clients/TokenSettings: help text linked before error IDs, multi-ID help on selects, h2 heading (no h3)
-        IDocument tokenDoc = await GetDocumentAsync(await client.GetAsync("/Admin/Clients/TokenSettings/forms-a11y-client"));
+    [Fact]
+    public async Task Should_LinkHelpAndValidationMessages_When_TokenSettings()
+    {
+        await EnsureFormDataAsync();
+        using var client = fixture.CreateClient();
+        using var response = await client.GetAsync("/Admin/Clients/TokenSettings/forms-a11y-client");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        IDocument tokenDoc = await GetDocumentAsync(response);
         Assert.Equal("access-token-lifetime-help access-token-lifetime-error",
             tokenDoc.QuerySelector("input[name='Input.AccessTokenLifetime']")?.GetAttribute("aria-describedby"));
         Assert.Equal("identity-token-lifetime-help identity-token-lifetime-error",
@@ -377,17 +382,31 @@ public class FormAccessibilityIntegrationTests : IDisposable
         Assert.Null(tokenDoc.QuerySelector("input[type='checkbox'][aria-required='true']"));
         Assert.NotNull(tokenDoc.QuerySelector("h2.subsection-heading"));
         Assert.Empty(tokenDoc.QuerySelectorAll("h3.subsection-heading"));
+    }
 
-        // 3. Clients/Authentication: legend, aria-hidden asterisk inside fieldset/legend, h2 heading (no h3)
-        IDocument authDoc = await GetDocumentAsync(await client.GetAsync("/Admin/Clients/Authentication/forms-a11y-client"));
+    [Fact]
+    public async Task Should_LabelGrantTypeFieldset_When_Authentication()
+    {
+        await EnsureFormDataAsync();
+        using var client = fixture.CreateClient();
+        using var response = await client.GetAsync("/Admin/Clients/Authentication/forms-a11y-client");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        IDocument authDoc = await GetDocumentAsync(response);
         Assert.NotNull(authDoc.QuerySelector(".required-fields-legend"));
         Assert.NotNull(authDoc.QuerySelector("fieldset[aria-describedby='grant-types-requirement'] > legend .required[aria-hidden='true']"));
         Assert.NotNull(authDoc.QuerySelector("h2.subsection-heading"));
         Assert.Empty(authDoc.QuerySelectorAll("h3.subsection-heading"));
         AssertAllRequiredAsterisksHidden(authDoc);
+    }
 
-        // 4. Apis/Editor: no skipped h3.section-title headings, required legends and markers present
-        IDocument apiEditorDoc = await GetDocumentAsync(await client.GetAsync("/Admin/Apis/Editor?name=forms.a11y.api&tab=scopes"));
+    [Fact]
+    public async Task Should_UseConsistentHeadingsAndRequiredMarkers_When_ApiEditor()
+    {
+        await EnsureFormDataAsync();
+        using var client = fixture.CreateClient();
+        using var response = await client.GetAsync("/Admin/Apis/Editor?name=forms.a11y.api&tab=scopes");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        IDocument apiEditorDoc = await GetDocumentAsync(response);
         Assert.Empty(apiEditorDoc.QuerySelectorAll("h3.section-title"));
         Assert.True(apiEditorDoc.QuerySelectorAll("h2.section-title").Length >= 4);
         Assert.NotEmpty(apiEditorDoc.QuerySelectorAll(".required-fields-legend"));
@@ -395,34 +414,33 @@ public class FormAccessibilityIntegrationTests : IDisposable
         Assert.Equal("true", apiEditorDoc.QuerySelector("input#new-scope-name")?.GetAttribute("aria-required"));
         Assert.Equal("true", apiEditorDoc.QuerySelector("input#new-claim-type")?.GetAttribute("aria-required"));
         AssertAllRequiredAsterisksHidden(apiEditorDoc);
+    }
 
-        // 5. Basics, Clone, ApiScopes/Create, ApiScopes/Edit, IdentityResources/Create, IdentityResources/Edit:
-        //    all <small class="form-text"> linked via aria-describedby and all asterisks hidden.
-        string[] formUrls =
-        [
-            "/Admin/Clients/Basics/forms-a11y-client",
-            "/Admin/Clients/Clone/forms-a11y-client",
-            "/Admin/ApiScopes/Create",
-            "/Admin/ApiScopes/Edit?name=forms.a11y.scope",
-            "/Admin/IdentityResources/Create",
-            "/Admin/IdentityResources/Edit?name=forms.a11y.resource"
-        ];
+    [Theory]
+    [InlineData("/Admin/Clients/Basics/forms-a11y-client")]
+    [InlineData("/Admin/Clients/Clone/forms-a11y-client")]
+    [InlineData("/Admin/ApiScopes/Create")]
+    [InlineData("/Admin/ApiScopes/Edit?name=forms.a11y.scope")]
+    [InlineData("/Admin/IdentityResources/Create")]
+    [InlineData("/Admin/IdentityResources/Edit?name=forms.a11y.resource")]
+    public async Task Should_ProvideAccessibleHelpAndRequiredMarkers_When_RenderingForm(string url)
+    {
+        await EnsureFormDataAsync();
+        using var client = fixture.CreateClient();
+        using var response = await client.GetAsync(url);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        IDocument doc = await GetDocumentAsync(response);
+        Assert.NotEmpty(doc.QuerySelectorAll(".required-fields-legend"));
+        AssertAllRequiredAsterisksHidden(doc);
 
-        foreach (string url in formUrls)
+        foreach (IElement help in doc.QuerySelectorAll("small.form-text"))
         {
-            IDocument doc = await GetDocumentAsync(await client.GetAsync(url));
-            Assert.NotEmpty(doc.QuerySelectorAll(".required-fields-legend"));
-            AssertAllRequiredAsterisksHidden(doc);
-
-            foreach (IElement help in doc.QuerySelectorAll("small.form-text"))
-            {
-                Assert.False(string.IsNullOrWhiteSpace(help.Id), $"{url}: <small class='form-text'> is missing an id.");
-                bool referenced = doc.QuerySelectorAll("[aria-describedby]")
-                    .Any(el => el.GetAttribute("aria-describedby")!
-                        .Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                        .Contains(help.Id, StringComparer.Ordinal));
-                Assert.True(referenced, $"{url}: help text #{help.Id} is not referenced by any aria-describedby.");
-            }
+            Assert.False(string.IsNullOrWhiteSpace(help.Id), $"{url}: <small class='form-text'> is missing an id.");
+            bool referenced = doc.QuerySelectorAll("[aria-describedby]")
+                .Any(el => el.GetAttribute("aria-describedby")!
+                    .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                    .Contains(help.Id, StringComparer.Ordinal));
+            Assert.True(referenced, $"{url}: help text #{help.Id} is not referenced by any aria-describedby.");
         }
     }
 
@@ -437,7 +455,7 @@ public class FormAccessibilityIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task ClientsCreate_AndAuthentication_InvalidUris_RenderGroupErrorAndSetAriaInvalidOnUriInputs()
+    public async Task Should_RenderGroupErrorAndMarkUriInputsInvalid_When_CreatingOrAuthenticatingClientsWithInvalidUris()
     {
         AdminWebFactory factory = CreateFactory();
         using (IServiceScope scope = factory.Services.CreateScope())
@@ -452,11 +470,11 @@ public class FormAccessibilityIntegrationTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         // Clients/Create invalid URIs
         (string createToken, string? createCookie) = await GetAntiForgeryAsync(client, "/Admin/Clients/Create");
-        HttpResponseMessage createPost = await PostFormAsync(client, "/Admin/Clients/Create", createToken, createCookie, new Dictionary<string, string>
+        using HttpResponseMessage createPost = await PostFormAsync(client, "/Admin/Clients/Create", createToken, createCookie, new Dictionary<string, string>
         {
             ["Input.ClientId"] = "valid-client-id",
             ["Input.ClientName"] = "Valid Client Name",
@@ -477,7 +495,7 @@ public class FormAccessibilityIntegrationTests : IDisposable
 
         // Clients/Authentication invalid URIs
         (string authToken, string? authCookie) = await GetAntiForgeryAsync(client, "/Admin/Clients/Authentication/uri-a11y-client");
-        HttpResponseMessage authPost = await PostFormAsync(client, "/Admin/Clients/Authentication/uri-a11y-client", authToken, authCookie, new Dictionary<string, string>
+        using HttpResponseMessage authPost = await PostFormAsync(client, "/Admin/Clients/Authentication/uri-a11y-client", authToken, authCookie, new Dictionary<string, string>
         {
             ["Input.GrantTypes"] = "authorization_code",
             ["Input.RedirectUris"] = "ftp://invalid.example",
@@ -496,7 +514,7 @@ public class FormAccessibilityIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task ClientsDetails_InvalidDeleteConfirmation_RedisplaysWithPreservedValueAriaInvalidAndInlineError()
+    public async Task Should_RedisplayWithPreservedValueAriaInvalidAndInlineError_When_ClientsDetailsInvalidDeleteConfirmation()
     {
         AdminWebFactory factory = CreateFactory();
         using (IServiceScope scope = factory.Services.CreateScope())
@@ -511,10 +529,10 @@ public class FormAccessibilityIntegrationTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         (string token, string? cookie) = await GetAntiForgeryAsync(client, "/Admin/Clients/Details/delete-a11y-client");
 
-        HttpResponseMessage post = await PostFormAsync(client, "/Admin/Clients/Details/delete-a11y-client?handler=Delete", token, cookie, new Dictionary<string, string>
+        using HttpResponseMessage post = await PostFormAsync(client, "/Admin/Clients/Details/delete-a11y-client?handler=Delete", token, cookie, new Dictionary<string, string>
         {
             ["DeleteConfirmation"] = "WRONG"
         });
@@ -531,7 +549,7 @@ public class FormAccessibilityIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task ApisEditor_InvalidBasicsDisplayNameAndDescription_RenderInlineErrorsWithMatchingDescribedBy()
+    public async Task Should_RenderInlineErrorsWithMatchingDescribedBy_When_ApisEditorInvalidBasicsDisplayNameAndDescription()
     {
         AdminWebFactory factory = CreateFactory();
         using (IServiceScope scope = factory.Services.CreateScope())
@@ -546,10 +564,10 @@ public class FormAccessibilityIntegrationTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         (string token, string? cookie) = await GetAntiForgeryAsync(client, "/Admin/Apis/Editor?name=basics-a11y-api");
 
-        HttpResponseMessage post = await PostFormAsync(client, "/Admin/Apis/Editor?handler=SaveBasics", token, cookie, new Dictionary<string, string>
+        using HttpResponseMessage post = await PostFormAsync(client, "/Admin/Apis/Editor?handler=SaveBasics", token, cookie, new Dictionary<string, string>
         {
             ["Name"] = "basics-a11y-api",
             ["Basics.Name"] = "basics-a11y-api",
@@ -567,7 +585,7 @@ public class FormAccessibilityIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task ApiScopesEdit_AndIdentityResourcesEdit_InvalidClaimType_RenderInlineErrorAndPreserveHelpText()
+    public async Task Should_RenderInlineErrorAndPreserveHelpText_When_EditingScopesOrIdentityResourcesWithInvalidClaimType()
     {
         AdminWebFactory factory = CreateFactory();
         using (IServiceScope scope = factory.Services.CreateScope())
@@ -588,11 +606,11 @@ public class FormAccessibilityIntegrationTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         // ApiScopes/Edit invalid claim type
         (string scopeToken, string? scopeCookie) = await GetAntiForgeryAsync(client, "/Admin/ApiScopes/Edit?name=claim-a11y.scope");
-        HttpResponseMessage scopePost = await PostFormAsync(client, "/Admin/ApiScopes/Edit?handler=AddClaim&name=claim-a11y.scope", scopeToken, scopeCookie, new Dictionary<string, string>
+        using HttpResponseMessage scopePost = await PostFormAsync(client, "/Admin/ApiScopes/Edit?handler=AddClaim&name=claim-a11y.scope", scopeToken, scopeCookie, new Dictionary<string, string>
         {
             ["Claim.ClaimType"] = "   "
         });
@@ -603,7 +621,7 @@ public class FormAccessibilityIntegrationTests : IDisposable
 
         // IdentityResources/Edit invalid claim type
         (string resToken, string? resCookie) = await GetAntiForgeryAsync(client, "/Admin/IdentityResources/Edit?name=claim-a11y.resource");
-        HttpResponseMessage resPost = await PostFormAsync(client, "/Admin/IdentityResources/Edit?handler=AddClaim&name=claim-a11y.resource", resToken, resCookie, new Dictionary<string, string>
+        using HttpResponseMessage resPost = await PostFormAsync(client, "/Admin/IdentityResources/Edit?handler=AddClaim&name=claim-a11y.resource", resToken, resCookie, new Dictionary<string, string>
         {
             ["Claim.ClaimType"] = "   "
         });

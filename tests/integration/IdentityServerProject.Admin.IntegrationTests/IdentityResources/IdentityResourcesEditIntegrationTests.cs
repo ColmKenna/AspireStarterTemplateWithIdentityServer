@@ -1,3 +1,4 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
 using AngleSharp;
 using AngleSharp.Dom;
@@ -11,14 +12,14 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace IdentityServerProject.Admin.IntegrationTests.IdentityResources;
 
-public class IdentityResourcesEditIntegrationTests : IDisposable
+public class IdentityResourcesEditIntegrationTests : IClassFixture<AdminWebFactory>, IDisposable
 {
     private readonly HttpClient _client;
     private readonly AdminWebFactory _factory;
 
-    public IdentityResourcesEditIntegrationTests()
+    public IdentityResourcesEditIntegrationTests(AdminWebFactory factory)
     {
-        _factory = new AdminWebFactory();
+        _factory = factory;
         _client = _factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false
@@ -28,19 +29,11 @@ public class IdentityResourcesEditIntegrationTests : IDisposable
     public void Dispose()
     {
         _client.Dispose();
-        _factory.Dispose();
-    }
-
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string html = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(m => m.Content(html));
     }
 
     private async Task<(string Token, string Cookie)> GetAntiforgeryTokenAndCookieAsync(string resourceName)
     {
-        HttpResponseMessage getResponse = await _client.GetAsync($"/Admin/IdentityResources/Edit?name={resourceName}");
+        using HttpResponseMessage getResponse = await _client.GetAsync($"/Admin/IdentityResources/Edit?name={resourceName}");
         Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
 
         IDocument doc = await GetDocumentAsync(getResponse);
@@ -55,7 +48,7 @@ public class IdentityResourcesEditIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnGet_Should_Return200OK_AndRenderEditFormWithClaims()
+    public async Task Should_Return200OKAndRenderEditFormWithClaims_When_OnGet()
     {
         // Pre-create a test resource
         await _factory.RunInScopeAsync(async sp =>
@@ -77,7 +70,7 @@ public class IdentityResourcesEditIntegrationTests : IDisposable
             await configDb.SaveChangesAsync();
         });
 
-        HttpResponseMessage response = await _client.GetAsync("/Admin/IdentityResources/Edit?name=test.resource");
+        using HttpResponseMessage response = await _client.GetAsync("/Admin/IdentityResources/Edit?name=test.resource");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
@@ -96,7 +89,7 @@ public class IdentityResourcesEditIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnPost_Should_UpdateBasics_WhenFormIsValid()
+    public async Task Should_UpdateBasics_When_OnPostFormIsValid()
     {
         // Pre-create a test resource
         await _factory.RunInScopeAsync(async sp =>
@@ -147,7 +140,7 @@ public class IdentityResourcesEditIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnPostAddClaim_Should_ProtectOpenIdClaim()
+    public async Task Should_ProtectOpenIdClaim_When_OnPostAddClaim()
     {
         // Pre-create a test resource
         await _factory.RunInScopeAsync(async sp =>
@@ -184,7 +177,7 @@ public class IdentityResourcesEditIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnPostAddClaim_Should_AddNonOpenIdClaim()
+    public async Task Should_AddNonOpenIdClaim_When_OnPostAddClaim()
     {
         // Pre-create a test resource
         await _factory.RunInScopeAsync(async sp =>
@@ -227,7 +220,7 @@ public class IdentityResourcesEditIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnPostRemoveClaim_Should_ProtectOpenIdClaim()
+    public async Task Should_ProtectOpenIdClaim_When_OnPostRemoveClaim()
     {
         // Pre-create a test resource with openid claim
         await _factory.RunInScopeAsync(async sp =>
@@ -283,7 +276,7 @@ public class IdentityResourcesEditIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnPostRemoveClaim_Should_RemoveNonOpenIdClaim()
+    public async Task Should_RemoveNonOpenIdClaim_When_OnPostRemoveClaim()
     {
         // Pre-create a test resource with email and phone claims
         await _factory.RunInScopeAsync(async sp =>
@@ -334,7 +327,7 @@ public class IdentityResourcesEditIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnGet_LockedOpenIdSubClaim_RendersFocusableTooltipButtonWithoutTitle()
+    public async Task Should_RenderFocusableTooltipButtonWithoutTitle_When_OnGetWithLockedOpenIdSubClaim()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -353,7 +346,7 @@ public class IdentityResourcesEditIntegrationTests : IDisposable
             }
         });
 
-        HttpResponseMessage response = await _client.GetAsync("/Admin/IdentityResources/Edit?name=openid");
+        using HttpResponseMessage response = await _client.GetAsync("/Admin/IdentityResources/Edit?name=openid");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument doc = await GetDocumentAsync(response);

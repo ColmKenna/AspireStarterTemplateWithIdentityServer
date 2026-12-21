@@ -1,42 +1,20 @@
-using System.Net;
-using AngleSharp;
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using AngleSharp.Dom;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Services.Apis;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Apis;
 
 /// <summary>
 ///     Full HTTP pipeline tests for GET /Admin/Apis, asserting on the rendered HTML via AngleSharp.
-///     Each test builds its own factory/client with <see cref="IApiResourceListService" /> replaced by a
+///     Each test uses a separate client with <see cref="IApiResourceListService" /> replaced by a
 ///     mock so the rendered markup is fully controlled and independent of database state.
 /// </summary>
-public class ApisIndexIntegrationTests : IDisposable
+public class ApisIndexIntegrationTests(AdminPageFactory<IApiResourceListService> fixture) : IClassFixture<AdminPageFactory<IApiResourceListService>>
 {
-    private readonly List<IDisposable> _disposables = new();
-
-    public void Dispose()
-    {
-        foreach (IDisposable disposable in _disposables) disposable.Dispose();
-    }
-
-    private HttpClient CreateClient(IApiResourceListService apiResourceListService)
-    {
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
-
-        WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureTestServices(services => { services.AddSingleton(apiResourceListService); });
-        });
-        _disposables.Add(factory);
-
-        return factory.CreateClient();
-    }
+    private HttpClient CreateClient(IApiResourceListService apiResourceListService) =>
+        fixture.CreatePageClient(apiResourceListService);
 
     private static IApiResourceListService MockService(ListResult<ApiResourceListItem> result)
     {
@@ -62,31 +40,14 @@ public class ApisIndexIntegrationTests : IDisposable
         ScopeCount = scopeCount
     };
 
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string content = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(req => req.Content(content));
-    }
-
     // ---------- Step 1: navigation shell & routing ----------
 
     [Fact]
-    public async Task Get_ReturnsSuccessStatusCode()
+    public async Task Should_RenderAdminLayoutSidebarWithApisNavItemActive_When_Get()
     {
-        HttpClient client = CreateClient(MockService(EmptyResult()));
+        using HttpClient client = CreateClient(MockService(EmptyResult()));
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Apis");
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Get_RendersAdminLayoutSidebarWithApisNavItemActive()
-    {
-        HttpClient client = CreateClient(MockService(EmptyResult()));
-
-        HttpResponseMessage response = await client.GetAsync("/Admin/Apis");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Apis");
         IDocument document = await GetDocumentAsync(response);
 
         Assert.NotNull(document.QuerySelector("aside.sidebar"));
@@ -96,11 +57,11 @@ public class ApisIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_RendersPageTitleAndSubtitle()
+    public async Task Should_RenderPageTitleAndSubtitle_When_Get()
     {
-        HttpClient client = CreateClient(MockService(EmptyResult()));
+        using HttpClient client = CreateClient(MockService(EmptyResult()));
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Apis");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Apis");
         IDocument document = await GetDocumentAsync(response);
 
         Assert.Equal("API Resources", document.QuerySelector("h1.page-title")?.TextContent.Trim());
@@ -112,11 +73,11 @@ public class ApisIndexIntegrationTests : IDisposable
     // ---------- Step 2: tabular representation ----------
 
     [Fact]
-    public async Task Get_RendersTableColumnHeaders()
+    public async Task Should_RenderTableColumnHeaders_When_Get()
     {
-        HttpClient client = CreateClient(MockService(EmptyResult()));
+        using HttpClient client = CreateClient(MockService(EmptyResult()));
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Apis");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Apis");
         IDocument document = await GetDocumentAsync(response);
 
         var headers = document.QuerySelectorAll("ck-responsive-col-head").Select(h => h.TextContent.Trim()).ToList();
@@ -124,7 +85,7 @@ public class ApisIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_ApisExist_RendersOneRowPerApiWithMappedData()
+    public async Task Should_RenderOneRowPerApiWithMappedData_When_GetWithApisExist()
     {
         var result = new ListResult<ApiResourceListItem>
         {
@@ -133,9 +94,9 @@ public class ApisIndexIntegrationTests : IDisposable
             PageNumber = 1,
             PageSize = 10
         };
-        HttpClient client = CreateClient(MockService(result));
+        using HttpClient client = CreateClient(MockService(result));
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Apis");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Apis");
         IDocument document = await GetDocumentAsync(response);
 
         IHtmlCollection<IElement> rows = document.QuerySelectorAll("ck-responsive-row");
@@ -148,7 +109,7 @@ public class ApisIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_ApiEnabled_RendersEnabledStatusBadge()
+    public async Task Should_RenderEnabledStatusBadge_When_GetWithApiEnabled()
     {
         var result = new ListResult<ApiResourceListItem>
         {
@@ -157,9 +118,9 @@ public class ApisIndexIntegrationTests : IDisposable
             PageNumber = 1,
             PageSize = 10
         };
-        HttpClient client = CreateClient(MockService(result));
+        using HttpClient client = CreateClient(MockService(result));
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Apis");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Apis");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? badge = document.QuerySelector(".status-badge");
@@ -169,7 +130,7 @@ public class ApisIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_ApiDisabled_RendersDisabledStatusBadge()
+    public async Task Should_RenderDisabledStatusBadge_When_GetWithApiDisabled()
     {
         var result = new ListResult<ApiResourceListItem>
         {
@@ -178,9 +139,9 @@ public class ApisIndexIntegrationTests : IDisposable
             PageNumber = 1,
             PageSize = 10
         };
-        HttpClient client = CreateClient(MockService(result));
+        using HttpClient client = CreateClient(MockService(result));
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Apis");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Apis");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? badge = document.QuerySelector(".status-badge");
@@ -192,11 +153,11 @@ public class ApisIndexIntegrationTests : IDisposable
     // ---------- Step 3: filter, pagination, empty state ----------
 
     [Fact]
-    public async Task Get_NoApisExist_RendersEmptyStateMessage()
+    public async Task Should_RenderEmptyStateMessage_When_GetWithNoApisExist()
     {
-        HttpClient client = CreateClient(MockService(EmptyResult()));
+        using HttpClient client = CreateClient(MockService(EmptyResult()));
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Apis");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Apis");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? emptyState = document.QuerySelector(".empty-state");

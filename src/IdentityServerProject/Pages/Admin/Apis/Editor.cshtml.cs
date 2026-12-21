@@ -96,6 +96,9 @@ public sealed class EditorModel : PageModel
 
     public async Task<IActionResult> OnPostSaveBasicsAsync(CancellationToken cancellationToken = default)
     {
+        if (!ModelState.IsValid)
+            return await RedisplayTabAsync(EditorTab.Basics, cancellationToken);
+
         var command = new SaveApiResourceBasicsCommand(
             Name is not null ? ScopeName.Create(Name) : null,
             ScopeName.Create(Basics.Name),

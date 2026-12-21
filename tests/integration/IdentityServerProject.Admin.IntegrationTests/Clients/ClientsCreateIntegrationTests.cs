@@ -1,3 +1,4 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
 using AngleSharp;
 using AngleSharp.Dom;
@@ -14,14 +15,14 @@ using Client = Duende.IdentityServer.EntityFramework.Entities.Client;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Clients;
 
-public class ClientsCreateIntegrationTests : IDisposable
+public class ClientsCreateIntegrationTests : IClassFixture<AdminWebFactory>, IDisposable
 {
     private readonly HttpClient _client;
     private readonly AdminWebFactory _factory;
 
-    public ClientsCreateIntegrationTests()
+    public ClientsCreateIntegrationTests(AdminWebFactory factory)
     {
-        _factory = new AdminWebFactory();
+        _factory = factory;
         _client = _factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false
@@ -31,19 +32,11 @@ public class ClientsCreateIntegrationTests : IDisposable
     public void Dispose()
     {
         _client.Dispose();
-        _factory.Dispose();
-    }
-
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string html = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(m => m.Content(html));
     }
 
     private async Task<(string Token, string Cookie)> GetAntiforgeryTokenAndCookieAsync()
     {
-        HttpResponseMessage getResponse = await _client.GetAsync("/Admin/Clients/Create");
+        using HttpResponseMessage getResponse = await _client.GetAsync("/Admin/Clients/Create");
         Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
 
         IDocument doc = await GetDocumentAsync(getResponse);
@@ -72,9 +65,9 @@ public class ClientsCreateIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnGet_Should_Return200OK_AndRenderCreateFormWithPresetCards()
+    public async Task Should_Return200OKAndRenderCreateFormWithPresetCards_When_OnGet()
     {
-        HttpResponseMessage response = await _client.GetAsync("/Admin/Clients/Create");
+        using HttpResponseMessage response = await _client.GetAsync("/Admin/Clients/Create");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
@@ -99,7 +92,7 @@ public class ClientsCreateIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnPost_Should_CreateClient_AndDisplaySecretRevealBanner()
+    public async Task Should_CreateClientAndDisplaySecretRevealBanner_When_OnPost()
     {
         await SeedIdentityScopesAsync();
         (string token, string cookie) = await GetAntiforgeryTokenAndCookieAsync();
@@ -123,7 +116,7 @@ public class ClientsCreateIntegrationTests : IDisposable
         postRequest.Headers.Add("Cookie", cookie);
         postRequest.Content = new FormUrlEncodedContent(formData);
 
-        HttpResponseMessage postResponse = await _client.SendAsync(postRequest);
+        using HttpResponseMessage postResponse = await _client.SendAsync(postRequest);
 
         // Razor Pages PRG keeps the opaque handle in TempData, never in the URL.
         Assert.Equal(HttpStatusCode.Redirect, postResponse.StatusCode);
@@ -138,7 +131,7 @@ public class ClientsCreateIntegrationTests : IDisposable
             : cookie.Split(';')[0];
         getRequest.Headers.Add("Cookie", responseCookies);
 
-        HttpResponseMessage getResponse = await _client.SendAsync(getRequest);
+        using HttpResponseMessage getResponse = await _client.SendAsync(getRequest);
         Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
 
         IDocument doc = await GetDocumentAsync(getResponse);
@@ -182,7 +175,7 @@ public class ClientsCreateIntegrationTests : IDisposable
 
         var refreshRequest = new HttpRequestMessage(HttpMethod.Get, postResponse.Headers.Location);
         refreshRequest.Headers.Add("Cookie", responseCookies);
-        HttpResponseMessage refreshResponse = await _client.SendAsync(refreshRequest);
+        using HttpResponseMessage refreshResponse = await _client.SendAsync(refreshRequest);
         IDocument refreshDocument = await GetDocumentAsync(refreshResponse);
 
         Assert.Equal(HttpStatusCode.OK, refreshResponse.StatusCode);
@@ -190,7 +183,7 @@ public class ClientsCreateIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnPost_Should_ShowValidationError_When_ClientIdIsMissing()
+    public async Task Should_ShowValidationError_When_OnPostWithClientIdIsMissing()
     {
         (string token, string cookie) = await GetAntiforgeryTokenAndCookieAsync();
 
@@ -206,7 +199,7 @@ public class ClientsCreateIntegrationTests : IDisposable
         postRequest.Headers.Add("Cookie", cookie);
         postRequest.Content = new FormUrlEncodedContent(formData);
 
-        HttpResponseMessage response = await _client.SendAsync(postRequest);
+        using HttpResponseMessage response = await _client.SendAsync(postRequest);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
@@ -217,7 +210,7 @@ public class ClientsCreateIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnPost_OverlongCollectionValues_ReturnsFieldErrorsAndDoesNotCreateClient()
+    public async Task Should_ReturnFieldErrorsAndNotCreateClient_When_OnPostWithOverlongCollectionValues()
     {
         (string token, string cookie) = await GetAntiforgeryTokenAndCookieAsync();
         string clientId = $"overlong-http-{Guid.NewGuid():N}";
@@ -242,11 +235,11 @@ public class ClientsCreateIntegrationTests : IDisposable
             }
         };
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Create");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Create");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(formData);
 
-        HttpResponseMessage response = await _client.SendAsync(request);
+        using HttpResponseMessage response = await _client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         IDocument document = await GetDocumentAsync(response);
@@ -263,9 +256,9 @@ public class ClientsCreateIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_NamesTheAllowedScopeGroup_AndKeepsItsSubmittedName()
+    public async Task Should_NameTheAllowedScopeGroupAndKeepItsSubmittedName_When_Get()
     {
-        HttpResponseMessage response = await _client.GetAsync("/Admin/Clients/Create");
+        using HttpResponseMessage response = await _client.GetAsync("/Admin/Clients/Create");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? grid = document.QuerySelector(".scope-checkbox-grid");

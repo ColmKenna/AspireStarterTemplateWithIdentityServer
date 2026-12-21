@@ -26,38 +26,40 @@ namespace IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 
 public class AdminWebFactory : WebApplicationFactory<Program>
 {
-    private SqliteConnection _connection = default!;
+    internal string DatabaseConnectionString { get; init; } = "DataSource=:memory:";
     public ConfigurationDbCommandCounter ConfigurationCommands { get; } = new();
     public ConfigurationDbCommandCounter PersistedGrantCommands { get; } = new();
     public RecordingBackChannelLogoutService BackChannelLogout { get; } = new();
-
-    static AdminWebFactory()
-    {
-        Environment.SetEnvironmentVariable("Clients__RazorClientUri", "https://localhost:5001");
-        Environment.SetEnvironmentVariable("Clients__BlazorClientUri", "https://localhost:5002");
-        Environment.SetEnvironmentVariable("Clients__RazorSecret", "secret");
-        Environment.SetEnvironmentVariable("Clients__BlazorSecret", "secret");
-        Environment.SetEnvironmentVariable("Seed__SysAdminPassword", "Password123!");
-        Environment.SetEnvironmentVariable("Seed__SysAdminEmail", "admin@sales.local");
-        Environment.SetEnvironmentVariable("Seed__TestUserPassword", "Password123!");
-        Environment.SetEnvironmentVariable("ConnectionStrings__IdentityDb", "Server=localhost;Database=dummy;");
-        Environment.SetEnvironmentVariable("ConnectionStrings__IdentityConfigDb", "Server=localhost;Database=dummy;");
-        Environment.SetEnvironmentVariable("ConnectionStrings__IdentityOperationalDb",
-            "Server=localhost;Database=dummy;");
-    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("AllowedHosts", "localhost");
 
-        _connection = new SqliteConnection("DataSource=:memory:");
-        _connection.Open();
+        builder.UseSetting("Clients:RazorClientUri", "https://localhost:5001");
+        builder.UseSetting("Clients:BlazorClientUri", "https://localhost:5002");
+        builder.UseSetting("Clients:RazorSecret", "secret");
+        builder.UseSetting("Clients:BlazorSecret", "secret");
+        builder.UseSetting("Seed:SysAdminPassword", "Password123!");
+        builder.UseSetting("Seed:SysAdminEmail", "admin@sales.local");
+        builder.UseSetting("Seed:TestUserPassword", "Password123!");
+        builder.UseSetting("ConnectionStrings:IdentityDb", "Server=localhost;Database=dummy;");
+        builder.UseSetting("ConnectionStrings:IdentityConfigDb", "Server=localhost;Database=dummy;");
+        builder.UseSetting("ConnectionStrings:IdentityOperationalDb",
+            "Server=localhost;Database=dummy;");
 
         builder.ConfigureLogging(logging => logging.ClearProviders());
 
         builder.ConfigureTestServices(services =>
         {
+            var connection = new Lazy<SqliteConnection>(() =>
+            {
+                var database = new SqliteConnection(DatabaseConnectionString);
+                database.Open();
+                return database;
+            });
+            services.AddSingleton(_ => connection.Value);
+
             // Remove existing health checks to avoid duplicates
             var healthCheckDescriptors = services.Where(d => d.ServiceType == typeof(HealthCheckRegistration)).ToList();
             foreach (ServiceDescriptor descriptor in healthCheckDescriptors) services.Remove(descriptor);
@@ -81,14 +83,14 @@ public class AdminWebFactory : WebApplicationFactory<Program>
                 services.FirstOrDefault(d => d.ServiceType == typeof(ConfigurationStoreOptions));
             if (configStoreOptions?.ImplementationInstance is ConfigurationStoreOptions configOptions)
                 configOptions.ConfigureDbContext = b => b
-                    .UseSqlite(_connection)
+                    .UseSqlite(connection.Value)
                     .AddInterceptors(ConfigurationCommands);
 
             ServiceDescriptor? opStoreOptions =
                 services.FirstOrDefault(d => d.ServiceType == typeof(OperationalStoreOptions));
             if (opStoreOptions?.ImplementationInstance is OperationalStoreOptions opOptions)
                 opOptions.ConfigureDbContext = b => b
-                    .UseSqlite(_connection)
+                    .UseSqlite(connection.Value)
                     .AddInterceptors(PersistedGrantCommands);
 
             // Remove ApplicationDbContext to re-register it
@@ -99,7 +101,7 @@ public class AdminWebFactory : WebApplicationFactory<Program>
             services.AddScoped<ApplicationDbContext>(sp =>
             {
                 var optionsBuilder = new DbContextOptionsBuilder<ApplicationDbContext>();
-                optionsBuilder.UseSqlite(_connection);
+                optionsBuilder.UseSqlite(sp.GetRequiredService<SqliteConnection>());
                 return new ApplicationDbContext(optionsBuilder.Options);
             });
 
@@ -125,26 +127,15 @@ public class AdminWebFactory : WebApplicationFactory<Program>
 
     protected override IHost CreateHost(IHostBuilder builder)
     {
-        // Program.cs unconditionally seeds the SysAdmin role/user (in every environment,
-        // including "Testing") as part of its top-level startup code, which runs inside
-        // base.CreateHost(builder) below (host.Start() executes Program's Main via the
-        // WebApplicationFactory/DeferredHostBuilder mechanism). That means the ApplicationDbContext
-        // schema must already exist on the shared SQLite connection *before* base.CreateHost is
-        // called, or the seed step fails with "no such table: AspNetRoles". Create it directly
-        // against the connection here, independent of the DI container that base.CreateHost builds.
-        DbContextOptions<ApplicationDbContext> bootstrapOptions =
-            new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(_connection).Options;
-        using (var bootstrapDb = new ApplicationDbContext(bootstrapOptions)) bootstrapDb.Database.EnsureCreated();
-
         IHost host = base.CreateHost(builder);
-
         using IServiceScope scope = host.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Database.EnsureCreated();
 
-        // EnsureCreated() short-circuits when any table already exists. All contexts share
-        // this test-only SQLite connection, so create the other two models explicitly.
-        CreateTablesForSharedConnection(scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>());
-        CreateTablesForSharedConnection(scope.ServiceProvider.GetRequiredService<PersistedGrantDbContext>());
+        // A restart reuses the complete schema kept alive by the test's anchor connection.
+        if (scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Database.EnsureCreated())
+        {
+            CreateTablesForSharedConnection(scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>());
+            CreateTablesForSharedConnection(scope.ServiceProvider.GetRequiredService<PersistedGrantDbContext>());
+        }
 
         return host;
     }
@@ -154,12 +145,6 @@ public class AdminWebFactory : WebApplicationFactory<Program>
         var creator = (RelationalDatabaseCreator)
             context.Database.GetService<IDatabaseCreator>();
         creator.CreateTables();
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        base.Dispose(disposing);
-        if (disposing) _connection?.Dispose();
     }
 
     private static void RemoveDbContext<TDbContext>(IServiceCollection services) where TDbContext : DbContext
@@ -190,6 +175,11 @@ public sealed class ConfigurationDbCommandCounter : DbCommandInterceptor
     private readonly List<string> _commands = new();
     private readonly List<RowCounter> _selectRowCounters = new();
     private int _readCount;
+    private readonly AsyncLocal<ConfigurationDbCommandCounter?> _capture = new();
+
+    // EF pools contexts, so isolate observations by the async operation using them.
+    public ConfigurationDbCommandCounter BeginCapture() => _capture.Value = new();
+    private ConfigurationDbCommandCounter Current => _capture.Value ?? this;
 
     public IReadOnlyList<string> Commands
     {
@@ -231,7 +221,7 @@ public sealed class ConfigurationDbCommandCounter : DbCommandInterceptor
         CommandEventData eventData,
         InterceptionResult<DbDataReader> result)
     {
-        CountRead(command);
+        Current.CountRead(command);
         return result;
     }
 
@@ -241,7 +231,7 @@ public sealed class ConfigurationDbCommandCounter : DbCommandInterceptor
         InterceptionResult<DbDataReader> result,
         CancellationToken cancellationToken = default)
     {
-        CountRead(command);
+        Current.CountRead(command);
         return ValueTask.FromResult(result);
     }
 
@@ -250,7 +240,7 @@ public sealed class ConfigurationDbCommandCounter : DbCommandInterceptor
         CommandExecutedEventData eventData,
         DbDataReader result)
     {
-        return WrapSelectReader(command, result);
+        return Current.WrapSelectReader(command, result);
     }
 
     public override ValueTask<DbDataReader> ReaderExecutedAsync(
@@ -259,7 +249,7 @@ public sealed class ConfigurationDbCommandCounter : DbCommandInterceptor
         DbDataReader result,
         CancellationToken cancellationToken = default)
     {
-        return ValueTask.FromResult(WrapSelectReader(command, result));
+        return ValueTask.FromResult(Current.WrapSelectReader(command, result));
     }
 
     public override InterceptionResult<int> NonQueryExecuting(
@@ -267,7 +257,7 @@ public sealed class ConfigurationDbCommandCounter : DbCommandInterceptor
         CommandEventData eventData,
         InterceptionResult<int> result)
     {
-        Record(command);
+        Current.Record(command);
         return result;
     }
 
@@ -277,7 +267,7 @@ public sealed class ConfigurationDbCommandCounter : DbCommandInterceptor
         InterceptionResult<int> result,
         CancellationToken cancellationToken = default)
     {
-        Record(command);
+        Current.Record(command);
         return ValueTask.FromResult(result);
     }
 

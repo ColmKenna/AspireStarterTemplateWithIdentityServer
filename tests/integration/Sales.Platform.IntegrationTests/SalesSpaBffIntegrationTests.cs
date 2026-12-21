@@ -76,7 +76,7 @@ public sealed class SalesSpaBffIntegrationTests
         });
 
     [Fact]
-    public async Task BffUserEndpoint_ReturnsAnonymousStateAndCsrfToken_WithNoStore()
+    public async Task Should_ReturnAnonymousStateAndCsrfTokenWithNoStore_When_BffUserEndpoint()
     {
         await using WebApplicationFactory<SalesSpaBffEntryPoint> factory = CreateBffFactory();
         using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -98,7 +98,7 @@ public sealed class SalesSpaBffIntegrationTests
     }
 
     [Fact]
-    public async Task ProxiedApiRoute_WithoutCsrfHeader_ReturnsBadRequest()
+    public async Task Should_ReturnBadRequest_When_ProxiedApiRouteWithoutCsrfHeader()
     {
         await using WebApplicationFactory<SalesSpaBffEntryPoint> factory = CreateBffFactory();
         using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -112,7 +112,7 @@ public sealed class SalesSpaBffIntegrationTests
     }
 
     [Fact]
-    public async Task LogoutPost_WithoutAntiforgeryToken_ReturnsBadRequest()
+    public async Task Should_ReturnBadRequest_When_LogoutPostWithoutAntiforgeryToken()
     {
         await using WebApplicationFactory<SalesSpaBffEntryPoint> factory = CreateBffFactory();
         using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -125,63 +125,6 @@ public sealed class SalesSpaBffIntegrationTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
-    [Fact]
-    public async Task Login_WithExternalReturnUrl_RejectsOpenRedirect()
-    {
-        await using WebApplicationFactory<SalesSpaBffEntryPoint> factory = CreateBffFactory();
-        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            BaseAddress = new Uri("https://localhost:7204"),
-            AllowAutoRedirect = false
-        });
-
-        // External OIDC authority is unreachable in isolated unit test, or throws HttpRequestException when fetching discovery.
-        // We assert it never redirects to evil.example even if discovery fails or succeeds.
-        try
-        {
-            using HttpResponseMessage response = await client.GetAsync("/bff/login?returnUrl=https://evil.example");
-            if (response.Headers.Location is not null)
-                Assert.DoesNotContain("evil.example", response.Headers.Location.ToString(), StringComparison.OrdinalIgnoreCase);
-        }
-        catch (HttpRequestException)
-        {
-            // Expected when IdentityServer at https://localhost:7201 is not running during isolated test execution.
-        }
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("orders")]
-    [InlineData("https://evil.example")]
-    [InlineData("http://evil.example/path")]
-    [InlineData("javascript:alert(1)")]
-    [InlineData("//example.com")]
-    [InlineData("///example.com")]
-    [InlineData("/\\example.com")]
-    [InlineData("/\t/example.com")]
-    [InlineData("/\r/example.com")]
-    [InlineData("/\n/example.com")]
-    [InlineData("/\0/example.com")]
-    [InlineData("/\x7F/example.com")]
-    [InlineData("/orders\t")]
-    [InlineData("/orders\r\nLocation: https://evil.example")]
-    [InlineData("/orders?q=\x1F")]
-    public void IsSafeLocalUrl_RejectsUnsafeOrControlCharacterUrls(string? returnUrl)
-    {
-        Assert.False(LocalUrlValidator.IsSafeLocalUrl(returnUrl));
-    }
-
-    [Theory]
-    [InlineData("/")]
-    [InlineData("/orders")]
-    [InlineData("/orders?page=2#top")]
-    [InlineData("/orders?q=hello%20world&next=%2Fcheckout")]
-    public void IsSafeLocalUrl_AcceptsValidLocalUrls(string returnUrl)
-    {
-        Assert.True(LocalUrlValidator.IsSafeLocalUrl(returnUrl));
-    }
-
     [Theory]
     [InlineData("/bff/login?returnUrl=/%09/example.com", "/")]
     [InlineData("/bff/login?returnUrl=/%0D/example.com", "/")]
@@ -192,7 +135,7 @@ public sealed class SalesSpaBffIntegrationTests
     [InlineData("/bff/login?returnUrl=/", "/")]
     [InlineData("/bff/login?returnUrl=/orders", "/orders")]
     [InlineData("/bff/login?returnUrl=%2Forders%3Fpage%3D2%23top", "/orders?page=2#top")]
-    public async Task Login_SanitizesReturnUrlBeforeIssuingChallenge(string requestUri, string expectedRedirectUri)
+    public async Task Should_SanitizeReturnUrlBeforeIssuingChallenge_When_Login(string requestUri, string expectedRedirectUri)
     {
         CapturingAuthenticationService authService = new();
         await using WebApplicationFactory<SalesSpaBffEntryPoint> factory = CreateBffFactory().WithWebHostBuilder(builder =>
@@ -214,7 +157,7 @@ public sealed class SalesSpaBffIntegrationTests
     }
 
     [Fact]
-    public async Task AuthenticatedUser_PublicReadRoutes_SkipTokenLookupAndStripAuthAndCookieHeaders()
+    public async Task Should_SkipTokenLookupAndStripAuthAndCookieHeaders_When_AuthenticatedUserWithPublicReadRoutes()
     {
         var tokenManager = new SpyUserTokenManager();
         var downstreamHandler = new CapturingForwarderHttpHandler();
@@ -256,7 +199,7 @@ public sealed class SalesSpaBffIntegrationTests
     }
 
     [Fact]
-    public async Task AuthenticatedUser_ProtectedRoutes_InvokeTokenLookupAndAttachBearerWithoutCookie()
+    public async Task Should_InvokeTokenLookupAndAttachBearerWithoutCookie_When_AuthenticatedUserWithProtectedRoutes()
     {
         var tokenManager = new SpyUserTokenManager();
         var downstreamHandler = new CapturingForwarderHttpHandler();
@@ -302,7 +245,7 @@ public sealed class SalesSpaBffIntegrationTests
     [Theory]
     [InlineData("/assets/index-DZFJP04a.js", "text/javascript")]
     [InlineData("/assets/index-B9A6IieI.css", "text/css")]
-    public async Task Production_HashedSpaAssets_ReturnCompressedBodyAndImmutableCacheHeaders(
+    public async Task Should_ReturnCompressedBodyAndImmutableCacheHeaders_When_ProductionHashedSpaAssets(
         string assetPath,
         string expectedMediaType)
     {
@@ -340,7 +283,7 @@ public sealed class SalesSpaBffIntegrationTests
     }
 
     [Fact]
-    public async Task Production_HashedSpaAsset_WithGzipAcceptEncoding_ReturnsGzipCompressedBody()
+    public async Task Should_ReturnGzipCompressedBody_When_ProductionHashedSpaAssetWithGzipAcceptEncoding()
     {
         using TemporarySpaWebRoot webRoot = new();
         await using WebApplicationFactory<SalesSpaBffEntryPoint> factory = CreateProductionBffFactory(webRoot.RootPath);
@@ -370,7 +313,7 @@ public sealed class SalesSpaBffIntegrationTests
     [Theory]
     [InlineData("/")]
     [InlineData("/orders/42")]
-    public async Task Production_IndexAndFallbackRoutes_ReturnNoCache(string route)
+    public async Task Should_ReturnNoCache_When_ProductionIndexAndFallbackRoutes(string route)
     {
         using TemporarySpaWebRoot webRoot = new();
         await using WebApplicationFactory<SalesSpaBffEntryPoint> factory = CreateProductionBffFactory(webRoot.RootPath);
@@ -390,7 +333,7 @@ public sealed class SalesSpaBffIntegrationTests
     }
 
     [Fact]
-    public async Task Production_BffUserEndpoint_RemainsUncompressedWithNoStore()
+    public async Task Should_RemainUncompressedWithNoStore_When_ProductionWithBffUserEndpoint()
     {
         using TemporarySpaWebRoot webRoot = new();
         await using WebApplicationFactory<SalesSpaBffEntryPoint> factory = CreateProductionBffFactory(webRoot.RootPath);
@@ -410,7 +353,7 @@ public sealed class SalesSpaBffIntegrationTests
     }
 
     [Fact]
-    public async Task Production_ApiEndpoint_RemainsUncompressed()
+    public async Task Should_RemainUncompressed_When_ProductionWithApiEndpoint()
     {
         using TemporarySpaWebRoot webRoot = new();
         await using WebApplicationFactory<SalesSpaBffEntryPoint> factory = CreateProductionBffFactory(webRoot.RootPath);
@@ -448,6 +391,7 @@ public sealed class SalesSpaBffIntegrationTests
 
     private sealed class CapturingAuthenticationService : IAuthenticationService
     {
+        public List<string?> SignedOut { get; } = [];
         public string? LastChallengeRedirectUri { get; private set; }
 
         public Task<AuthenticateResult> AuthenticateAsync(HttpContext context, string? scheme) =>
@@ -466,8 +410,12 @@ public sealed class SalesSpaBffIntegrationTests
         public Task SignInAsync(HttpContext context, string? scheme, ClaimsPrincipal principal, AuthenticationProperties? properties) =>
             Task.CompletedTask;
 
-        public Task SignOutAsync(HttpContext context, string? scheme, AuthenticationProperties? properties) =>
-            Task.CompletedTask;
+        public Task SignOutAsync(HttpContext context, string? scheme, AuthenticationProperties? properties)
+        {
+            Assert.Equal("/", properties?.RedirectUri);
+            SignedOut.Add(scheme);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class TemporarySpaWebRoot : IDisposable
@@ -540,6 +488,7 @@ public sealed class SalesSpaBffIntegrationTests
 
     private sealed class SpyUserTokenManager : IUserTokenManager
     {
+        public bool FailLookup { get; init; }
         public const string IssuedAccessToken = "test-access-token";
 
         private int _getAccessTokenCallCount;
@@ -552,6 +501,7 @@ public sealed class SalesSpaBffIntegrationTests
             CancellationToken ct = default)
         {
             Interlocked.Increment(ref _getAccessTokenCallCount);
+            if (FailLookup) return Task.FromResult<TokenResult<UserToken>>(TokenResult.Failure("unavailable", "No token"));
 
             UserToken token = new()
             {
@@ -581,6 +531,8 @@ public sealed class SalesSpaBffIntegrationTests
 
         protected override Task<AuthenticateResult> HandleAuthenticateAsync()
         {
+            if (Request.Headers.ContainsKey("X-Test-Anonymous"))
+                return Task.FromResult(AuthenticateResult.NoResult());
             ClaimsIdentity identity = new(
                 [
                     new Claim("sub", "alice"),
@@ -625,5 +577,75 @@ public sealed class SalesSpaBffIntegrationTests
                 Content = JsonContent.Create(new { ok = true })
             });
         }
+    }
+
+    [Fact]
+    public async Task Should_ReturnUserAndCsrfToken_When_AuthenticatedSession()
+    {
+        await using var factory = CreateAuthenticatedProxyBffFactory(new(), new());
+        using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        var user = await client.GetFromJsonAsync<BffUserPayload>("/bff/user");
+        Assert.True(user!.IsAuthenticated);
+        Assert.Equal("alice", user.Sub);
+        Assert.Equal("Alice", user.Name);
+        Assert.NotEmpty(user.CsrfToken);
+    }
+
+    [Fact]
+    public async Task Should_SignOutCookiesAndOidc_When_LogoutWithValidAntiforgery()
+    {
+        var auth = new CapturingAuthenticationService();
+        await using var root = CreateBffFactory();
+        await using var factory = root.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddSingleton<IAuthenticationService>(auth)));
+        using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        var session = await client.GetFromJsonAsync<BffUserPayload>("/bff/user");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/bff/logout");
+        request.Headers.Add("X-CSRF-TOKEN", session!.CsrfToken);
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(["Cookies", "OpenIdConnect"], auth.SignedOut);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/orders", 401, 403)]
+    [InlineData("/bff/user", 401, 403)]
+    [InlineData("/orders", 302, 302)]
+    public async Task Should_RedirectOnlyHtmlRequests_When_CookieChallenges(string path, int login, int denied)
+    {
+        await using var factory = CreateBffFactory();
+        foreach (bool forbid in new[] { false, true })
+        {
+            using var scope = factory.Services.CreateScope();
+            var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+            context.Request.Path = path;
+            context.Request.Scheme = "https";
+            context.Request.Host = new HostString("localhost");
+            if (forbid) await context.ForbidAsync("Cookies");
+            else await context.ChallengeAsync("Cookies");
+            Assert.Equal(forbid ? denied : login, context.Response.StatusCode);
+            Assert.Equal(login == 302, context.Response.Headers.ContainsKey("Location"));
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_NotAttachCredentials_When_ProxyWithoutToken(bool anonymous)
+    {
+        var manager = new SpyUserTokenManager { FailLookup = true };
+        var downstream = new CapturingForwarderHttpHandler();
+        await using var factory = CreateAuthenticatedProxyBffFactory(manager, downstream);
+        using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/orders");
+        request.Headers.Add("X-CSRF", "1");
+        request.Headers.Add("Cookie", "session=test");
+        if (anonymous) request.Headers.Add("X-Test-Anonymous", "1");
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(anonymous ? 0 : 1, manager.GetAccessTokenCallCount);
+        var captured = Assert.Single(downstream.DrainRequests());
+        Assert.Null(captured.Authorization);
+        Assert.False(captured.HasCookieHeader);
     }
 }

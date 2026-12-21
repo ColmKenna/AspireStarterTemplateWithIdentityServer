@@ -44,7 +44,7 @@ public class ClientListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientsAsync_FilterMatchesClientName_ReturnsOnlyMatchingClient()
+    public async Task Should_ReturnOnlyMatchingClient_When_GetClientsFilteringByClientName()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(MakeClient(tag, "alpha"), MakeClient(tag, "beta"));
@@ -62,7 +62,7 @@ public class ClientListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientsAsync_FilterMatchesClientId_ReturnsOnlyMatchingClient()
+    public async Task Should_ReturnOnlyMatchingClient_When_GetClientsFilteringByClientId()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(MakeClient(tag, "gamma"), MakeClient(tag, "delta"));
@@ -80,7 +80,7 @@ public class ClientListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientsAsync_FilterIsCaseInsensitive_ReturnsMatch()
+    public async Task Should_ReturnMatch_When_GetClientsWithFilterIsCaseInsensitive()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(MakeClient(tag, "epsilon"));
@@ -97,27 +97,32 @@ public class ClientListServiceTests : IClassFixture<AdminWebFactory>
         });
     }
 
-    [Fact]
-    public async Task GetClientsAsync_NoFilter_ReturnsClientsOrderedByName()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Should_ReturnClientsOrderedByName_When_GetClientsWithNoFilter(string? filter)
     {
         string tag = Guid.NewGuid().ToString("N");
-        await SeedAsync(MakeClient(tag, "zeta"), MakeClient(tag, "alpha2"));
+        var first = MakeClient(tag, "alpha2");
+        var tied = MakeClient(tag, "beta");
+        tied.ClientName = first.ClientName;
+        await SeedAsync(MakeClient(tag, "zeta"), tied, first);
 
         await _factory.RunInScopeAsync(async sp =>
         {
             IClientListService service = sp.GetRequiredService<IClientListService>();
 
             ListResult<ClientListItem> result =
-                await service.GetClientsAsync(new ListQuery(tag, Pagination.From(1, 10)));
+                await service.GetClientsAsync(new ListQuery(filter, Pagination.From(1, 200)));
 
-            Assert.Equal(2, result.Items.Count);
-            Assert.True(
-                string.Compare(result.Items[0].ClientName, result.Items[1].ClientName, StringComparison.Ordinal) <= 0);
+            Assert.Equal([first.ClientId, tied.ClientId, $"{tag}-client-zeta"],
+                result.Items.Select(x => x.ClientId.ToString()).Where(id => id.StartsWith(tag, StringComparison.Ordinal)));
         });
     }
 
     [Fact]
-    public async Task GetClientsAsync_Pagination_ReturnsCorrectPageAndTotalCount()
+    public async Task Should_ReturnCorrectPageAndTotalCount_When_GetClientsWithPagination()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(
@@ -138,7 +143,7 @@ public class ClientListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientsAsync_ClientDisabled_MapsEnabledFalse()
+    public async Task Should_MapEnabledFalse_When_GetClientsWithClientDisabled()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(MakeClient(tag, "off", false));
@@ -159,7 +164,7 @@ public class ClientListServiceTests : IClassFixture<AdminWebFactory>
     [InlineData("client_credentials", "Client Credentials")]
     [InlineData("hybrid", "Hybrid")]
     [InlineData("implicit", "Implicit")]
-    public async Task GetClientsAsync_DerivesClientTypeFromGrantType(string grantType, string expectedType)
+    public async Task Should_DeriveClientTypeFromGrantType_When_GetClients(string grantType, string expectedType)
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(MakeClient(tag, "type", grantType: grantType));
@@ -183,7 +188,7 @@ public class ClientListServiceTests : IClassFixture<AdminWebFactory>
         client.AllowedGrantTypes.Add(new ClientGrantType { GrantType = "client_credentials" });
         await SeedAsync(client);
 
-        _factory.ConfigurationCommands.Reset();
+        var capture = _factory.ConfigurationCommands.BeginCapture();
 
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -194,11 +199,11 @@ public class ClientListServiceTests : IClassFixture<AdminWebFactory>
             Assert.Equal("Authorization Code", Assert.Single(result.Items).ClientType);
         });
 
-        Assert.Equal(2, _factory.ConfigurationCommands.ReadCount);
+        Assert.Equal(2, capture.ReadCount);
     }
 
     [Fact]
-    public async Task GetClientsAsync_NoMatchingClients_ReturnsEmptyResultWithZeroTotalCount()
+    public async Task Should_ReturnEmptyResultWithZeroTotalCount_When_GetClientsWithNoMatchingClients()
     {
         string tag = Guid.NewGuid().ToString("N");
 

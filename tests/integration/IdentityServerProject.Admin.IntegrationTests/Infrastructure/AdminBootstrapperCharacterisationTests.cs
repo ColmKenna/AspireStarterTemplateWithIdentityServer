@@ -1,3 +1,5 @@
+using Moq;
+using Microsoft.EntityFrameworkCore;
 using IdentityServerProject.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -25,7 +27,7 @@ public class AdminBootstrapperCharacterisationTests : IClassFixture<AdminWebFact
     }
 
     [Fact]
-    public async Task BootstrapSysAdminAsync_WithBootstrapKeys_CreatesConfirmedSysAdmin()
+    public async Task Should_CreateConfirmedSysAdmin_When_BootstrapSysAdminWithBootstrapKeys()
     {
         string email = UniqueEmail("primary");
 
@@ -47,7 +49,7 @@ public class AdminBootstrapperCharacterisationTests : IClassFixture<AdminWebFact
     }
 
     [Fact]
-    public async Task BootstrapSysAdminAsync_WithOnlyLegacySeedKeys_FallsBackToThem()
+    public async Task Should_FallBackToThem_When_BootstrapSysAdminWithOnlyLegacySeedKeys()
     {
         string email = UniqueEmail("legacy");
 
@@ -63,21 +65,21 @@ public class AdminBootstrapperCharacterisationTests : IClassFixture<AdminWebFact
     [InlineData(null, ValidPassword)]
     [InlineData("missing-password@sales.local", null)]
     [InlineData("   ", ValidPassword)]
-    public async Task BootstrapSysAdminAsync_WithMissingCredentials_CreatesNothing(string? email, string? password)
+    public async Task Should_CreateNothing_When_BootstrapSysAdminWithMissingCredentials(string? email, string? password)
     {
-        // The legacy Seed:* keys are blanked so the AdminWebFactory environment cannot supply them.
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        int usersBefore = await db.Users.CountAsync();
+
         await AdminBootstrapper.BootstrapSysAdminAsync(_factory.Services, Configuration(
             ("AdminBootstrap:Email", email),
-            ("AdminBootstrap:Password", password),
-            ("Seed:SysAdminEmail", null),
-            ("Seed:SysAdminPassword", null)));
+            ("AdminBootstrap:Password", password)));
 
-        if (!string.IsNullOrWhiteSpace(email))
-            Assert.Null(await FindUserAsync(email));
+        Assert.Equal(usersBefore, await db.Users.CountAsync());
     }
 
     [Fact]
-    public async Task BootstrapSysAdminAsync_WhenUserExists_LeavesCredentialsAndRolesUnchanged()
+    public async Task Should_LeaveCredentialsAndRolesUnchanged_When_BootstrapSysAdminWithUserExists()
     {
         string email = UniqueEmail("existing");
         using (IServiceScope scope = _factory.Services.CreateScope())
@@ -101,7 +103,7 @@ public class AdminBootstrapperCharacterisationTests : IClassFixture<AdminWebFact
     }
 
     [Fact]
-    public async Task BootstrapSysAdminAsync_WithPasswordRejectedByIdentity_CreatesNoUser()
+    public async Task Should_CreateNoUser_When_BootstrapSysAdminWithPasswordRejectedByIdentity()
     {
         string email = UniqueEmail("weak");
 
@@ -113,7 +115,7 @@ public class AdminBootstrapperCharacterisationTests : IClassFixture<AdminWebFact
     }
 
     [Fact]
-    public async Task BootstrapSysAdminAsync_WhenRoleIsMissing_CreatesIt()
+    public async Task Should_CreateIt_When_BootstrapSysAdminWithRoleIsMissing()
     {
         using (IServiceScope scope = _factory.Services.CreateScope())
         {
@@ -137,13 +139,10 @@ public class AdminBootstrapperCharacterisationTests : IClassFixture<AdminWebFact
     }
 
     [Fact]
-    public async Task BootstrapSysAdminAsync_WhenRoleAssignmentFails_RemovesTheUserSoBootstrapCanBeRetried()
+    public async Task Should_RemoveTheUserSoBootstrapCanBeRetried_When_BootstrapSysAdminWithRoleAssignmentFails()
     {
         string email = UniqueEmail("role-failure");
-        // A fresh base factory: AdminWebFactory.ConfigureWebHost replaces its SQLite connection, so
-        // deriving from the shared fixture would swap the connection under the other tests.
-        using var baseFactory = new AdminWebFactory();
-        using WebApplicationFactory<Program> failingFactory = baseFactory.WithWebHostBuilder(builder =>
+        using WebApplicationFactory<Program> failingFactory = _factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
                 services.AddScoped<UserManager<ApplicationUser>, RoleAssignmentFailingUserManager>()));
 
@@ -186,5 +185,37 @@ public class AdminBootstrapperCharacterisationTests : IClassFixture<AdminWebFact
         using IServiceScope scope = _factory.Services.CreateScope();
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         return await userManager.FindByEmailAsync(email);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_LogRoleCreationOrRollbackFailure_When_Bootstrap(bool roleCreationFails)
+    {
+        var roles = new Mock<RoleManager<IdentityRole>>(new Mock<IRoleStore<IdentityRole>>().Object,
+            null!, null!, null!, null!);
+        var users = new Mock<UserManager<ApplicationUser>>(new Mock<IUserStore<ApplicationUser>>().Object,
+            null!, null!, null!, null!, null!, null!, null!, null!);
+        var error = IdentityResult.Failed(new IdentityError { Description = "store failed" });
+        roles.Setup(r => r.RoleExistsAsync(Config.SysAdminRole)).ReturnsAsync(!roleCreationFails);
+        roles.Setup(r => r.CreateAsync(It.IsAny<IdentityRole>())).ReturnsAsync(error);
+        users.Setup(m => m.CreateAsync(It.IsAny<ApplicationUser>(), ValidPassword)).ReturnsAsync(IdentityResult.Success);
+        users.Setup(m => m.AddToRoleAsync(It.IsAny<ApplicationUser>(), Config.SysAdminRole)).ReturnsAsync(error);
+        users.Setup(m => m.DeleteAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(error);
+        var log = new Mock<ILogger>();
+        var loggerFactory = new Mock<ILoggerFactory>();
+        loggerFactory.Setup(f => f.CreateLogger(It.IsAny<string>())).Returns(log.Object);
+        await using var services = new ServiceCollection().AddSingleton(roles.Object).AddSingleton(users.Object)
+            .AddSingleton(loggerFactory.Object).BuildServiceProvider();
+
+        await AdminBootstrapper.BootstrapSysAdminAsync(services, Configuration(
+            ("AdminBootstrap:Email", UniqueEmail("failed")), ("AdminBootstrap:Password", ValidPassword)));
+
+        var calls = roleCreationFails ? Times.Never() : Times.Once();
+        users.Verify(m => m.CreateAsync(It.IsAny<ApplicationUser>(), ValidPassword), calls);
+        users.Verify(m => m.DeleteAsync(It.IsAny<ApplicationUser>()), calls);
+        string expected = roleCreationFails ? "failed to create role" : "could not remove partially created user";
+        Assert.Contains(log.Invocations, i => i.Method.Name == "Log" && Equals(i.Arguments[0], LogLevel.Error)
+            && i.Arguments[2].ToString()!.Contains(expected, StringComparison.Ordinal));
     }
 }

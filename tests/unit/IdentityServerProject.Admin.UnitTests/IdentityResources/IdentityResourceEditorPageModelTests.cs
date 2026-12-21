@@ -24,7 +24,7 @@ public class IdentityResourceEditorPageModelTests
     };
 
     [Fact]
-    public async Task OnPostSaveAsync_InvalidModelState_ReloadsEditorWithoutUpdating()
+    public async Task Should_ReloadEditorWithoutUpdating_When_OnPostSaveInvalidModelState()
     {
         var service = new Mock<IIdentityResourceEditorService>();
         service.Setup(s => s.GetForEditAsync(ScopeName.Create("profile"), It.IsAny<CancellationToken>()))
@@ -37,13 +37,11 @@ public class IdentityResourceEditorPageModelTests
         Assert.IsType<PageResult>(result);
         Assert.Equal("Profile", model.Editor.DisplayName);
         Assert.Null(model.Input.DisplayName);
-        service.Verify(s => s.UpdateBasicsAsync(
-            It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<bool>(),
-            It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+        service.Verify(s => s.UpdateBasicsAsync(It.IsAny<UpdateIdentityResourceBasicsCommand>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task OnPostRemoveClaimAsync_ProtectedResource_ReloadsEditorAndShowsServiceReason()
+    public async Task Should_ReloadEditorAndShowServiceReason_When_OnPostRemoveClaimWithProtectedResource()
     {
         var service = new Mock<IIdentityResourceEditorService>();
         service.Setup(s =>
@@ -75,50 +73,50 @@ public class IdentityResourceEditorPageModelTests
     // enforced by IdentityResourceEditorService.RemoveClaimCoreAsync, which is what actually
     // refuses — a locked chip is an affordance, not the guard.
 
-    private static EditModel ModelFor(IdentityResourceEditorModel editor)
+    private static async Task<EditModel> ModelForAsync(IdentityResourceEditorModel editor)
     {
         var service = new Mock<IIdentityResourceEditorService>();
         service.Setup(s => s.GetForEditAsync(ScopeName.Create(editor.Name), It.IsAny<CancellationToken>()))
             .ReturnsAsync(editor);
         var model = new EditModel(service.Object) { Name = editor.Name };
-        model.OnGetAsync(CancellationToken.None).GetAwaiter().GetResult();
+        await model.OnGetAsync(CancellationToken.None);
         return model;
     }
 
     [Fact]
-    public void ClaimChips_OrdinaryClaimOnUnprotectedResource_IsRemovable()
+    public async Task Should_BeRemovable_When_ClaimChipsWithOrdinaryClaimOnUnprotectedResource()
     {
-        ScopeChipItem chip = Assert.Single(ModelFor(Editor()).ClaimChips);
+        ScopeChipItem chip = Assert.Single((await ModelForAsync(Editor())).ClaimChips);
 
         Assert.Equal("name", chip.Text);
         Assert.False(chip.IsLocked);
     }
 
     [Fact]
-    public void ClaimChips_InvariantClaim_IsLockedWithThePolicysOwnMessage()
+    public async Task Should_BeLockedWithThePolicysOwnMessage_When_ClaimChipsInvariantClaim()
     {
         IdentityResourceEditorModel editor = Editor();
         editor.Name = "openid";
         editor.UserClaims = new List<string> { "sub" };
 
-        ScopeChipItem chip = Assert.Single(ModelFor(editor).ClaimChips);
+        ScopeChipItem chip = Assert.Single((await ModelForAsync(editor)).ClaimChips);
 
         Assert.True(chip.IsLocked);
         Assert.Equal(BuiltInIdentityResourcePolicy.InvariantClaimMessage("openid", "sub"), chip.LockReason);
     }
 
     [Fact]
-    public void ClaimChips_ProtectedResource_LocksEveryClaim()
+    public async Task Should_LockEveryClaim_When_ClaimChipsWithProtectedResource()
     {
         IdentityResourceEditorModel editor = Editor();
         editor.IsProtected = true;
         editor.UserClaims = new List<string> { "name", "email" };
 
-        Assert.All(ModelFor(editor).ClaimChips, chip => Assert.True(chip.IsLocked));
+        Assert.All((await ModelForAsync(editor)).ClaimChips, chip => Assert.True(chip.IsLocked));
     }
 
     [Fact]
-    public void ClaimChips_InvariantClaimBeatsTheGeneralProtectedReason()
+    public async Task Should_PreferInvariantClaimReasonOverGeneralProtection_When_RenderingClaimChips()
     {
         // Ordering matters: "openid needs sub" is more useful than "this resource is protected",
         // and the service reports them in the same order.
@@ -127,7 +125,7 @@ public class IdentityResourceEditorPageModelTests
         editor.IsProtected = true;
         editor.UserClaims = new List<string> { "sub" };
 
-        ScopeChipItem chip = Assert.Single(ModelFor(editor).ClaimChips);
+        ScopeChipItem chip = Assert.Single((await ModelForAsync(editor)).ClaimChips);
 
         Assert.Contains("required by", chip.LockReason);
         Assert.DoesNotContain("cannot be modified", chip.LockReason);
@@ -137,7 +135,7 @@ public class IdentityResourceEditorPageModelTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task OnPostAddClaimAsync_EmptyClaimType_ReturnsPageWithModelStateError(string? claimType)
+    public async Task Should_ReturnPageWithModelStateError_When_OnPostAddClaimWithEmptyClaimType(string? claimType)
     {
         var service = new Mock<IIdentityResourceEditorService>();
         service.Setup(s => s.GetForEditAsync(ScopeName.Create("profile"), It.IsAny<CancellationToken>()))
@@ -162,7 +160,7 @@ public class IdentityResourceEditorPageModelTests
     }
 
     [Fact]
-    public async Task OnPostAddClaimAsync_TooLongClaimType_ReturnsPageWithModelStateError()
+    public async Task Should_ReturnPageWithModelStateError_When_OnPostAddClaimTooLongClaimType()
     {
         var service = new Mock<IIdentityResourceEditorService>();
         service.Setup(s => s.GetForEditAsync(ScopeName.Create("profile"), It.IsAny<CancellationToken>()))
@@ -185,7 +183,7 @@ public class IdentityResourceEditorPageModelTests
     }
 
     [Fact]
-    public async Task OnPostAddClaimAsync_ValidClaimType_CallsServiceAndRedirects()
+    public async Task Should_CallServiceAndRedirect_When_OnPostAddClaimWithValidClaimType()
     {
         var service = new Mock<IIdentityResourceEditorService>();
         service.Setup(s => s.AddClaimAsync(ScopeName.Create("profile"), ClaimType.Create("email"), It.IsAny<CancellationToken>()))
@@ -201,5 +199,47 @@ public class IdentityResourceEditorPageModelTests
 
         RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(result);
         Assert.Equal("profile", redirect.RouteValues!["name"]);
+    }
+
+    [Theory]
+    [InlineData(IdentityResourceEditOutcome.Success)]
+    [InlineData(IdentityResourceEditOutcome.Protected)]
+    [InlineData(IdentityResourceEditOutcome.NotFound)]
+    public async Task Should_HandleEditorOutcome_When_SaveBasics(IdentityResourceEditOutcome outcome)
+    {
+        var service = new Mock<IIdentityResourceEditorService>();
+        var editor = Editor();
+        service.Setup(s => s.GetForEditAsync(ScopeName.Create("profile"), It.IsAny<CancellationToken>())).ReturnsAsync(editor);
+        service.Setup(s => s.UpdateBasicsAsync(It.Is<UpdateIdentityResourceBasicsCommand>(c => c.Name == ScopeName.Create("profile")),
+            It.IsAny<CancellationToken>())).ReturnsAsync(outcome switch
+            {
+                IdentityResourceEditOutcome.Success => IdentityResourceEditResult.Succeeded,
+                IdentityResourceEditOutcome.Protected => IdentityResourceEditResult.Protected("Protected"),
+                _ => IdentityResourceEditResult.NotFound
+            });
+        var page = new EditModel(service.Object) { Name = "profile" };
+        var result = await page.OnPostSaveAsync(default);
+        if (outcome == IdentityResourceEditOutcome.Success)
+            Assert.Equal("profile", Assert.IsType<RedirectToPageResult>(result).RouteValues!["name"]);
+        else if (outcome == IdentityResourceEditOutcome.NotFound)
+            Assert.IsType<NotFoundResult>(result);
+        else
+        {
+            Assert.IsType<PageResult>(result);
+            Assert.Same(editor, page.Editor);
+            Assert.Equal("Profile", page.Input.DisplayName);
+            Assert.Equal("Protected", Assert.Single(page.ModelState[""]!.Errors).ErrorMessage);
+        }
+    }
+
+    [Fact]
+    public async Task Should_BeLockedEvenOnCustomResources_When_OpenIdScope()
+    {
+        var editor = Editor();
+        editor.UserClaims.Clear();
+        editor.UserClaims.Add("openid");
+        var chip = Assert.Single((await ModelForAsync(editor)).ClaimChips);
+        Assert.True(chip.IsLocked);
+        Assert.Equal("openid", chip.Text);
     }
 }

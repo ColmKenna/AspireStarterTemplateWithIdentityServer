@@ -51,7 +51,7 @@ public class AuditLogListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetAuditLogEntriesAsync_ReturnsEntriesOrderedByTimestampDescending()
+    public async Task Should_ReturnEntriesOrderedByTimestampDescending_When_GetAuditLogEntries()
     {
         string tag = $"audit-order-{Guid.NewGuid():N}";
         await SeedAsync(new[]
@@ -72,7 +72,7 @@ public class AuditLogListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetAuditLogEntriesAsync_AppliesStructuredFiltersTogether()
+    public async Task Should_ApplyStructuredFiltersTogether_When_GetAuditLogEntries()
     {
         string tag = $"audit-filter-{Guid.NewGuid():N}";
         AuditLogEntry matching = MakeEntry(tag, "Update", $"{tag}-target", "Client", AuditOutcome.Denied,
@@ -105,8 +105,10 @@ public class AuditLogListServiceTests : IClassFixture<AdminWebFactory>
     ///     Documents the intentional change from mid-string substring matching to SARGable prefix
     ///     matching for <see cref="AuditLogFilter.ActorSubjectId" /> and <see cref="AuditLogFilter.TargetId" />.
     /// </summary>
-    [Fact]
-    public async Task GetAuditLogEntriesAsync_UsesPrefixMatchingForActorAndTarget()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_UsePrefixMatchingForActorAndTarget_When_GetAuditLogEntries(bool actor)
     {
         string tag = $"audit-partial-{Guid.NewGuid():N}";
         await SeedAsync(new[]
@@ -122,8 +124,8 @@ public class AuditLogListServiceTests : IClassFixture<AdminWebFactory>
             // Prefix match (case-insensitive) succeeds.
             ListResult<AuditLogListItem> prefixResult = await service.GetAuditLogEntriesAsync(new AuditLogFilter
             {
-                ActorSubjectId = $"{tag}-alice",
-                TargetId = $"{tag}-target"
+                ActorSubjectId = actor ? $"{tag}-alice" : null,
+                TargetId = actor ? null : $"{tag}-target"
             }, Pagination.From(1, 10));
 
             Assert.Single(prefixResult.Items);
@@ -131,8 +133,8 @@ public class AuditLogListServiceTests : IClassFixture<AdminWebFactory>
             // Mid-string substring no longer matches because leading-wildcard LIKE is disallowed.
             ListResult<AuditLogListItem> substringResult = await service.GetAuditLogEntriesAsync(new AuditLogFilter
             {
-                ActorSubjectId = "alice-admin",
-                TargetId = "target-123"
+                ActorSubjectId = actor ? "alice-admin" : null,
+                TargetId = actor ? null : "target-123"
             }, Pagination.From(1, 10));
 
             Assert.Empty(substringResult.Items);
@@ -140,7 +142,7 @@ public class AuditLogListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetAuditLogEntriesAsync_ReturnsEmptyResultWhenNoFilterMatches()
+    public async Task Should_ReturnEmptyResultWhenNoFilterMatches_When_GetAuditLogEntries()
     {
         string tag = $"audit-nomatch-{Guid.NewGuid():N}";
         await SeedAsync(new[] { MakeEntry(tag, "Update", category: "Client") });
@@ -157,7 +159,7 @@ public class AuditLogListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetAuditLogEntriesAsync_PaginatesFilteredEntries()
+    public async Task Should_PaginateFilteredEntries_When_GetAuditLogEntries()
     {
         string tag = $"audit-page-{Guid.NewGuid():N}";
         await SeedAsync(Enumerable.Range(1, 5)
@@ -183,7 +185,7 @@ public class AuditLogListServiceTests : IClassFixture<AdminWebFactory>
     [InlineData("TargetId", "IX_AuditLogEntries_TargetId_Timestamp", false)]
     [InlineData("Outcome", "IX_AuditLogEntries_Outcome_Timestamp", true)]
     [InlineData("Action", "IX_AuditLogEntries_Action_Timestamp", true)]
-    public async Task GetAuditLogEntriesAsync_FilteredQuery_UsesExpectedIndexWithoutLeadingWildcard(
+    public async Task Should_UseExpectedIndexWithoutLeadingWildcard_When_GetAuditLogEntriesWithFilteredQuery(
         string filterKind,
         string expectedIndexName,
         bool assertNoTempSort)
@@ -200,7 +202,7 @@ public class AuditLogListServiceTests : IClassFixture<AdminWebFactory>
         await _factory.RunInScopeAsync(async sp =>
         {
             ApplicationDbContext db = sp.GetRequiredService<ApplicationDbContext>();
-            DbConnection connection = db.Database.GetDbConnection();
+            await using var connection = SqlitePlanDatabase.Snapshot(db.Database.GetDbConnection());
 
             var capture = new SqlCaptureInterceptor();
             DbContextOptions<ApplicationDbContext> options = new DbContextOptionsBuilder<ApplicationDbContext>()

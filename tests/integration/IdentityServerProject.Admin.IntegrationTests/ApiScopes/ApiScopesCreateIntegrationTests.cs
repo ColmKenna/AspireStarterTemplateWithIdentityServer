@@ -1,3 +1,4 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
 using AngleSharp;
 using AngleSharp.Dom;
@@ -11,14 +12,14 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace IdentityServerProject.Admin.IntegrationTests.ApiScopes;
 
-public class ApiScopesCreateIntegrationTests : IDisposable
+public class ApiScopesCreateIntegrationTests : IClassFixture<AdminWebFactory>, IDisposable
 {
     private readonly HttpClient _client;
     private readonly AdminWebFactory _factory;
 
-    public ApiScopesCreateIntegrationTests()
+    public ApiScopesCreateIntegrationTests(AdminWebFactory factory)
     {
-        _factory = new AdminWebFactory();
+        _factory = factory;
         _client = _factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false
@@ -28,19 +29,11 @@ public class ApiScopesCreateIntegrationTests : IDisposable
     public void Dispose()
     {
         _client.Dispose();
-        _factory.Dispose();
-    }
-
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string html = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(m => m.Content(html));
     }
 
     private async Task<(string Token, string Cookie)> GetAntiforgeryTokenAndCookieAsync()
     {
-        HttpResponseMessage getResponse = await _client.GetAsync("/Admin/ApiScopes/Create");
+        using HttpResponseMessage getResponse = await _client.GetAsync("/Admin/ApiScopes/Create");
         Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
 
         IDocument doc = await GetDocumentAsync(getResponse);
@@ -55,9 +48,9 @@ public class ApiScopesCreateIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnGet_Should_Return200OK_AndRenderCreateForm()
+    public async Task Should_Return200OKAndRenderCreateForm_When_OnGet()
     {
-        HttpResponseMessage response = await _client.GetAsync("/Admin/ApiScopes/Create");
+        using HttpResponseMessage response = await _client.GetAsync("/Admin/ApiScopes/Create");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
@@ -82,7 +75,7 @@ public class ApiScopesCreateIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnPost_Should_CreateScope_AndRedirectToEdit_When_NameIsUnique()
+    public async Task Should_CreateScopeAndRedirectToEdit_When_OnPostWithUniqueName()
     {
         (string token, string cookie) = await GetAntiforgeryTokenAndCookieAsync();
 
@@ -94,9 +87,8 @@ public class ApiScopesCreateIntegrationTests : IDisposable
             new KeyValuePair<string, string>("__RequestVerificationToken", token)
         });
 
-        _client.DefaultRequestHeaders.Add("Cookie", cookie);
-
-        HttpResponseMessage response = await _client.PostAsync("/Admin/ApiScopes/Create", content);
+        using var request = CreatePostWithAntiforgery("/Admin/ApiScopes/Create", cookie, content);
+        using HttpResponseMessage response = await _client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Contains("/Admin/ApiScopes/Edit", response.Headers.Location?.ToString());
@@ -117,7 +109,7 @@ public class ApiScopesCreateIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnPost_Should_ShowValidationError_When_NameCollisionWithExistingApiScope()
+    public async Task Should_ShowValidationError_When_OnPostWithNameCollisionWithExistingApiScope()
     {
         // Pre-create a scope
         await _factory.RunInScopeAsync(async sp =>
@@ -136,9 +128,8 @@ public class ApiScopesCreateIntegrationTests : IDisposable
             new KeyValuePair<string, string>("__RequestVerificationToken", token)
         });
 
-        _client.DefaultRequestHeaders.Add("Cookie", cookie);
-
-        HttpResponseMessage response = await _client.PostAsync("/Admin/ApiScopes/Create", content);
+        using var request = CreatePostWithAntiforgery("/Admin/ApiScopes/Create", cookie, content);
+        using HttpResponseMessage response = await _client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
@@ -149,7 +140,7 @@ public class ApiScopesCreateIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnPost_Should_ShowValidationError_When_NameCollisionWithIdentityResource()
+    public async Task Should_ShowValidationError_When_OnPostWithNameCollisionWithIdentityResource()
     {
         // Pre-create an identity resource
         await _factory.RunInScopeAsync(async sp =>
@@ -168,9 +159,8 @@ public class ApiScopesCreateIntegrationTests : IDisposable
             new KeyValuePair<string, string>("__RequestVerificationToken", token)
         });
 
-        _client.DefaultRequestHeaders.Add("Cookie", cookie);
-
-        HttpResponseMessage response = await _client.PostAsync("/Admin/ApiScopes/Create", content);
+        using var request = CreatePostWithAntiforgery("/Admin/ApiScopes/Create", cookie, content);
+        using HttpResponseMessage response = await _client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
@@ -180,7 +170,7 @@ public class ApiScopesCreateIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnPost_Should_ShowValidationError_When_NameIsEmpty()
+    public async Task Should_ShowValidationError_When_OnPostWithEmptyName()
     {
         (string token, string cookie) = await GetAntiforgeryTokenAndCookieAsync();
 
@@ -190,21 +180,19 @@ public class ApiScopesCreateIntegrationTests : IDisposable
             new KeyValuePair<string, string>("__RequestVerificationToken", token)
         });
 
-        _client.DefaultRequestHeaders.Add("Cookie", cookie);
-
-        HttpResponseMessage response = await _client.PostAsync("/Admin/ApiScopes/Create", content);
+        using var request = CreatePostWithAntiforgery("/Admin/ApiScopes/Create", cookie, content);
+        using HttpResponseMessage response = await _client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument doc = await GetDocumentAsync(response);
-        string pageText = doc.DocumentElement.TextContent;
-        Assert.Contains("required", pageText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Scope name is required", doc.QuerySelector(".validation-summary-errors")!.TextContent);
     }
 
     [Fact]
-    public async Task Get_MarksTheScopeNameRequired()
+    public async Task Should_MarkTheScopeNameRequired_When_Get()
     {
-        HttpResponseMessage response = await _client.GetAsync("/Admin/ApiScopes/Create");
+        using HttpResponseMessage response = await _client.GetAsync("/Admin/ApiScopes/Create");
         IDocument document = await GetDocumentAsync(response);
 
         // The visible asterisk was the only signal; the model has carried [Required] all along.

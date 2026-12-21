@@ -1,3 +1,4 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
 using AngleSharp;
 using AngleSharp.Dom;
@@ -12,7 +13,7 @@ using Moq;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Clients;
 
-public class ClientsSecretsIntegrationTests : IDisposable
+public class ClientsSecretsIntegrationTests(AdminWebFactory fixture) : IClassFixture<AdminWebFactory>, IDisposable
 {
     private readonly List<IDisposable> _disposables = new();
 
@@ -23,8 +24,7 @@ public class ClientsSecretsIntegrationTests : IDisposable
 
     private HttpClient CreateClient(IClientSecretsService clientDetailsService, bool allowAutoRedirect = true)
     {
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
+        var baseFactory = fixture;
 
         WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
         {
@@ -71,37 +71,12 @@ public class ClientsSecretsIntegrationTests : IDisposable
         return mock.Object;
     }
 
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string content = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(req => req.Content(content));
-    }
-
-    private static async Task<(string Token, string Cookie)> ExtractAntiForgeryTokenAndCookieAsync(
-        HttpClient httpClient, string pageUrl)
-    {
-        HttpResponseMessage response = await httpClient.GetAsync(pageUrl);
-        IDocument document = await GetDocumentAsync(response);
-
-        var tokenInput = document.QuerySelector("input[name='__RequestVerificationToken']") as IHtmlInputElement;
-        Assert.NotNull(tokenInput);
-
-        string token = tokenInput!.Value;
-
-        IEnumerable<string> cookies = response.Headers.GetValues("Set-Cookie");
-        string? cookie = cookies.FirstOrDefault(c => c.StartsWith(".AspNetCore.Antiforgery"));
-        Assert.NotNull(cookie);
-
-        return (token, cookie!);
-    }
-
     [Fact]
-    public async Task Get_ExistingClient_Returns200OK_WithSecretsListedAndNoRevealBanner()
+    public async Task Should_Return200OKWithSecretsListedAndNoRevealBanner_When_GetWithExistingClient()
     {
-        HttpClient httpClient = CreateClient(MockService());
+        using HttpClient httpClient = CreateClient(MockService());
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Secrets/test-client");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Secrets/test-client");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument document = await GetDocumentAsync(response);
@@ -110,21 +85,21 @@ public class ClientsSecretsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_NonExistentClient_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_GetWithNonExistentClient()
     {
-        HttpClient httpClient = CreateClient(MockService());
+        using HttpClient httpClient = CreateClient(MockService());
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Secrets/non-existent");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Secrets/non-existent");
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
-    public async Task Get_LastSecretOnConfidentialClient_RendersDisabledRevokeButton()
+    public async Task Should_RenderDisabledRevokeButton_When_GetWithLastSecretOnConfidentialClient()
     {
         ClientSecretsModel details = SampleSecrets(requireClientSecret: true, secretCount: 1);
-        HttpClient httpClient = CreateClient(MockService(details));
+        using HttpClient httpClient = CreateClient(MockService(details));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Secrets/test-client");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Secrets/test-client");
         IDocument document = await GetDocumentAsync(response);
 
         var revokeButton = document.QuerySelector("[data-action='revoke-secret']") as IHtmlButtonElement;
@@ -133,12 +108,12 @@ public class ClientsSecretsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_NotLastSecret_RendersEnabledRevokeButton()
+    public async Task Should_RenderEnabledRevokeButton_When_GetWithNotLastSecret()
     {
         ClientSecretsModel details = SampleSecrets(requireClientSecret: true, secretCount: 2);
-        HttpClient httpClient = CreateClient(MockService(details));
+        using HttpClient httpClient = CreateClient(MockService(details));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Secrets/test-client");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Secrets/test-client");
         IDocument document = await GetDocumentAsync(response);
 
         var revokeButtons = document.QuerySelectorAll("[data-action='revoke-secret']").OfType<IHtmlButtonElement>()
@@ -148,12 +123,12 @@ public class ClientsSecretsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_LastSecretOnPublicClient_RendersEnabledRevokeButton()
+    public async Task Should_RenderEnabledRevokeButton_When_GetWithLastSecretOnPublicClient()
     {
         ClientSecretsModel details = SampleSecrets(requireClientSecret: false, secretCount: 1);
-        HttpClient httpClient = CreateClient(MockService(details));
+        using HttpClient httpClient = CreateClient(MockService(details));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Secrets/test-client");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Secrets/test-client");
         IDocument document = await GetDocumentAsync(response);
 
         var revokeButton = document.QuerySelector("[data-action='revoke-secret']") as IHtmlButtonElement;
@@ -162,7 +137,7 @@ public class ClientsSecretsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostGenerate_ThenGet_ShowsRevealBannerOnce()
+    public async Task Should_ShowRevealBannerOnce_When_PostGenerateThenGet()
     {
         var mock = new Mock<IClientSecretsService>();
         mock.Setup(s => s.GetClientSecretsAsync(ClientId.Create("test-client"), It.IsAny<CancellationToken>()))
@@ -171,15 +146,13 @@ public class ClientsSecretsIntegrationTests : IDisposable
                 It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ClientSecretGenerateResult.Succeeded("brand-new-plaintext-secret"));
 
-        var handler = new HttpClientHandler { UseCookies = true, CookieContainer = new CookieContainer() };
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
+        var baseFactory = fixture;
         WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureTestServices(services => services.AddSingleton(mock.Object));
         });
         _disposables.Add(factory);
-        HttpClient httpClient = factory.CreateClient(new WebApplicationFactoryClientOptions
+        using HttpClient httpClient = factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = true
         });
@@ -191,13 +164,13 @@ public class ClientsSecretsIntegrationTests : IDisposable
         content.Add(new StringContent(token), "__RequestVerificationToken");
         content.Add(new StringContent("Rotated secret"), "Description");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Secrets/test-client?handler=Generate")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Secrets/test-client?handler=Generate")
         {
             Content = content
         };
         request.Headers.Add("Cookie", cookie);
 
-        HttpResponseMessage generateResponse = await httpClient.SendAsync(request);
+        using HttpResponseMessage generateResponse = await httpClient.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, generateResponse.StatusCode); // auto-redirect followed
 
         IDocument afterGenerateDocument = await GetDocumentAsync(generateResponse);
@@ -206,39 +179,39 @@ public class ClientsSecretsIntegrationTests : IDisposable
         Assert.Equal("brand-new-plaintext-secret", revealInput!.Value);
 
         // Subsequent GET must not repeat the reveal banner (TempData is consumed).
-        HttpResponseMessage secondGet = await httpClient.GetAsync("/Admin/Clients/Secrets/test-client");
+        using HttpResponseMessage secondGet = await httpClient.GetAsync("/Admin/Clients/Secrets/test-client");
         IDocument secondDocument = await GetDocumentAsync(secondGet);
         Assert.Null(secondDocument.QuerySelector("#secret-reveal-banner"));
     }
 
     [Fact]
-    public async Task PostGenerate_NonExistentClient_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_PostGenerateWithNonExistentClient()
     {
-        HttpClient httpClient = CreateClient(MockService(), false);
+        using HttpClient httpClient = CreateClient(MockService(), false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Clients/Secrets/test-client");
 
         var content = new MultipartFormDataContent();
         content.Add(new StringContent(token), "__RequestVerificationToken");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Secrets/non-existent?handler=Generate")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Secrets/non-existent?handler=Generate")
         {
             Content = content
         };
         request.Headers.Add("Cookie", cookie);
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
-    public async Task PostGenerate_OverlongDescription_ReturnsSamePageWithFieldErrorAndDoesNotGenerate()
+    public async Task Should_ReturnSamePageWithFieldErrorAndNotGenerate_When_PostGenerateWithOverlongDescription()
     {
         var mock = new Mock<IClientSecretsService>();
         mock.Setup(s => s.GetClientSecretsAsync(ClientId.Create("test-client"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(SampleSecrets());
 
-        HttpClient httpClient = CreateClient(mock.Object, false);
+        using HttpClient httpClient = CreateClient(mock.Object, false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Clients/Secrets/test-client");
 
@@ -248,13 +221,13 @@ public class ClientsSecretsIntegrationTests : IDisposable
             new StringContent(new string('x', ValidationConstants.MaxClientSecretDescriptionLength + 1)),
             "Description");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Secrets/test-client?handler=Generate")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Secrets/test-client?handler=Generate")
         {
             Content = content
         };
         request.Headers.Add("Cookie", cookie);
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         IDocument document = await GetDocumentAsync(response);
@@ -268,7 +241,7 @@ public class ClientsSecretsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostRevoke_Allowed_RedirectsAndRemovesSecret()
+    public async Task Should_RedirectAndRemoveSecret_When_PostRevokeWithAllowed()
     {
         var mock = new Mock<IClientSecretsService>();
         mock.Setup(s => s.GetClientSecretsAsync(ClientId.Create("test-client"), It.IsAny<CancellationToken>()))
@@ -276,7 +249,7 @@ public class ClientsSecretsIntegrationTests : IDisposable
         mock.Setup(s => s.RevokeClientSecretAsync(ClientId.Create("test-client"), 1, It.IsAny<CancellationToken>()))
             .ReturnsAsync(ClientSecretRevokeResult.Succeeded());
 
-        HttpClient httpClient = CreateClient(mock.Object, false);
+        using HttpClient httpClient = CreateClient(mock.Object, false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Clients/Secrets/test-client");
 
@@ -284,13 +257,13 @@ public class ClientsSecretsIntegrationTests : IDisposable
         content.Add(new StringContent(token), "__RequestVerificationToken");
         content.Add(new StringContent("1"), "secretId");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Secrets/test-client?handler=Revoke")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Secrets/test-client?handler=Revoke")
         {
             Content = content
         };
         request.Headers.Add("Cookie", cookie);
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         mock.Verify(s => s.RevokeClientSecretAsync(ClientId.Create("test-client"), 1, It.IsAny<CancellationToken>()),
@@ -298,7 +271,7 @@ public class ClientsSecretsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostRevoke_BlockedLastSecret_RedirectsWithErrorAndDoesNotRemove()
+    public async Task Should_RedirectWithErrorAndNotRemove_When_PostRevokeWithBlockedLastSecret()
     {
         string blockReason =
             "This is the last secret on a confidential client and cannot be revoked. Generate a replacement secret first, or disable the client's secret requirement.";
@@ -308,7 +281,7 @@ public class ClientsSecretsIntegrationTests : IDisposable
         mock.Setup(s => s.RevokeClientSecretAsync(ClientId.Create("test-client"), 1, It.IsAny<CancellationToken>()))
             .ReturnsAsync(ClientSecretRevokeResult.Failed(blockReason));
 
-        HttpClient httpClient = CreateClient(mock.Object);
+        using HttpClient httpClient = CreateClient(mock.Object);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Clients/Secrets/test-client");
 
@@ -316,13 +289,13 @@ public class ClientsSecretsIntegrationTests : IDisposable
         content.Add(new StringContent(token), "__RequestVerificationToken");
         content.Add(new StringContent("1"), "secretId");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Secrets/test-client?handler=Revoke")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Secrets/test-client?handler=Revoke")
         {
             Content = content
         };
         request.Headers.Add("Cookie", cookie);
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode); // followed redirect back to same page
 
         IDocument document = await GetDocumentAsync(response);
@@ -335,9 +308,9 @@ public class ClientsSecretsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostRevoke_NonExistentClient_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_PostRevokeWithNonExistentClient()
     {
-        HttpClient httpClient = CreateClient(MockService(), false);
+        using HttpClient httpClient = CreateClient(MockService(), false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Clients/Secrets/test-client");
 
@@ -345,13 +318,13 @@ public class ClientsSecretsIntegrationTests : IDisposable
         content.Add(new StringContent(token), "__RequestVerificationToken");
         content.Add(new StringContent("1"), "secretId");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Secrets/non-existent?handler=Revoke")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Secrets/non-existent?handler=Revoke")
         {
             Content = content
         };
         request.Headers.Add("Cookie", cookie);
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 }

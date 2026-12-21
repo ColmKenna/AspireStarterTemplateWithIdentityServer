@@ -1,70 +1,21 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
-using AngleSharp;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Services.Roles;
 using IdentityServerProject.Services.Validation;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Roles;
 
-public class RolesIndexIntegrationTests : IDisposable
+public class RolesIndexIntegrationTests(AdminPageFactory<IRoleService> fixture) : IClassFixture<AdminPageFactory<IRoleService>>
 {
-    private readonly List<IDisposable> _disposables = new();
-
-    public void Dispose()
-    {
-        foreach (IDisposable disposable in _disposables) disposable.Dispose();
-    }
-
-    private HttpClient CreateClient(IRoleService roleService, bool allowAutoRedirect = true)
-    {
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
-
-        WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureTestServices(services => { services.AddSingleton(roleService); });
-        });
-        _disposables.Add(factory);
-
-        return factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = allowAutoRedirect
-        });
-    }
-
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string content = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(req => req.Content(content));
-    }
-
-    private static async Task<(string Token, string Cookie)> ExtractAntiForgeryTokenAndCookieAsync(
-        HttpClient httpClient, string pageUrl)
-    {
-        HttpResponseMessage response = await httpClient.GetAsync(pageUrl);
-        IDocument document = await GetDocumentAsync(response);
-
-        var tokenInput = document.QuerySelector("input[name='__RequestVerificationToken']") as IHtmlInputElement;
-        Assert.NotNull(tokenInput);
-
-        string token = tokenInput!.Value;
-
-        IEnumerable<string> cookies = response.Headers.GetValues("Set-Cookie");
-        string? cookie = cookies.FirstOrDefault(c => c.StartsWith(".AspNetCore.Antiforgery"));
-        Assert.NotNull(cookie);
-
-        return (token, cookie);
-    }
+    private HttpClient CreateClient(IRoleService roleService, bool allowAutoRedirect = true) =>
+        fixture.CreatePageClient(roleService, allowAutoRedirect);
 
     [Fact]
-    public async Task Get_RolesIndex_RendersRolesTable()
+    public async Task Should_RenderRolesTable_When_GetWithRolesIndex()
     {
         var mock = new Mock<IRoleService>();
         mock.Setup(s => s.GetRolesAsync(It.IsAny<ListQuery>(), It.IsAny<CancellationToken>()))
@@ -80,8 +31,8 @@ public class RolesIndexIntegrationTests : IDisposable
                 PageSize = 10
             });
 
-        HttpClient client = CreateClient(mock.Object);
-        HttpResponseMessage response = await client.GetAsync("/Admin/Roles");
+        using HttpClient client = CreateClient(mock.Object);
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Roles");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         IDocument document = await GetDocumentAsync(response);
@@ -91,12 +42,12 @@ public class RolesIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_RolesCreate_RendersForm()
+    public async Task Should_RenderForm_When_GetWithRolesCreate()
     {
         var mock = new Mock<IRoleService>();
-        HttpClient client = CreateClient(mock.Object);
+        using HttpClient client = CreateClient(mock.Object);
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Roles/Create");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Roles/Create");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         IDocument document = await GetDocumentAsync(response);
@@ -105,16 +56,16 @@ public class RolesIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Post_RolesCreate_ValidInput_RedirectsToIndex()
+    public async Task Should_RedirectToIndex_When_PostWithRolesCreateValidInput()
     {
         var mock = new Mock<IRoleService>();
         mock.Setup(s => s.CreateRoleAsync(It.IsAny<RoleCreateInputModel>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(RoleCreateResult.Succeeded(RoleId.Create("role-new")));
 
-        HttpClient client = CreateClient(mock.Object, false);
+        using HttpClient client = CreateClient(mock.Object, false);
         (string token, string cookie) = await ExtractAntiForgeryTokenAndCookieAsync(client, "/Admin/Roles/Create");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Roles/Create");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Roles/Create");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -122,14 +73,14 @@ public class RolesIndexIntegrationTests : IDisposable
             ["Input.Name"] = "SupportEngineer"
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal("/Admin/Roles", response.Headers.Location?.ToString());
     }
 
     [Fact]
-    public async Task Post_RolesDelete_ValidRole_RedirectsWithStatus()
+    public async Task Should_RedirectWithStatus_When_PostWithRolesDeleteValidRole()
     {
         var mock = new Mock<IRoleService>();
         mock.Setup(s => s.GetRolesAsync(It.IsAny<ListQuery>(), It.IsAny<CancellationToken>()))
@@ -146,18 +97,20 @@ public class RolesIndexIntegrationTests : IDisposable
         mock.Setup(s => s.DeleteRoleAsync(RoleId.Create("role-custom"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(AdminMutationResult.Success());
 
-        HttpClient client = CreateClient(mock.Object, false);
+        using HttpClient client = CreateClient(mock.Object, false);
         (string token, string cookie) = await ExtractAntiForgeryTokenAndCookieAsync(client, "/Admin/Roles");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Roles?id=role-custom&handler=Delete");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Roles?id=role-custom&handler=Delete");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["__RequestVerificationToken"] = token
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/Admin/Roles?PageNumber=1", response.Headers.Location?.OriginalString);
+        mock.Verify(s => s.DeleteRoleAsync(RoleId.Create("role-custom"), It.IsAny<CancellationToken>()), Times.Once);
     }
 }

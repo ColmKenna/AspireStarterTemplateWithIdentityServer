@@ -19,12 +19,12 @@ namespace IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 ///     against real SQL Server, using the same migrations production ships.
 /// </summary>
 [Collection(Task02SqlServerCollection.Name)]
-public sealed class DevelopmentMigrationSqlServerTests
+public sealed class DevelopmentMigrationSqlServerTests(Task02SqlServerFactory sqlServer)
 {
     [Fact]
-    public async Task ApplyDevelopmentMigrationsAsync_AgainstFreshDatabases_CreatesAllThreeSchemasAndIsIdempotent()
+    public async Task Should_CreateAllThreeSchemasAndBeIdempotent_When_ApplyDevelopmentMigrationsWithAgainstFreshDatabases()
     {
-        await using FreshDatabases databases = FreshDatabases.Create();
+        await using FreshDatabases databases = FreshDatabases.Create(sqlServer);
 
         await using (DatabaseContexts contexts = databases.OpenContexts())
             await DevelopmentSeeder.ApplyDevelopmentMigrationsAsync(
@@ -45,11 +45,12 @@ public sealed class DevelopmentMigrationSqlServerTests
     }
 
     [Fact]
-    public async Task FreshDevelopmentHost_MigratesBeforeTheReadinessCheckWouldOtherwiseBlockIt()
+    public async Task Should_MigrateBeforeTheReadinessCheckWouldOtherwiseBlockIt_When_FreshDevelopmentHost()
     {
-        await using FreshDatabases databases = FreshDatabases.Create();
+        await using FreshDatabases databases = FreshDatabases.Create(sqlServer);
 
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        await using var baseFactory = new WebApplicationFactory<Program>();
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
             builder.ConfigureLogging(logging => logging.ClearProviders());
@@ -106,17 +107,17 @@ public sealed class DevelopmentMigrationSqlServerTests
         public required string ConfigurationConnectionString { get; init; }
         public required string OperationalConnectionString { get; init; }
 
-        public static FreshDatabases Create()
+        public static FreshDatabases Create(Task02SqlServerFactory factory)
         {
             string suffix = Guid.NewGuid().ToString("N");
             return new FreshDatabases
             {
                 IdentityConnectionString =
-                    Task02SqlServerFactory.BuildConnectionString($"DevMigration_Identity_{suffix}"),
+                    factory.BuildConnectionString($"DevMigration_Identity_{suffix}"),
                 ConfigurationConnectionString =
-                    Task02SqlServerFactory.BuildConnectionString($"DevMigration_Configuration_{suffix}"),
+                    factory.BuildConnectionString($"DevMigration_Configuration_{suffix}"),
                 OperationalConnectionString =
-                    Task02SqlServerFactory.BuildConnectionString($"DevMigration_Operational_{suffix}")
+                    factory.BuildConnectionString($"DevMigration_Operational_{suffix}")
             };
         }
 

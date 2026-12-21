@@ -14,7 +14,7 @@ namespace IdentityServerProject.Admin.UnitTests.Pages.Account;
 public class LogoutPageTests
 {
     [Fact]
-    public async Task OnPostAsync_WhenSignOutIFrameUrlExists_ReturnsPageResultWithIFrameUrl()
+    public async Task Should_ReturnPageResultWithIFrameUrl_When_OnPostWithSignOutIFrameUrlExists()
     {
         var mockSignInManager = new Mock<SignInManager<ApplicationUser>>(
             new Mock<UserManager<ApplicationUser>>(
@@ -31,7 +31,7 @@ public class LogoutPageTests
 
         mockInteraction
             .Setup(i => i.GetLogoutContextAsync(logoutId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LogoutRequest(expectedIFrameUrl, (LogoutMessage?)null));
+            .ReturnsAsync(new LogoutRequest(expectedIFrameUrl, new LogoutMessage { PostLogoutRedirectUri = "https://client.local/after" }));
 
         var pageModel = new LogoutModel(mockSignInManager.Object, mockInteraction.Object, mockEvents.Object)
         {
@@ -47,7 +47,7 @@ public class LogoutPageTests
     }
 
     [Fact]
-    public async Task OnPostAsync_WhenNoSignOutIFrameUrlAndPostLogoutRedirectUriExists_RedirectsToUri()
+    public async Task Should_RedirectToUri_When_OnPostWithNoSignOutIFrameUrlAndPostLogoutRedirectUriExists()
     {
         var mockSignInManager = new Mock<SignInManager<ApplicationUser>>(
             new Mock<UserManager<ApplicationUser>>(
@@ -79,7 +79,7 @@ public class LogoutPageTests
     }
 
     [Fact]
-    public async Task OnPostAsync_WhenNoIFrameAndNoRedirectUri_ReturnsPageResult()
+    public async Task Should_ReturnPageResult_When_OnPostWithNoIFrameAndNoRedirectUri()
     {
         var mockSignInManager = new Mock<SignInManager<ApplicationUser>>(
             new Mock<UserManager<ApplicationUser>>(
@@ -108,5 +108,43 @@ public class LogoutPageTests
         Assert.IsType<PageResult>(result);
         Assert.Null(pageModel.SignOutIFrameUrl);
         Assert.False(pageModel.ShowLogoutPrompt);
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public async Task Should_SkipConfirmationOnlyForTrustedLogout_When_AuthenticatedUserRequestsLogout(
+        bool authenticated, bool hasContext, bool trusted)
+    {
+        var mockSignInManager = new Mock<SignInManager<ApplicationUser>>(
+            new Mock<UserManager<ApplicationUser>>(
+                new Mock<IUserStore<ApplicationUser>>().Object, null!, null!, null!, null!, null!, null!, null!, null!).Object,
+            new Mock<IHttpContextAccessor>().Object,
+            new Mock<IUserClaimsPrincipalFactory<ApplicationUser>>().Object,
+            null!, null!, null!, null!);
+
+        var mockInteraction = new Mock<IIdentityServerInteractionService>();
+        var mockEvents = new Mock<IEventService>();
+
+        var context = new DefaultHttpContext();
+        if (authenticated)
+            context.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                [new("sub", "user-1"), new("name", "Alice")], "test"));
+        string? id = hasContext ? "logout" : null;
+        if (hasContext)
+            mockInteraction.Setup(i => i.GetLogoutContextAsync(id!, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new LogoutRequest(null!, trusted ? new LogoutMessage { ClientId = "client" } : null));
+        var page = new LogoutModel(mockSignInManager.Object, mockInteraction.Object, mockEvents.Object)
+        {
+            PageContext = new PageContext { HttpContext = context }
+        };
+
+        Assert.IsType<PageResult>(await page.OnGetAsync(id));
+        Assert.Equal(authenticated && !trusted, page.ShowLogoutPrompt);
+        var times = trusted ? Times.Once() : Times.Never();
+        mockSignInManager.Verify(s => s.SignOutAsync(), times);
+        mockEvents.Verify(e => e.RaiseAsync(It.IsAny<UserLogoutSuccessEvent>(), It.IsAny<CancellationToken>()), times);
     }
 }

@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 
-namespace IdentityServerProject.Admin.UnitTests.SecretReveals;
+namespace IdentityServerProject.Admin.IntegrationTests.SecretReveals;
 
 public sealed class SecretRevealServiceTests : IDisposable
 {
@@ -49,7 +49,7 @@ public sealed class SecretRevealServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task IssueAndConsume_StoresOnlyDigestAndProtectedPayload_AndRevealsExactlyOnce()
+    public async Task Should_StoreOnlyDigestAndProtectedPayloadAndRevealExactlyOnce_When_IssueAndConsume()
     {
         const string plaintext = "top-secret-value-that-must-not-leak";
         SecretRevealTicket ticket = await _service.IssueAsync(
@@ -79,59 +79,56 @@ public sealed class SecretRevealServiceTests : IDisposable
         AssertAuditIsRedacted(plaintext, ticket.Handle, stored.ProtectedPayload);
     }
 
-    [Fact]
-    public async Task WrongActorPurposeOrTarget_IsUnavailableAndCannotInvalidateLegitimateReveal()
+    [Theory]
+    [InlineData("actor-b", SecretRevealPurpose.ClientSecretGenerated, "client-a")]
+    [InlineData("actor-a", SecretRevealPurpose.ApiResourceSecretGenerated, "client-a")]
+    [InlineData("actor-a", SecretRevealPurpose.ClientSecretGenerated, "client-b")]
+    public async Task Should_NotConsumeTicket_When_IncorrectBinding(string actor, SecretRevealPurpose purpose, string id)
     {
-        SecretRevealTicket ticket = await _service.IssueAsync(
-            new SecretRevealTarget(SecretRevealPurpose.ClientSecretGenerated, "client-a"), "bound-secret");
-
-        SetActor("actor-b");
-        AssertUnavailable(await _service.ConsumeAsync(
-            new SecretRevealTarget(SecretRevealPurpose.ClientSecretGenerated, "client-a"), ticket.Handle));
+        var target = new SecretRevealTarget(SecretRevealPurpose.ClientSecretGenerated, "client-a");
+        var ticket = await _service.IssueAsync(target, "bound-secret");
+        SetActor(actor);
+        AssertUnavailable(await _service.ConsumeAsync(new SecretRevealTarget(purpose, id), ticket.Handle));
         Assert.Single(_dbContext.SecretRevealRecords);
-
         SetActor("actor-a");
-        AssertUnavailable(await _service.ConsumeAsync(
-            new SecretRevealTarget(SecretRevealPurpose.ApiResourceSecretGenerated, "client-a"), ticket.Handle));
-        Assert.Single(_dbContext.SecretRevealRecords);
-
-        AssertUnavailable(await _service.ConsumeAsync(
-            new SecretRevealTarget(SecretRevealPurpose.ClientSecretGenerated, "client-b"), ticket.Handle));
-        Assert.Single(_dbContext.SecretRevealRecords);
-
-        SecretRevealConsumeResult legitimate = await _service.ConsumeAsync(
-            new SecretRevealTarget(SecretRevealPurpose.ClientSecretGenerated, "client-a"), ticket.Handle);
-        Assert.Equal(SecretRevealConsumeStatus.Revealed, legitimate.Status);
-        Assert.Equal("bound-secret", legitimate.Plaintext);
+        var result = await _service.ConsumeAsync(target, ticket.Handle);
+        Assert.Equal(SecretRevealConsumeStatus.Revealed, result.Status);
+        Assert.Equal("bound-secret", result.Plaintext);
     }
 
     [Fact]
-    public async Task ExpiredMalformedMissingAndUnauthenticatedHandles_AreGenericallyUnavailable()
+    public async Task Should_BeRemoved_When_ExpiredTicket()
     {
-        SecretRevealTicket ticket = await _service.IssueAsync(
-            new SecretRevealTarget(SecretRevealPurpose.ApiResourceSecretGenerated, "sales.api"), "expiring-secret");
+        var target = new SecretRevealTarget(SecretRevealPurpose.ApiResourceSecretGenerated, "sales.api");
+        var ticket = await _service.IssueAsync(target, "expiring-secret");
         _timeProvider.Advance(TimeSpan.FromMinutes(5));
-
-        AssertUnavailable(await _service.ConsumeAsync(
-            new SecretRevealTarget(SecretRevealPurpose.ApiResourceSecretGenerated, "sales.api"), ticket.Handle));
+        AssertUnavailable(await _service.ConsumeAsync(target, ticket.Handle));
         Assert.Empty(_dbContext.SecretRevealRecords);
+    }
 
-        AssertUnavailable(await _service.ConsumeAsync(
-            new SecretRevealTarget(SecretRevealPurpose.ApiResourceSecretGenerated, "sales.api"),
-            SecretRevealHandle.Create("not base64url!")));
-        AssertUnavailable(await _service.ConsumeAsync(
-            new SecretRevealTarget(SecretRevealPurpose.ApiResourceSecretGenerated, "sales.api"),
-            SecretRevealHandle.Create(WebEncoders.Base64UrlEncode(new byte[32]))));
-
-        _httpContextAccessor.HttpContext = new DefaultHttpContext();
-        AssertUnavailable(await _service.ConsumeAsync(
-            new SecretRevealTarget(SecretRevealPurpose.ApiResourceSecretGenerated, "sales.api"), ticket.Handle));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.IssueAsync(
-            new SecretRevealTarget(SecretRevealPurpose.ApiResourceSecretGenerated, "sales.api"), "secret"));
+    [Theory]
+    [InlineData("not base64url!")]
+    [InlineData("AQID")]
+    [InlineData("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    public async Task Should_BeUnavailable_When_InvalidOrMissingHandle(string handle)
+    {
+        var target = new SecretRevealTarget(SecretRevealPurpose.ApiResourceSecretGenerated, "sales.api");
+        AssertUnavailable(await _service.ConsumeAsync(target, SecretRevealHandle.Create(handle)));
     }
 
     [Fact]
-    public async Task UnprotectFailure_IsUnavailableAndDoesNotRecreateConsumedRecord()
+    public async Task Should_NotConsumeOrIssue_When_AnonymousUser()
+    {
+        var target = new SecretRevealTarget(SecretRevealPurpose.ApiResourceSecretGenerated, "sales.api");
+        var ticket = await _service.IssueAsync(target, "secret");
+        _httpContextAccessor.HttpContext = new DefaultHttpContext();
+        AssertUnavailable(await _service.ConsumeAsync(target, ticket.Handle));
+        Assert.Single(_dbContext.SecretRevealRecords);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.IssueAsync(target, "secret"));
+    }
+
+    [Fact]
+    public async Task Should_ReturnUnavailableWithoutRecreatingConsumedRecord_When_UnprotectFailure()
     {
         SecretRevealTicket ticket = await _service.IssueAsync(
             new SecretRevealTarget(SecretRevealPurpose.ClientSecretGenerated, "client-a"), "do-not-log-me");
@@ -155,7 +152,7 @@ public sealed class SecretRevealServiceTests : IDisposable
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task Issue_InvalidTarget_IsRejected(string targetId)
+    public async Task Should_BeRejected_When_IssueInvalidTarget(string targetId)
     {
         await Assert.ThrowsAsync<ArgumentException>(() => _service.IssueAsync(
             new SecretRevealTarget(SecretRevealPurpose.ClientCreated, targetId), "secret"));
@@ -163,7 +160,7 @@ public sealed class SecretRevealServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Issue_EmptyPlaintext_IsRejected()
+    public async Task Should_BeRejected_When_IssueWithEmptyPlaintext()
     {
         await Assert.ThrowsAsync<ArgumentException>(() => _service.IssueAsync(
             new SecretRevealTarget(SecretRevealPurpose.ClientCreated, "client-a"), string.Empty));

@@ -1,3 +1,4 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
 using AngleSharp;
 using AngleSharp.Dom;
@@ -21,7 +22,7 @@ namespace IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 ///     Locks in current behavior for destructive handlers before refactoring/re-skinning begins (WI-01..WI-07).
 ///     All tests adhere to the Should_ExpectedBehaviour_When_Condition naming convention.
 /// </summary>
-public class DestructiveHandlerCharacterisationTests : IDisposable
+public class DestructiveHandlerCharacterisationTests(AdminWebFactory fixture) : IClassFixture<AdminWebFactory>, IDisposable
 {
     private readonly List<IDisposable> _disposables = new();
 
@@ -32,8 +33,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
 
     private HttpClient CreateClient(IClientOverviewService clientDetailsService, bool allowAutoRedirect = true)
     {
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
+        var baseFactory = fixture;
 
         WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
         {
@@ -67,25 +67,6 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
         AllowedScopes = new List<string> { "openid", "profile", "coop.market.api" }
     };
 
-    private static async Task<(string Token, string Cookie)> ExtractAntiForgeryTokenAndCookieAsync(
-        HttpClient httpClient, string pageUrl)
-    {
-        HttpResponseMessage response = await httpClient.GetAsync(pageUrl);
-        string content = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        IDocument document = await context.OpenAsync(req => req.Content(content));
-
-        var tokenInput = document.QuerySelector("input[name='__RequestVerificationToken']") as IHtmlInputElement;
-        Assert.NotNull(tokenInput);
-
-        string token = tokenInput!.Value;
-        IEnumerable<string> cookies = response.Headers.GetValues("Set-Cookie");
-        string? cookie = cookies.FirstOrDefault(c => c.StartsWith(".AspNetCore.Antiforgery"));
-        Assert.NotNull(cookie);
-
-        return (token, cookie!);
-    }
-
     #region Client Status Toggle & Delete Characterisation (US-CLIENT-008 & US-CLIENT-006)
 
     [Fact]
@@ -99,12 +80,12 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
                 s.ToggleClientStatusAsync(ClientId.Create("coop.market.razor"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
-        HttpClient client = CreateClient(mockService.Object, false);
+        using HttpClient client = CreateClient(mockService.Object, false);
 
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, "/Admin/Clients/Details/coop.market.razor");
 
-        var request = new HttpRequestMessage(HttpMethod.Post,
+        using var request = new HttpRequestMessage(HttpMethod.Post,
             "/Admin/Clients/Details/coop.market.razor?handler=ToggleStatus");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
@@ -112,7 +93,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
             ["__RequestVerificationToken"] = token
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
 
         // Asserts redirection back to Details page on successful toggle
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
@@ -132,12 +113,12 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
                 s.ToggleClientStatusAsync(ClientId.Create("non-existent-id"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
 
-        HttpClient client = CreateClient(mockService.Object, false);
+        using HttpClient client = CreateClient(mockService.Object, false);
 
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, "/Admin/Clients/Details/existing-id");
 
-        var request = new HttpRequestMessage(HttpMethod.Post,
+        using var request = new HttpRequestMessage(HttpMethod.Post,
             "/Admin/Clients/Details/non-existent-id?handler=ToggleStatus");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
@@ -145,7 +126,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
             ["__RequestVerificationToken"] = token
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         mockService.Verify(
@@ -158,8 +139,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
     {
         // Characterisation rule specification for US-CLIENT-006 (WI-20):
         // Revoke button / handler must be disabled/rejected if the target secret is the last remaining secret on a confidential client.
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
+        var baseFactory = fixture;
 
         string tag = Guid.NewGuid().ToString("N");
         string clientId = $"{tag}-confidential-single-secret-client";
@@ -187,7 +167,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
             secretId = entity.ClientSecrets.Single().Id;
         });
 
-        HttpClient client = baseFactory.CreateClient(new WebApplicationFactoryClientOptions
+        using HttpClient client = baseFactory.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false
         });
@@ -195,7 +175,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, $"/Admin/Clients/Secrets/{clientId}");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Clients/Secrets/{clientId}?handler=Revoke");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Clients/Secrets/{clientId}?handler=Revoke");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -203,7 +183,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
             ["secretId"] = secretId.ToString()
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
 
         // Blocked: redirected back to the Secrets page (not a hard failure), and the secret still exists.
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
@@ -223,8 +203,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
     {
         // Characterisation rule specification for US-CLIENT-008 (WI-22):
         // Client deletion must be blocked if the client has been disabled for fewer than 90 days.
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
+        var baseFactory = fixture;
 
         string tag = Guid.NewGuid().ToString("N");
         string clientId = $"{tag}-recently-disabled-client";
@@ -245,7 +224,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
             await service.ToggleClientStatusAsync(ClientId.Create(clientId));
         });
 
-        HttpClient client = baseFactory.CreateClient(new WebApplicationFactoryClientOptions
+        using HttpClient client = baseFactory.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false
         });
@@ -253,7 +232,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, $"/Admin/Clients/Details/{clientId}");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Clients/Details/{clientId}?handler=Delete");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Clients/Details/{clientId}?handler=Delete");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -261,7 +240,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
             ["DeleteConfirmation"] = "DELETE"
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
 
         // Blocked: redirected back to Details rather than to Index, and the client still exists.
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
@@ -285,8 +264,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
         // Characterisation rule specification for US-USER-003 (WI-31):
         // TASK-02 scopes the last-holder guard specifically to Config.SysAdminRole. An ordinary
         // role may be removed from its final holder.
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
+        var baseFactory = fixture;
 
         string tag = Guid.NewGuid().ToString("N");
         string roleName = $"{tag}-sysadmin";
@@ -310,7 +288,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
             userId = user.Id;
         });
 
-        HttpClient client = baseFactory.CreateClient(new WebApplicationFactoryClientOptions
+        using HttpClient client = baseFactory.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false
         });
@@ -318,7 +296,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, $"/Admin/Users/Details?id={userId}&tab=roles");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Users/Details?id={userId}&handler=RemoveRole");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Users/Details?id={userId}&handler=RemoveRole");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -326,7 +304,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
             ["role"] = roleName
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
 
         // Successful role changes redirect back to the Roles tab.
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
@@ -347,8 +325,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
         // Characterisation rule specification for US-USER-003 (WI-31):
         // An administrator must not be permitted to revoke their own access from the Users workspace
         // (self-lockout prevention - TestAuthHandler authenticates as NameIdentifier "admin-test-id").
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
+        var baseFactory = fixture;
 
         const string selfUserId = "admin-test-id";
         string tag = Guid.NewGuid().ToString("N");
@@ -379,7 +356,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
             await grantDb.SaveChangesAsync();
         });
 
-        HttpClient client = baseFactory.CreateClient(new WebApplicationFactoryClientOptions
+        using HttpClient client = baseFactory.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false
         });
@@ -387,7 +364,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, $"/Admin/Users/Details?id={selfUserId}&tab=access");
 
-        var request = new HttpRequestMessage(HttpMethod.Post,
+        using var request = new HttpRequestMessage(HttpMethod.Post,
             $"/Admin/Users/Details?id={selfUserId}&handler=RevokeUserAccess");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
@@ -395,7 +372,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
             ["__RequestVerificationToken"] = token
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
 
         // Blocked: redirected back to the Access & grants tab, and the grant still exists.
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
@@ -413,8 +390,10 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
 
     #region Identity Resources & Scopes Characterisation (US-IDRES-002, US-SCOPE-001/002)
 
-    [Fact]
-    public async Task Should_PreventClaimDeletion_When_OpenIdClaim()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_RejectClaimAndResourceDeletion_When_OpenIdResource(bool removeClaim)
     {
         // Characterisation rule for US-IDRES-002:
         // The core 'openid' identity resource is immutable — its 'sub' claim cannot be removed and
@@ -423,19 +402,19 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
         // Built from Duende's own IdentityResources.OpenId() rather than a hand-built row: the
         // defect this locks in against was a guard that matched the claim literal "openid" instead
         // of the resource, and a fabricated row would have satisfied that guard too.
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
+        var baseFactory = fixture;
 
         await baseFactory.RunInScopeAsync(async sp =>
         {
             ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            if (await configDb.IdentityResources.AnyAsync(r => r.Name == "openid")) return;
             IdentityResource entity = new Duende.IdentityServer.Models.IdentityResources.OpenId().ToEntity();
             entity.NonEditable = true;
             configDb.IdentityResources.Add(entity);
             await configDb.SaveChangesAsync();
         });
 
-        HttpClient client = baseFactory.CreateClient(new WebApplicationFactoryClientOptions
+        using HttpClient client = baseFactory.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false
         });
@@ -443,31 +422,36 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, "/Admin/IdentityResources/Edit?name=openid");
 
-        var removeRequest = new HttpRequestMessage(HttpMethod.Post,
-            "/Admin/IdentityResources/Edit?name=openid&handler=RemoveClaim");
-        removeRequest.Headers.Add("Cookie", cookie);
-        removeRequest.Content = new FormUrlEncodedContent(new Dictionary<string, string>
+        if (removeClaim)
         {
-            ["__RequestVerificationToken"] = token,
-            ["claimType"] = "sub"
-        });
+            using var removeRequest = new HttpRequestMessage(HttpMethod.Post,
+                "/Admin/IdentityResources/Edit?name=openid&handler=RemoveClaim");
+            removeRequest.Headers.Add("Cookie", cookie);
+            removeRequest.Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["__RequestVerificationToken"] = token,
+                ["claimType"] = "sub"
+            });
 
-        HttpResponseMessage removeResponse = await client.SendAsync(removeRequest);
+            using HttpResponseMessage removeResponse = await client.SendAsync(removeRequest);
 
-        Assert.Equal(HttpStatusCode.OK, removeResponse.StatusCode);
-        Assert.DoesNotContain("Location", removeResponse.Headers.Select(h => h.Key));
-
-        // Same token/cookie pair: antiforgery tokens are bound to the session, not to a page, and
-        // the cookie is only issued on the first response that needs it.
-        var deleteRequest = new HttpRequestMessage(HttpMethod.Post, "/Admin/IdentityResources?handler=Delete");
-        deleteRequest.Headers.Add("Cookie", cookie);
-        deleteRequest.Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            Assert.Equal(HttpStatusCode.OK, removeResponse.StatusCode);
+            Assert.DoesNotContain("Location", removeResponse.Headers.Select(h => h.Key));
+        }
+        else
         {
-            ["__RequestVerificationToken"] = token,
-            ["name"] = "openid"
-        });
+            using var deleteRequest = new HttpRequestMessage(HttpMethod.Post, "/Admin/IdentityResources?handler=Delete");
+            deleteRequest.Headers.Add("Cookie", cookie);
+            deleteRequest.Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["__RequestVerificationToken"] = token,
+                ["name"] = "openid"
+            });
 
-        await client.SendAsync(deleteRequest);
+            using var deleteResponse = await client.SendAsync(deleteRequest);
+            Assert.Equal(HttpStatusCode.Redirect, deleteResponse.StatusCode);
+            Assert.StartsWith("/Admin/IdentityResources", deleteResponse.Headers.Location?.OriginalString);
+        }
 
         await baseFactory.RunInScopeAsync(async sp =>
         {
@@ -485,8 +469,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
     [Fact]
     public async Task Should_BlockScopeDeletion_When_ReferencedByClients()
     {
-        using var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
+        var baseFactory = fixture;
 
         string scopeName = $"api-inuse-{Guid.NewGuid():N}";
         await baseFactory.RunInScopeAsync(async sp =>
@@ -505,14 +488,14 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
             await configDb.SaveChangesAsync();
         });
 
-        HttpClient client = baseFactory.CreateClient(new WebApplicationFactoryClientOptions
+        using HttpClient client = baseFactory.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false
         });
 
         (string token, string cookie) = await ExtractAntiForgeryTokenAndCookieAsync(client, "/Admin/ApiScopes");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/ApiScopes?handler=Delete");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/ApiScopes?handler=Delete");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -521,7 +504,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
             ["PageNumber"] = "1"
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
 
         await baseFactory.RunInScopeAsync(async sp =>

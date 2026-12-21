@@ -1,3 +1,4 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
 using AngleSharp;
 using AngleSharp.Dom;
@@ -20,50 +21,15 @@ namespace IdentityServerProject.Admin.IntegrationTests.Apis;
 ///     delete modal. Uses a real (SQLite in-memory) database via <see cref="AdminWebFactory" />
 ///     so the redirect/TempData/antiforgery pipeline is exercised end to end.
 /// </summary>
-public class ApisEditorIntegrationTests : IDisposable
+public class ApisEditorIntegrationTests(AdminWebFactory fixture) : IClassFixture<AdminWebFactory>
 {
-    private readonly List<IDisposable> _disposables = new();
-
-    public void Dispose()
+    private HttpClient CreateClient(bool allowAutoRedirect = true)
     {
-        foreach (IDisposable disposable in _disposables) disposable.Dispose();
-    }
-
-    private (AdminWebFactory Factory, HttpClient Client) CreateClient(bool allowAutoRedirect = true)
-    {
-        var factory = new AdminWebFactory();
-        _disposables.Add(factory);
-
-        HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        return fixture.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = allowAutoRedirect
         });
 
-        return (factory, client);
-    }
-
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string content = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(req => req.Content(content));
-    }
-
-    private static async Task<(string Token, string Cookie)> ExtractAntiForgeryTokenAndCookieAsync(
-        HttpClient httpClient, string pageUrl)
-    {
-        HttpResponseMessage response = await httpClient.GetAsync(pageUrl);
-        IDocument document = await GetDocumentAsync(response);
-
-        var tokenInput = document.QuerySelector("input[name='__RequestVerificationToken']") as IHtmlInputElement;
-        Assert.NotNull(tokenInput);
-
-        string token = tokenInput!.Value;
-        IEnumerable<string> cookies = response.Headers.GetValues("Set-Cookie");
-        string? cookie = cookies.FirstOrDefault(c => c.StartsWith(".AspNetCore.Antiforgery"));
-        Assert.NotNull(cookie);
-
-        return (token, cookie!);
     }
 
     private static async Task SeedApiResourceAsync(AdminWebFactory factory, ApiResource resource)
@@ -79,14 +45,15 @@ public class ApisEditorIntegrationTests : IDisposable
     // ---------- Tab switching via query string ----------
 
     [Fact]
-    public async Task Get_NoTabQueryString_DefaultsToBasicsTabActive()
+    public async Task Should_DefaultToBasicsTabActive_When_GetWithNoTabQueryString()
     {
-        (AdminWebFactory factory, HttpClient client) = CreateClient();
+        var factory = fixture;
+        using HttpClient client = CreateClient();
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-api";
         await SeedApiResourceAsync(factory, new ApiResource { Name = name, Enabled = true });
 
-        HttpResponseMessage response = await client.GetAsync($"/Admin/Apis/Editor?name={name}");
+        using HttpResponseMessage response = await client.GetAsync($"/Admin/Apis/Editor?name={name}");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? activeTab = document.QuerySelector("#api-resource-editor-tabs > ck-tab[active]");
@@ -95,14 +62,15 @@ public class ApisEditorIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_TabQueryStringSecrets_MarksSecretsTabActiveAndRendersSecretsPanel()
+    public async Task Should_MarkSecretsTabActiveAndRenderSecretsPanel_When_GetWithTabQueryStringSecrets()
     {
-        (AdminWebFactory factory, HttpClient client) = CreateClient();
+        var factory = fixture;
+        using HttpClient client = CreateClient();
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-api";
         await SeedApiResourceAsync(factory, new ApiResource { Name = name, Enabled = true });
 
-        HttpResponseMessage response = await client.GetAsync($"/Admin/Apis/Editor?name={name}&tab=secrets");
+        using HttpResponseMessage response = await client.GetAsync($"/Admin/Apis/Editor?name={name}&tab=secrets");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? activeTab = document.QuerySelector("#api-resource-editor-tabs > ck-tab[active]");
@@ -112,11 +80,11 @@ public class ApisEditorIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_NewResourceCreateMode_RendersOnlyTheUsableBasicsTab()
+    public async Task Should_RenderOnlyTheUsableBasicsTab_When_GetWithNewResourceCreateMode()
     {
-        (_, HttpClient client) = CreateClient();
+        using HttpClient client = CreateClient();
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Apis/Editor");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Apis/Editor");
         IDocument document = await GetDocumentAsync(response);
 
         IHtmlCollection<IElement> tabs = document.QuerySelectorAll("#api-resource-editor-tabs > ck-tab");
@@ -125,9 +93,10 @@ public class ApisEditorIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_ExistingResource_RendersCkTabsAndAllNamedHandlerForms()
+    public async Task Should_RenderCkTabsAndAllNamedHandlerForms_When_GetWithExistingResource()
     {
-        (AdminWebFactory factory, HttpClient client) = CreateClient();
+        var factory = fixture;
+        using HttpClient client = CreateClient();
         string name = $"{Guid.NewGuid():N}-api";
         string attachedScopeName = $"{Guid.NewGuid():N}-attached";
         string attachableScopeName = $"{Guid.NewGuid():N}-attachable";
@@ -144,7 +113,7 @@ public class ApisEditorIntegrationTests : IDisposable
             await editorService.AttachScopeAsync(ScopeName.Create(name), ScopeName.Create(attachedScopeName));
         });
 
-        HttpResponseMessage response = await client.GetAsync($"/Admin/Apis/Editor?name={name}&tab=scopes");
+        using HttpResponseMessage response = await client.GetAsync($"/Admin/Apis/Editor?name={name}&tab=scopes");
         IDocument document = await GetDocumentAsync(response);
 
         Assert.Equal(new[] { "Basics", "Secrets", "Scopes", "Claims" },
@@ -163,9 +132,10 @@ public class ApisEditorIntegrationTests : IDisposable
     // ---------- Secret generation banner ----------
 
     [Fact]
-    public async Task PostAddSecret_ValidResource_RedirectsToSecretsTabWithOneTimeSecretBanner()
+    public async Task Should_RedirectToSecretsTabWithOneTimeSecretBanner_When_PostAddSecretWithValidResource()
     {
-        (AdminWebFactory factory, HttpClient client) = CreateClient();
+        var factory = fixture;
+        using HttpClient client = CreateClient();
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-api";
         await SeedApiResourceAsync(factory, new ApiResource { Name = name, Enabled = true });
@@ -173,7 +143,7 @@ public class ApisEditorIntegrationTests : IDisposable
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, $"/Admin/Apis/Editor?name={name}&tab=secrets");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Apis/Editor?name={name}&handler=AddSecret");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Apis/Editor?name={name}&handler=AddSecret");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -182,7 +152,7 @@ public class ApisEditorIntegrationTests : IDisposable
             ["Secret.Description"] = "CI secret"
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
         IDocument document = await GetDocumentAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -193,16 +163,17 @@ public class ApisEditorIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostAddSecret_CraftedPastExpiration_IsRejectedWithoutMutation()
+    public async Task Should_BeRejectedWithoutMutation_When_PostAddSecretWithCraftedPastExpiration()
     {
-        (AdminWebFactory factory, HttpClient client) = CreateClient(false);
+        var factory = fixture;
+        using HttpClient client = CreateClient(false);
         string name = $"{Guid.NewGuid():N}-api";
         await SeedApiResourceAsync(factory, new ApiResource { Name = name, Enabled = true });
         (string token, string cookie) = await ExtractAntiForgeryTokenAndCookieAsync(
             client,
             $"/Admin/Apis/Editor?name={name}&tab=secrets");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Apis/Editor?name={name}&handler=AddSecret");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Apis/Editor?name={name}&handler=AddSecret");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -212,7 +183,7 @@ public class ApisEditorIntegrationTests : IDisposable
             ["Secret.Expiration"] = "2020-01-01T00:00:00"
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         IDocument document = await GetDocumentAsync(response);
         Assert.Null(document.QuerySelector("#generated-secret-banner"));
@@ -227,26 +198,32 @@ public class ApisEditorIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task GetAfterAddSecret_SecondPageLoad_DoesNotShowSecretAgain()
+    public async Task Should_NotShowSecretAgain_When_GetAfterAddSecretWithSecondPageLoad()
     {
-        (AdminWebFactory factory, HttpClient client) = CreateClient();
+        var factory = fixture;
+        using HttpClient client = CreateClient();
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-api";
         await SeedApiResourceAsync(factory, new ApiResource { Name = name, Enabled = true });
 
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, $"/Admin/Apis/Editor?name={name}&tab=secrets");
-        var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Apis/Editor?name={name}&handler=AddSecret");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Apis/Editor?name={name}&handler=AddSecret");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["__RequestVerificationToken"] = token,
             ["name"] = name
         });
-        await client.SendAsync(request);
+        using var firstResponse = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+        Assert.Equal("/Admin/Apis/Editor", firstResponse.RequestMessage!.RequestUri!.AbsolutePath);
+        var firstDocument = await GetDocumentAsync(firstResponse);
+        Assert.NotNull(firstDocument.QuerySelector("#generated-secret-banner"));
 
         // TempData is consumed after the redirect-target GET; a fresh GET must not repeat the banner.
-        HttpResponseMessage secondResponse = await client.GetAsync($"/Admin/Apis/Editor?name={name}&tab=secrets");
+        using HttpResponseMessage secondResponse = await client.GetAsync($"/Admin/Apis/Editor?name={name}&tab=secrets");
+        Assert.Equal(HttpStatusCode.OK, secondResponse.StatusCode);
         IDocument secondDocument = await GetDocumentAsync(secondResponse);
 
         Assert.Null(secondDocument.QuerySelector("#generated-secret-banner"));
@@ -255,14 +232,15 @@ public class ApisEditorIntegrationTests : IDisposable
     // ---------- Type-to-confirm delete modal (server-side contract) ----------
 
     [Fact]
-    public async Task Get_ExistingResource_RendersDeleteConfirmModalWithDisabledSubmitButton()
+    public async Task Should_RenderDeleteConfirmModalWithDisabledSubmitButton_When_GetWithExistingResource()
     {
-        (AdminWebFactory factory, HttpClient client) = CreateClient();
+        var factory = fixture;
+        using HttpClient client = CreateClient();
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-api";
         await SeedApiResourceAsync(factory, new ApiResource { Name = name, Enabled = true });
 
-        HttpResponseMessage response = await client.GetAsync($"/Admin/Apis/Editor?name={name}");
+        using HttpResponseMessage response = await client.GetAsync($"/Admin/Apis/Editor?name={name}");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? deleteModal = document.QuerySelector("#delete-modal");
@@ -276,9 +254,10 @@ public class ApisEditorIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostDelete_ExistingResource_RemovesResourceAndRedirectsToIndex()
+    public async Task Should_RemoveResourceAndRedirectToIndex_When_PostDeleteWithExistingResource()
     {
-        (AdminWebFactory factory, HttpClient client) = CreateClient(false);
+        var factory = fixture;
+        using HttpClient client = CreateClient(false);
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-api";
         await SeedApiResourceAsync(factory, new ApiResource { Name = name, Enabled = true });
@@ -286,7 +265,7 @@ public class ApisEditorIntegrationTests : IDisposable
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, $"/Admin/Apis/Editor?name={name}");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Apis/Editor?name={name}&handler=Delete");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Apis/Editor?name={name}&handler=Delete");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -295,7 +274,7 @@ public class ApisEditorIntegrationTests : IDisposable
             ["confirmation"] = "DELETE"
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal("/Admin/Apis", response.Headers.Location?.OriginalString);
@@ -308,15 +287,16 @@ public class ApisEditorIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostDelete_WithoutConfirmation_DoesNotDeleteResource()
+    public async Task Should_NotDeleteResource_When_PostDeleteWithoutConfirmation()
     {
-        (AdminWebFactory factory, HttpClient client) = CreateClient(false);
+        var factory = fixture;
+        using HttpClient client = CreateClient(false);
         string name = $"{Guid.NewGuid():N}-api";
         await SeedApiResourceAsync(factory, new ApiResource { Name = name, Enabled = true });
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, $"/Admin/Apis/Editor?name={name}");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Apis/Editor?name={name}&handler=Delete");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Apis/Editor?name={name}&handler=Delete");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -324,7 +304,7 @@ public class ApisEditorIntegrationTests : IDisposable
             ["name"] = name
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal($"/Admin/Apis/Editor?name={name}&tab=basics", response.Headers.Location?.OriginalString);
@@ -336,9 +316,10 @@ public class ApisEditorIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostDelete_ResourceDoesNotExist_Returns404()
+    public async Task Should_Return404_When_PostDeleteWithMissingResource()
     {
-        (AdminWebFactory factory, HttpClient client) = CreateClient(false);
+        var factory = fixture;
+        using HttpClient client = CreateClient(false);
         string tag = Guid.NewGuid().ToString("N");
         string existingName = $"{tag}-api";
         string missingName = $"{tag}-missing";
@@ -349,7 +330,7 @@ public class ApisEditorIntegrationTests : IDisposable
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, $"/Admin/Apis/Editor?name={existingName}");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Apis/Editor?name={missingName}&handler=Delete");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Apis/Editor?name={missingName}&handler=Delete");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -358,17 +339,17 @@ public class ApisEditorIntegrationTests : IDisposable
             ["confirmation"] = "DELETE"
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
-    public async Task Get_NonExistentResourceName_Returns404()
+    public async Task Should_Return404_When_GetWithNonExistentResourceName()
     {
-        (_, HttpClient client) = CreateClient();
+        using HttpClient client = CreateClient();
 
-        HttpResponseMessage response = await client.GetAsync($"/Admin/Apis/Editor?name={Guid.NewGuid():N}");
+        using HttpResponseMessage response = await client.GetAsync($"/Admin/Apis/Editor?name={Guid.NewGuid():N}");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -376,14 +357,15 @@ public class ApisEditorIntegrationTests : IDisposable
     // ---------- Breadcrumbs (WI-03) ----------
 
     [Fact]
-    public async Task Get_ExistingResource_RendersThreeLevelBreadcrumbChainEndingWithResourceName()
+    public async Task Should_RenderThreeLevelBreadcrumbChainEndingWithResourceName_When_GetWithExistingResource()
     {
-        (AdminWebFactory factory, HttpClient client) = CreateClient();
+        var factory = fixture;
+        using HttpClient client = CreateClient();
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-api";
         await SeedApiResourceAsync(factory, new ApiResource { Name = name, Enabled = true });
 
-        HttpResponseMessage response = await client.GetAsync($"/Admin/Apis/Editor?name={name}");
+        using HttpResponseMessage response = await client.GetAsync($"/Admin/Apis/Editor?name={name}");
         IDocument document = await GetDocumentAsync(response);
 
         IHtmlCollection<IElement> crumbLinks = document.QuerySelectorAll("nav.crumbs a");
@@ -407,11 +389,11 @@ public class ApisEditorIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_NewResourceCreateMode_RendersBreadcrumbEndingWithNewApiResource()
+    public async Task Should_RenderBreadcrumbEndingWithNewApiResource_When_GetWithNewResourceCreateMode()
     {
-        (_, HttpClient client) = CreateClient();
+        using HttpClient client = CreateClient();
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Apis/Editor");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Apis/Editor");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? current = document.QuerySelector("nav.crumbs .current");

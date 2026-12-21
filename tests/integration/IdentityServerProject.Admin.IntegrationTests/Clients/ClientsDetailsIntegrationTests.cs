@@ -1,41 +1,17 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
-using AngleSharp;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Services.Clients;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Clients;
 
-public class ClientsDetailsIntegrationTests : IDisposable
+public class ClientsDetailsIntegrationTests(AdminPageFactory<IClientOverviewService> fixture) : IClassFixture<AdminPageFactory<IClientOverviewService>>
 {
-    private readonly List<IDisposable> _disposables = new();
-
-    public void Dispose()
-    {
-        foreach (IDisposable disposable in _disposables) disposable.Dispose();
-    }
-
-    private HttpClient CreateClient(IClientOverviewService clientDetailsService, bool allowAutoRedirect = true)
-    {
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
-
-        WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureTestServices(services => { services.AddSingleton(clientDetailsService); });
-        });
-        _disposables.Add(factory);
-
-        return factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = allowAutoRedirect
-        });
-    }
+    private HttpClient CreateClient(IClientOverviewService clientDetailsService, bool allowAutoRedirect = true) =>
+        fixture.CreatePageClient(clientDetailsService, allowAutoRedirect);
 
     private static ClientDetailsModel SampleClientDetails(string id = "coop.market.razor", bool enabled = true) => new()
     {
@@ -77,57 +53,22 @@ public class ClientsDetailsIntegrationTests : IDisposable
         return mock.Object;
     }
 
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string content = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(req => req.Content(content));
-    }
-
-    private static async Task<(string Token, string Cookie)> ExtractAntiForgeryTokenAndCookieAsync(
-        HttpClient httpClient, string pageUrl)
-    {
-        HttpResponseMessage response = await httpClient.GetAsync(pageUrl);
-        IDocument document = await GetDocumentAsync(response);
-
-        var tokenInput = document.QuerySelector("input[name='__RequestVerificationToken']") as IHtmlInputElement;
-        Assert.NotNull(tokenInput);
-
-        string token = tokenInput!.Value;
-
-        IEnumerable<string> cookies = response.Headers.GetValues("Set-Cookie");
-        string? cookie = cookies.FirstOrDefault(c => c.StartsWith(".AspNetCore.Antiforgery"));
-        Assert.NotNull(cookie);
-
-        return (token, cookie!);
-    }
-
     [Fact]
-    public async Task Get_ExistingClient_Returns200OK()
+    public async Task Should_Return404NotFound_When_GetWithNonExistentClient()
     {
-        HttpClient client = CreateClient(MockService());
+        using HttpClient client = CreateClient(MockService());
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Clients/Details/coop.market.razor");
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Get_NonExistentClient_Returns404NotFound()
-    {
-        HttpClient client = CreateClient(MockService());
-
-        HttpResponseMessage response = await client.GetAsync("/Admin/Clients/Details/non-existent");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Clients/Details/non-existent");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
-    public async Task Get_ExistingClient_RendersSidebarWithClientsActive()
+    public async Task Should_RenderSidebarWithClientsActive_When_GetWithExistingClient()
     {
-        HttpClient client = CreateClient(MockService());
+        using HttpClient client = CreateClient(MockService());
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Clients/Details/coop.market.razor");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Clients/Details/coop.market.razor");
         IDocument document = await GetDocumentAsync(response);
 
         Assert.NotNull(document.QuerySelector("aside.sidebar"));
@@ -137,11 +78,11 @@ public class ClientsDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_ExistingClient_RendersHeroHeaderElements()
+    public async Task Should_RenderHeroHeaderElements_When_GetWithExistingClient()
     {
-        HttpClient client = CreateClient(MockService());
+        using HttpClient client = CreateClient(MockService());
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Clients/Details/coop.market.razor");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Clients/Details/coop.market.razor");
         IDocument document = await GetDocumentAsync(response);
 
         Assert.Equal("Co-op Market Razor Client", document.QuerySelector("h1.hero-title")?.TextContent.Trim());
@@ -159,11 +100,11 @@ public class ClientsDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_ExistingClient_RendersAllConfigurationSubCards()
+    public async Task Should_RenderAllConfigurationSubCards_When_GetWithExistingClient()
     {
-        HttpClient client = CreateClient(MockService());
+        using HttpClient client = CreateClient(MockService());
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Clients/Details/coop.market.razor");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Clients/Details/coop.market.razor");
         IDocument document = await GetDocumentAsync(response);
 
         Assert.NotNull(document.QuerySelector("#card-basics"));
@@ -178,11 +119,11 @@ public class ClientsDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_ExistingClient_RendersDeactivateCardWithDisableButtonWhenActive()
+    public async Task Should_RenderDeactivateCardWithDisableButtonWhenActive_When_GetWithExistingClient()
     {
-        HttpClient client = CreateClient(MockService(SampleClientDetails(enabled: true)));
+        using HttpClient client = CreateClient(MockService(SampleClientDetails(enabled: true)));
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Clients/Details/coop.market.razor");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Clients/Details/coop.market.razor");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? deactivateCard = document.QuerySelector("#card-deactivate");
@@ -195,11 +136,11 @@ public class ClientsDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_DisabledClient_RendersDeactivateCardWithEnableButtonWhenDisabled()
+    public async Task Should_RenderDeactivateCardWithEnableButtonWhenDisabled_When_GetWithDisabledClient()
     {
-        HttpClient client = CreateClient(MockService(SampleClientDetails(enabled: false)));
+        using HttpClient client = CreateClient(MockService(SampleClientDetails(enabled: false)));
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Clients/Details/coop.market.razor");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Clients/Details/coop.market.razor");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? deactivateCard = document.QuerySelector("#card-deactivate");
@@ -212,38 +153,40 @@ public class ClientsDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostToggleStatus_ValidAntiForgery_RedirectsToDetailsPage()
+    public async Task Should_RedirectToDetailsPage_When_PostToggleStatusWithValidAntiForgery()
     {
-        HttpClient client = CreateClient(MockService(), false);
+        var service = MockService();
+        using HttpClient client = CreateClient(service, false);
 
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, "/Admin/Clients/Details/coop.market.razor");
 
-        var request = new HttpRequestMessage(HttpMethod.Post,
+        using var request = new HttpRequestMessage(HttpMethod.Post,
             "/Admin/Clients/Details/coop.market.razor?handler=ToggleStatus");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            ["__RequestVerificationToken"] = token,
-            ["DeleteConfirmation"] = "DELETE"
+            ["__RequestVerificationToken"] = token
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal("/Admin/Clients/Details/coop.market.razor", response.Headers.Location?.OriginalString);
+        Mock.Get(service).Verify(s => s.ToggleClientStatusAsync(ClientId.Create("coop.market.razor"),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task Get_ClientNotEligibleForDeletion_RendersDisabledDeleteButton()
+    public async Task Should_RenderDisabledDeleteButton_When_GetWithClientNotEligibleForDeletion()
     {
         ClientDetailsModel details = SampleClientDetails(enabled: false);
         details.CanDelete = false;
         details.DeleteBlockReason =
             "Client has been disabled for 10 day(s). It can be deleted in 80 more day(s) (90-day retention rule).";
-        HttpClient client = CreateClient(MockService(details));
+        using HttpClient client = CreateClient(MockService(details));
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Clients/Details/coop.market.razor");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Clients/Details/coop.market.razor");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? deleteCard = document.QuerySelector("#card-delete");
@@ -256,14 +199,14 @@ public class ClientsDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_ClientEligibleForDeletion_RendersEnabledDeleteButton()
+    public async Task Should_RenderEnabledDeleteButton_When_GetWithClientEligibleForDeletion()
     {
         ClientDetailsModel details = SampleClientDetails(enabled: false);
         details.CanDelete = true;
         details.DeleteBlockReason = null;
-        HttpClient client = CreateClient(MockService(details));
+        using HttpClient client = CreateClient(MockService(details));
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Clients/Details/coop.market.razor");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Clients/Details/coop.market.razor");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? deleteCard = document.QuerySelector("#card-delete");
@@ -275,9 +218,9 @@ public class ClientsDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostDelete_Eligible_RedirectsToIndex()
+    public async Task Should_RedirectToIndex_When_PostDeleteWithEligible()
     {
-        HttpClient client = CreateClient(MockService(deleteResult: ClientDeleteResult.Succeeded()), false);
+        using HttpClient client = CreateClient(MockService(deleteResult: ClientDeleteResult.Succeeded()), false);
 
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, "/Admin/Clients/Details/coop.market.razor");
@@ -291,23 +234,21 @@ public class ClientsDetailsIntegrationTests : IDisposable
             ["DeleteConfirmation"] = "DELETE"
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal("/Admin/Clients", response.Headers.Location?.OriginalString);
     }
 
     [Fact]
-    public async Task PostDelete_Blocked_RedirectsBackToDetailsWithReason()
+    public async Task Should_Return404NotFound_When_PostDeleteWithNonExistentClient()
     {
-        string blockReason = "Client must be disabled before it can be deleted.";
-        HttpClient client = CreateClient(MockService(deleteResult: ClientDeleteResult.Failed(blockReason)), false);
+        using HttpClient client = CreateClient(MockService(), false);
 
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, "/Admin/Clients/Details/coop.market.razor");
 
-        var request =
-            new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Details/coop.market.razor?handler=Delete");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Details/non-existent?handler=Delete");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -315,38 +256,16 @@ public class ClientsDetailsIntegrationTests : IDisposable
             ["DeleteConfirmation"] = "DELETE"
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
-
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Equal("/Admin/Clients/Details/coop.market.razor", response.Headers.Location?.OriginalString);
-    }
-
-    [Fact]
-    public async Task PostDelete_NonExistentClient_Returns404NotFound()
-    {
-        HttpClient client = CreateClient(MockService(), false);
-
-        (string token, string cookie) =
-            await ExtractAntiForgeryTokenAndCookieAsync(client, "/Admin/Clients/Details/coop.market.razor");
-
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Details/non-existent?handler=Delete");
-        request.Headers.Add("Cookie", cookie);
-        request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["__RequestVerificationToken"] = token,
-            ["DeleteConfirmation"] = "DELETE"
-        });
-
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
-    public async Task PostDelete_Blocked_RendersDeleteBlockedMessageWithRoleAlert()
+    public async Task Should_RenderDeleteBlockedMessageWithRoleAlert_When_PostDeleteWithBlocked()
     {
         string blockReason = "Client must be disabled before it can be deleted.";
-        HttpClient client = CreateClient(MockService(deleteResult: ClientDeleteResult.Failed(blockReason)), true);
+        using HttpClient client = CreateClient(MockService(deleteResult: ClientDeleteResult.Failed(blockReason)), true);
 
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, "/Admin/Clients/Details/coop.market.razor");
@@ -360,7 +279,7 @@ public class ClientsDetailsIntegrationTests : IDisposable
             ["DeleteConfirmation"] = "DELETE"
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument document = await GetDocumentAsync(response);

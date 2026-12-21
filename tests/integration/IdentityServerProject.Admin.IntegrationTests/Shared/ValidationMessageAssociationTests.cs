@@ -1,3 +1,4 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
 using AngleSharp;
 using AngleSharp.Dom;
@@ -15,27 +16,12 @@ namespace IdentityServerProject.Admin.IntegrationTests.Shared;
 ///     aria-describedby, so an assistive technology can report the error against the field it
 ///     belongs to. These check the rendered markup, because the association only exists there.
 /// </summary>
-public class ValidationMessageAssociationTests : IDisposable
+public class ValidationMessageAssociationTests(AdminWebFactory fixture) : IClassFixture<AdminWebFactory>
 {
-    private readonly List<IDisposable> _disposables = new();
-
-    public void Dispose()
-    {
-        foreach (IDisposable disposable in _disposables) disposable.Dispose();
-    }
-
     private AdminWebFactory CreateFactory()
     {
-        var factory = new AdminWebFactory();
-        _disposables.Add(factory);
+        var factory = fixture;
         return factory;
-    }
-
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string content = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(request => request.Content(content));
     }
 
     /// <summary>
@@ -97,19 +83,19 @@ public class ValidationMessageAssociationTests : IDisposable
 
     [Theory]
     [MemberData(nameof(FormPages))]
-    public async Task FormPage_PointsEveryControlAtItsValidationMessage(string url, int expectedAssociations)
+    public async Task Should_PointEveryControlAtItsValidationMessage_When_FormPage(string url, int expectedAssociations)
     {
-        HttpResponseMessage response = await CreateFactory().CreateClient().GetAsync(url);
+        using HttpResponseMessage response = await CreateFactory().CreateClient().GetAsync(url);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         AssertAssociationsResolve(await GetDocumentAsync(response), url, expectedAssociations);
     }
 
     [Fact]
-    public async Task EditorPages_PointEveryControlAtItsValidationMessage()
+    public async Task Should_PointEveryControlAtItsValidationMessage_When_EditorPages()
     {
         AdminWebFactory factory = CreateFactory();
-        HttpClient client = factory.CreateClient();
+        using HttpClient client = factory.CreateClient();
 
         await factory.RunInScopeAsync(async serviceProvider =>
         {
@@ -156,7 +142,7 @@ public class ValidationMessageAssociationTests : IDisposable
 
         foreach ((string url, int expected) in pages)
         {
-            HttpResponseMessage response = await client.GetAsync(url);
+            using HttpResponseMessage response = await client.GetAsync(url);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
             AssertAssociationsResolve(await GetDocumentAsync(response), url, expected);
@@ -164,11 +150,11 @@ public class ValidationMessageAssociationTests : IDisposable
     }
 
     [Fact]
-    public async Task InvalidPost_RedisplaysTheErrorInsideTheReferencedElement()
+    public async Task Should_RedisplayTheErrorInsideTheReferencedElement_When_InvalidPost()
     {
-        HttpClient client = CreateFactory().CreateClient();
+        using HttpClient client = CreateFactory().CreateClient();
 
-        HttpResponseMessage getResponse = await client.GetAsync("/Admin/Roles/Create");
+        using HttpResponseMessage getResponse = await client.GetAsync("/Admin/Roles/Create");
         IDocument getDocument = await GetDocumentAsync(getResponse);
 
         // A valid form already renders the referenced element, so the reference is never dangling.
@@ -192,7 +178,7 @@ public class ValidationMessageAssociationTests : IDisposable
         };
         post.Headers.Add("Cookie", cookie);
 
-        HttpResponseMessage postResponse = await client.SendAsync(post);
+        using HttpResponseMessage postResponse = await client.SendAsync(post);
         Assert.Equal(HttpStatusCode.OK, postResponse.StatusCode);
 
         IDocument postDocument = await GetDocumentAsync(postResponse);

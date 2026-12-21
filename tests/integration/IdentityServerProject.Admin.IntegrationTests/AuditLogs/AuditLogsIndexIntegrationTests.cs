@@ -12,7 +12,7 @@ using Moq;
 
 namespace IdentityServerProject.Admin.IntegrationTests.AuditLogs;
 
-public class AuditLogsIndexIntegrationTests : IDisposable
+public class AuditLogsIndexIntegrationTests(AdminWebFactory fixture) : IClassFixture<AdminWebFactory>, IDisposable
 {
     private readonly List<IDisposable> _disposables = new();
 
@@ -23,8 +23,7 @@ public class AuditLogsIndexIntegrationTests : IDisposable
 
     private HttpClient CreateClientWithMockedService(IAuditLogListService auditLogListService)
     {
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
+        var baseFactory = fixture;
 
         WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
         {
@@ -67,7 +66,7 @@ public class AuditLogsIndexIntegrationTests : IDisposable
     };
 
     [Fact]
-    public async Task GetIndex_Returns200_AndRendersAuditLogTable()
+    public async Task Should_Return200AndRenderAuditLogTable_When_GetIndex()
     {
         AuditLogListItem item1 = MakeItem(1, "admin@sales.local", "ClientDeleted", "client-1", "Deleted via Admin UI",
             DateTime.UtcNow.AddHours(-1));
@@ -82,9 +81,9 @@ public class AuditLogsIndexIntegrationTests : IDisposable
             PageSize = 10
         });
 
-        HttpClient client = CreateClientWithMockedService(service);
+        using HttpClient client = CreateClientWithMockedService(service);
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/AuditLogs");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/AuditLogs");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         string content = await response.Content.ReadAsStringAsync();
@@ -117,12 +116,12 @@ public class AuditLogsIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task GetIndex_WhenNoItems_RendersEmptyState()
+    public async Task Should_RenderEmptyState_When_GetIndexWithNoItems()
     {
         IAuditLogListService service = MockService(ListResult<AuditLogListItem>.Empty());
-        HttpClient client = CreateClientWithMockedService(service);
+        using HttpClient client = CreateClientWithMockedService(service);
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/AuditLogs");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/AuditLogs");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         string content = await response.Content.ReadAsStringAsync();
@@ -135,12 +134,12 @@ public class AuditLogsIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task GetIndex_RendersStructuredFilterInputs()
+    public async Task Should_RenderStructuredFilterInputs_When_GetIndex()
     {
         IAuditLogListService service = MockService(ListResult<AuditLogListItem>.Empty());
-        HttpClient client = CreateClientWithMockedService(service);
+        using HttpClient client = CreateClientWithMockedService(service);
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/AuditLogs");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/AuditLogs");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         string content = await response.Content.ReadAsStringAsync();
@@ -158,18 +157,21 @@ public class AuditLogsIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task GetIndex_WithRealService_BindsStructuredFiltersAndPaginatesSeededEntries()
+    public async Task Should_BindStructuredFiltersAndPaginateSeededEntries_When_GetIndexWithRealService()
     {
         // Uses the real DI-registered IAuditLogListService against the SQLite in-memory
         // ApplicationDbContext (no mocking) to exercise the actual GET search + EF Core
         // Skip/Take pagination end to end, per the WI-33 scenario-review test ownership.
-        var factory = new AdminWebFactory();
-        _disposables.Add(factory);
+        var root = fixture;
+        await using var factory = root.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+                services.PostConfigure<IdentityServerProject.Configuration.AdminConsoleOptions>(o => o.DefaultPageSize = 2)));
 
         string tag = $"audit-e2e-{Guid.NewGuid():N}";
 
-        await factory.RunInScopeAsync(async sp =>
+        await using (var scope = factory.Services.CreateAsyncScope())
         {
+            var sp = scope.ServiceProvider;
             ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
             for (int i = 1; i <= 3; i++)
                 dbContext.AuditLogEntries.Add(new AuditLogEntry
@@ -193,9 +195,9 @@ public class AuditLogsIndexIntegrationTests : IDisposable
                 Timestamp = DateTime.UtcNow
             });
             await dbContext.SaveChangesAsync();
-        });
+        }
 
-        HttpClient client = factory.CreateClient();
+        using HttpClient client = factory.CreateClient();
 
         HttpResponseMessage page1Response =
             await client.GetAsync(
@@ -207,12 +209,17 @@ public class AuditLogsIndexIntegrationTests : IDisposable
         IDocument page1Document = await context.OpenAsync(req => req.Content(page1Content));
 
         IHtmlCollection<IElement> page1Rows = page1Document.QuerySelectorAll("ck-responsive-row");
-        Assert.Equal(3, page1Rows.Length);
-        Assert.DoesNotContain(page1Rows, row => row.TextContent.Contains("unrelated-action"));
-        Assert.Contains("Showing 3 of 3 entries", page1Document.QuerySelector(".pagination-summary")?.TextContent);
-
-        // Most-recent-first ordering: -1 minute entry (action-1) should render before -3 minute entry (action-3).
+        Assert.Equal(2, page1Rows.Length);
         Assert.Contains($"{tag}-action-1", page1Rows[0].TextContent);
-        Assert.Contains($"{tag}-action-3", page1Rows[2].TextContent);
+        Assert.Contains($"{tag}-action-2", page1Rows[1].TextContent);
+        var next = page1Document.QuerySelectorAll("a[href]").Select(a => a.GetAttribute("href")!)
+            .First(url => url.Contains("PageNumber=2", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains($"Filter.ActorSubjectId={tag}-subject", next);
+        Assert.Contains("Filter.Category=Test", next);
+        using var second = await client.GetAsync(next);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        string html = await second.Content.ReadAsStringAsync();
+        var page2 = await context.OpenAsync(req => req.Content(html));
+        Assert.Contains($"{tag}-action-3", Assert.Single(page2.QuerySelectorAll("ck-responsive-row")).TextContent);
     }
 }

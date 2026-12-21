@@ -1,51 +1,23 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
-using AngleSharp;
 using AngleSharp.Dom;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Services.Diagnostics;
 using IdentityServerProject.Services.Users;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Diagnostics;
 
-public class DiagnosticsIndexIntegrationTests : IDisposable
+public class DiagnosticsIndexIntegrationTests(AdminPageFactory<IDiagnosticsService> fixture) : IClassFixture<AdminPageFactory<IDiagnosticsService>>
 {
-    private readonly List<IDisposable> _disposables = new();
-
-    public void Dispose()
-    {
-        foreach (IDisposable disposable in _disposables) disposable.Dispose();
-    }
-
-    private HttpClient CreateClient(IDiagnosticsService diagnosticsService)
-    {
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
-
-        WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureTestServices(services => { services.AddSingleton(diagnosticsService); });
-        });
-        _disposables.Add(factory);
-
-        return factory.CreateClient();
-    }
+    private HttpClient CreateClient(IDiagnosticsService diagnosticsService) =>
+        fixture.CreatePageClient(diagnosticsService);
 
     private static IDiagnosticsService MockService(DiagnosticsModel model)
     {
         var mock = new Mock<IDiagnosticsService>();
         mock.Setup(s => s.GetDiagnosticsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(model);
         return mock.Object;
-    }
-
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string content = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(req => req.Content(content));
     }
 
     private static DiagnosticsModel AllHealthyModel() => new()
@@ -65,11 +37,11 @@ public class DiagnosticsIndexIntegrationTests : IDisposable
     };
 
     [Fact]
-    public async Task Get_RendersHealthyBadgesForAllStores()
+    public async Task Should_RenderHealthyBadgesForAllStores_When_Get()
     {
-        HttpClient httpClient = CreateClient(MockService(AllHealthyModel()));
+        using HttpClient httpClient = CreateClient(MockService(AllHealthyModel()));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Diagnostics");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Diagnostics");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument document = await GetDocumentAsync(response);
@@ -79,15 +51,15 @@ public class DiagnosticsIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_DegradedStore_RendersDegradedBadge()
+    public async Task Should_RenderDegradedBadge_When_GetWithDegradedStore()
     {
         DiagnosticsModel model = AllHealthyModel();
         model.StoreHealth[1] = new StoreHealthStatus
             { Name = "Configuration Store", IsHealthy = false, Detail = "Unable to connect to the store." };
 
-        HttpClient httpClient = CreateClient(MockService(model));
+        using HttpClient httpClient = CreateClient(MockService(model));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Diagnostics");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Diagnostics");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? configCard = document.QuerySelector("#store-health-configuration-store");
@@ -99,11 +71,11 @@ public class DiagnosticsIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_RendersSigningKeyIdAndAlgorithm()
+    public async Task Should_RenderSigningKeyIdAndAlgorithm_When_Get()
     {
-        HttpClient httpClient = CreateClient(MockService(AllHealthyModel()));
+        using HttpClient httpClient = CreateClient(MockService(AllHealthyModel()));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Diagnostics");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Diagnostics");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? keyIdElement = document.QuerySelector("#active-signing-key-id");
@@ -113,11 +85,11 @@ public class DiagnosticsIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_RendersActiveValidationKeysList()
+    public async Task Should_RenderActiveValidationKeysList_When_Get()
     {
-        HttpClient httpClient = CreateClient(MockService(AllHealthyModel()));
+        using HttpClient httpClient = CreateClient(MockService(AllHealthyModel()));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Diagnostics");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Diagnostics");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? keysList = document.QuerySelector("#active-validation-keys");
@@ -126,11 +98,11 @@ public class DiagnosticsIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_NoReservedClaims_RendersEmptyState()
+    public async Task Should_RenderEmptyState_When_GetWithNoReservedClaims()
     {
-        HttpClient httpClient = CreateClient(MockService(AllHealthyModel()));
+        using HttpClient httpClient = CreateClient(MockService(AllHealthyModel()));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Diagnostics");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Diagnostics");
         IDocument document = await GetDocumentAsync(response);
 
         Assert.NotNull(document.QuerySelector("#reserved-claims-empty"));
@@ -138,7 +110,7 @@ public class DiagnosticsIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_ReservedClaimHolders_RendersEachWithALinkToTheirClaimsTab()
+    public async Task Should_RenderEachWithALinkToTheirClaimsTab_When_GetWithReservedClaimHolders()
     {
         DiagnosticsModel model = AllHealthyModel();
         model.ReservedClaimHolders = new List<ReservedClaimHolder>
@@ -152,9 +124,9 @@ public class DiagnosticsIndexIntegrationTests : IDisposable
             }
         };
 
-        HttpClient httpClient = CreateClient(MockService(model));
+        using HttpClient httpClient = CreateClient(MockService(model));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Diagnostics");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Diagnostics");
         IDocument document = await GetDocumentAsync(response);
 
         Assert.Null(document.QuerySelector("#reserved-claims-empty"));
@@ -172,7 +144,7 @@ public class DiagnosticsIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_TruncatedReservedClaimHolders_RendersTruncationNoticeWithTotalCount()
+    public async Task Should_RenderTruncationNoticeWithTotalCount_When_GetWithTruncatedReservedClaimHolders()
     {
         DiagnosticsModel model = AllHealthyModel();
         model.ReservedClaimHolders = new List<ReservedClaimHolder>
@@ -187,9 +159,9 @@ public class DiagnosticsIndexIntegrationTests : IDisposable
         };
         model.TotalReservedClaimHolders = 250;
 
-        HttpClient httpClient = CreateClient(MockService(model));
+        using HttpClient httpClient = CreateClient(MockService(model));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Diagnostics");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Diagnostics");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument document = await GetDocumentAsync(response);
@@ -202,7 +174,7 @@ public class DiagnosticsIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task GetAdminDashboard_UsesDashboardCountPathAndDisplaysTotalCountWithoutHolderRows()
+    public async Task Should_UseDashboardCountPathAndDisplayTotalCountWithoutHolderRows_When_GetAdminDashboard()
     {
         DiagnosticsModel model = AllHealthyModel();
         model.TotalReservedClaimHolders = 150;
@@ -211,9 +183,9 @@ public class DiagnosticsIndexIntegrationTests : IDisposable
         var mock = new Mock<IDiagnosticsService>();
         mock.Setup(s => s.GetDashboardDiagnosticsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(model);
 
-        HttpClient httpClient = CreateClient(mock.Object);
+        using HttpClient httpClient = CreateClient(mock.Object);
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument document = await GetDocumentAsync(response);
@@ -227,11 +199,11 @@ public class DiagnosticsIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_RendersInsideAdminLayoutShell()
+    public async Task Should_RenderInsideAdminLayoutShell_When_Get()
     {
-        HttpClient httpClient = CreateClient(MockService(AllHealthyModel()));
+        using HttpClient httpClient = CreateClient(MockService(AllHealthyModel()));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Diagnostics");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Diagnostics");
         IDocument document = await GetDocumentAsync(response);
 
         Assert.NotNull(document.QuerySelector("aside.sidebar"));

@@ -31,7 +31,7 @@ public class DiagnosticsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetDiagnosticsAsync_AllStoresConnectable_ReportsHealthyForEachStore()
+    public async Task Should_ReportHealthyForEachStore_When_GetDiagnosticsWithAllStoresConnectable()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -47,7 +47,7 @@ public class DiagnosticsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetDiagnosticsAsync_ReturnsActiveSigningKeyAndValidationKeys()
+    public async Task Should_ReturnActiveSigningKeyAndValidationKeys_When_GetDiagnostics()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -63,7 +63,7 @@ public class DiagnosticsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetDiagnosticsAsync_UserHoldingReservedClaim_IsReportedForRemediation()
+    public async Task Should_BeReportedForRemediation_When_GetDiagnosticsWithUserHoldingReservedClaim()
     {
         // Written straight through UserManager, i.e. the way a claim could have arrived before the
         // admin editor started refusing reserved types.
@@ -80,28 +80,35 @@ public class DiagnosticsServiceTests : IClassFixture<AdminWebFactory>
             };
             Assert.True((await userManager.CreateAsync(user, "Password123!")).Succeeded);
 
-            // The role claim type this deployment actually authorizes on - Duende's
-            // AddAspNetIdentity rewrites it to the JWT short form, so it is not ClaimTypes.Role.
-            string roleClaimType =
-                sp.GetRequiredService<IOptions<IdentityOptions>>().Value.ClaimsIdentity.RoleClaimType;
-            await userManager.AddClaimAsync(user, new Claim(roleClaimType, Config.SysAdminRole));
-            await userManager.AddClaimAsync(user, new Claim("dept", "Engineering"));
+            try
+            {
+                // The role claim type this deployment actually authorizes on - Duende's
+                // AddAspNetIdentity rewrites it to the JWT short form, so it is not ClaimTypes.Role.
+                string roleClaimType =
+                    sp.GetRequiredService<IOptions<IdentityOptions>>().Value.ClaimsIdentity.RoleClaimType;
+                await userManager.AddClaimAsync(user, new Claim(roleClaimType, Config.SysAdminRole));
+                await userManager.AddClaimAsync(user, new Claim("dept", "Engineering"));
 
-            IDiagnosticsService service = sp.GetRequiredService<IDiagnosticsService>();
-            DiagnosticsModel result = await service.GetDiagnosticsAsync();
+                IDiagnosticsService service = sp.GetRequiredService<IDiagnosticsService>();
+                DiagnosticsModel result = await service.GetDiagnosticsAsync();
 
-            ReservedClaimHolder holder = Assert.Single(result.ReservedClaimHolders, h => h.UserId == user.Id);
-            Assert.Equal(roleClaimType, holder.ClaimType);
-            Assert.Equal(Config.SysAdminRole, holder.ClaimValue);
-            Assert.Equal(user.UserName, holder.UserName);
+                ReservedClaimHolder holder = Assert.Single(result.ReservedClaimHolders, h => h.UserId == user.Id);
+                Assert.Equal(roleClaimType, holder.ClaimType);
+                Assert.Equal(Config.SysAdminRole, holder.ClaimValue);
+                Assert.Equal(user.UserName, holder.UserName);
 
-            // The ordinary claim on the same user must not be reported.
-            Assert.DoesNotContain(result.ReservedClaimHolders, h => h.ClaimType == "dept");
+                // The ordinary claim on the same user must not be reported.
+                Assert.DoesNotContain(result.ReservedClaimHolders, h => h.ClaimType == "dept");
+            }
+            finally
+            {
+                Assert.True((await userManager.DeleteAsync(user)).Succeeded);
+            }
         });
     }
 
     [Fact]
-    public async Task GetDiagnosticsAsync_OnlyOrdinaryClaims_ReportsNoReservedHolders()
+    public async Task Should_ReportNoReservedHolders_When_GetDiagnosticsOnlyOrdinaryClaims()
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -125,7 +132,7 @@ public class DiagnosticsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task ApplicationDbContext_ConfiguresUserClaimTypeMaxLengthAndCompositeIndex()
+    public async Task Should_ConfigureUserClaimTypeMaxLengthAndCompositeIndex_When_ApplicationDbContext()
     {
         await _factory.RunInScopeAsync(sp =>
         {
@@ -152,7 +159,7 @@ public class DiagnosticsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetDiagnosticsAsync_ExceedingHolderLimit_CapsReturnedRowsAndReportsTotalCount()
+    public async Task Should_CapReturnedRowsAndReportTotalCount_When_GetDiagnosticsWithExceedingHolderLimit()
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -194,45 +201,6 @@ public class DiagnosticsServiceTests : IClassFixture<AdminWebFactory>
                 foreach (ApplicationUser user in createdUsers)
                     await userManager.DeleteAsync(user);
             }
-        });
-    }
-
-    [Fact]
-    public async Task GetDashboardDiagnosticsAsync_CountsReservedClaimsWithoutFetchingHolderRows()
-    {
-        await _factory.RunInScopeAsync(async sp =>
-        {
-            var identityStore = new Mock<IIdentityDiagnosticsStore>();
-            identityStore.Setup(s => s.CanConnectAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            identityStore.Setup(s => s.GetDistinctUserClaimTypesAsync(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new[] { "dept", "ROLE", "AspNet.Identity.SecurityStamp" });
-            identityStore.Setup(s => s.CountClaimHoldersAsync(
-                    It.Is<IReadOnlyCollection<string>>(types =>
-                        types.Count == 2 && types.Contains("ROLE") && types.Contains("AspNet.Identity.SecurityStamp")),
-                    It.IsAny<CancellationToken>()))
-                .ReturnsAsync(325);
-
-            var service = new DiagnosticsService(
-                identityStore.Object,
-                sp.GetRequiredService<ConfigurationDbContext>(),
-                sp.GetRequiredService<PersistedGrantDbContext>(),
-                sp.GetRequiredService<IKeyMaterialService>(),
-                sp.GetRequiredService<ReservedClaimTypePolicy>(),
-                NullLogger<DiagnosticsService>.Instance);
-
-            DiagnosticsModel result = await service.GetDashboardDiagnosticsAsync();
-
-            Assert.Equal(325, result.TotalReservedClaimHolders);
-            Assert.Empty(result.ReservedClaimHolders);
-            identityStore.Verify(
-                s => s.CountClaimHoldersAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()),
-                Times.Once);
-            identityStore.Verify(
-                s => s.GetClaimHoldersAsync(
-                    It.IsAny<IReadOnlyCollection<string>>(),
-                    It.IsAny<int>(),
-                    It.IsAny<CancellationToken>()),
-                Times.Never);
         });
     }
 }

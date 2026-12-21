@@ -1,42 +1,18 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
-using AngleSharp;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Services.Clients;
 using IdentityServerProject.Services.Validation;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Clients;
 
-public class ClientsAuthenticationIntegrationTests : IDisposable
+public class ClientsAuthenticationIntegrationTests(AdminPageFactory<IClientAuthenticationService> fixture) : IClassFixture<AdminPageFactory<IClientAuthenticationService>>
 {
-    private readonly List<IDisposable> _disposables = new();
-
-    public void Dispose()
-    {
-        foreach (IDisposable disposable in _disposables) disposable.Dispose();
-    }
-
-    private HttpClient CreateClient(IClientAuthenticationService clientDetailsService, bool allowAutoRedirect = true)
-    {
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
-
-        WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureTestServices(services => { services.AddSingleton(clientDetailsService); });
-        });
-        _disposables.Add(factory);
-
-        return factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = allowAutoRedirect
-        });
-    }
+    private HttpClient CreateClient(IClientAuthenticationService clientDetailsService, bool allowAutoRedirect = true) =>
+        fixture.CreatePageClient(clientDetailsService, allowAutoRedirect);
 
     private static ClientAuthenticationModel SampleAuthentication(string id = "test-client") => new()
     {
@@ -69,37 +45,12 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
         return mock.Object;
     }
 
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string content = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(req => req.Content(content));
-    }
-
-    private static async Task<(string Token, string Cookie)> ExtractAntiForgeryTokenAndCookieAsync(
-        HttpClient httpClient, string pageUrl)
-    {
-        HttpResponseMessage response = await httpClient.GetAsync(pageUrl);
-        IDocument document = await GetDocumentAsync(response);
-
-        var tokenInput = document.QuerySelector("input[name='__RequestVerificationToken']") as IHtmlInputElement;
-        Assert.NotNull(tokenInput);
-
-        string token = tokenInput!.Value;
-
-        IEnumerable<string> cookies = response.Headers.GetValues("Set-Cookie");
-        string? cookie = cookies.FirstOrDefault(c => c.StartsWith(".AspNetCore.Antiforgery"));
-        Assert.NotNull(cookie);
-
-        return (token, cookie!);
-    }
-
     [Fact]
-    public async Task Get_ExistingClient_Returns200OK_WithCurrentConfiguration()
+    public async Task Should_Return200OKWithCurrentConfiguration_When_GetWithExistingClient()
     {
-        HttpClient httpClient = CreateClient(MockService());
+        using HttpClient httpClient = CreateClient(MockService());
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Authentication/test-client");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Authentication/test-client");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument document = await GetDocumentAsync(response);
@@ -123,23 +74,23 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_NonExistentClient_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_GetWithNonExistentClient()
     {
-        HttpClient httpClient = CreateClient(MockService());
+        using HttpClient httpClient = CreateClient(MockService());
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Authentication/non-existent");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Authentication/non-existent");
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
-    public async Task Get_DriftedClient_RendersDriftBadge()
+    public async Task Should_RenderDriftBadge_When_GetWithDriftedClient()
     {
         ClientAuthenticationModel details = SampleAuthentication();
         details.HasDrifted = true;
         details.DriftDetails = "Client secret is not required, preset 'web' expects required";
-        HttpClient httpClient = CreateClient(MockService(details));
+        using HttpClient httpClient = CreateClient(MockService(details));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Authentication/test-client");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Authentication/test-client");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? badge = document.QuerySelector(".drift-badge");
@@ -148,18 +99,18 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_NonDriftedClient_DoesNotRenderDriftBadge()
+    public async Task Should_NotRenderDriftBadge_When_GetWithNonDriftedClient()
     {
-        HttpClient httpClient = CreateClient(MockService(SampleAuthentication()));
+        using HttpClient httpClient = CreateClient(MockService(SampleAuthentication()));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Authentication/test-client");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Authentication/test-client");
         IDocument document = await GetDocumentAsync(response);
 
         Assert.Null(document.QuerySelector(".drift-badge"));
     }
 
     [Fact]
-    public async Task Post_AddingRedirectUri_RedirectsToDetailsAndPersists()
+    public async Task Should_RedirectToDetailsAndPersists_When_PostWithAddingRedirectUri()
     {
         var mock = new Mock<IClientAuthenticationService>();
         mock.Setup(s => s.GetClientAuthenticationAsync(ClientId.Create("test-client"), It.IsAny<CancellationToken>()))
@@ -168,7 +119,7 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
                 It.IsAny<ClientAuthenticationInputModel>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(AdminMutationResult.Success());
 
-        HttpClient httpClient = CreateClient(mock.Object, false);
+        using HttpClient httpClient = CreateClient(mock.Object, false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Clients/Authentication/test-client");
 
@@ -180,13 +131,13 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
         content.Add(new StringContent("https://localhost:5001/signin-oidc"), "Input.RedirectUris");
         content.Add(new StringContent("https://newapp.example.com/callback"), "Input.RedirectUris");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Authentication/test-client")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Authentication/test-client")
         {
             Content = content
         };
         request.Headers.Add("Cookie", cookie);
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal("/Admin/Clients/Details/test-client", response.Headers.Location?.OriginalString);
@@ -200,7 +151,7 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Post_RemovingRedirectUri_PersistsRemoval()
+    public async Task Should_PersistRemoval_When_PostWithRemovingRedirectUri()
     {
         var mock = new Mock<IClientAuthenticationService>();
         mock.Setup(s => s.GetClientAuthenticationAsync(ClientId.Create("test-client"), It.IsAny<CancellationToken>()))
@@ -209,7 +160,7 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
                 It.IsAny<ClientAuthenticationInputModel>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(AdminMutationResult.Success());
 
-        HttpClient httpClient = CreateClient(mock.Object, false);
+        using HttpClient httpClient = CreateClient(mock.Object, false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Clients/Authentication/test-client");
 
@@ -220,13 +171,13 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
         content.Add(new StringContent("true"), "Input.RequireClientSecret");
         content.Add(new StringContent("authorization_code"), "Input.GrantTypes");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Authentication/test-client")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Authentication/test-client")
         {
             Content = content
         };
         request.Headers.Add("Cookie", cookie);
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         mock.Verify(s => s.UpdateClientAuthenticationAsync(
@@ -236,7 +187,7 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Post_ChangingGrantTypes_PersistsNewSelection()
+    public async Task Should_PersistNewSelection_When_PostWithChangingGrantTypes()
     {
         var mock = new Mock<IClientAuthenticationService>();
         mock.Setup(s => s.GetClientAuthenticationAsync(ClientId.Create("test-client"), It.IsAny<CancellationToken>()))
@@ -245,7 +196,7 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
                 It.IsAny<ClientAuthenticationInputModel>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(AdminMutationResult.Success());
 
-        HttpClient httpClient = CreateClient(mock.Object, false);
+        using HttpClient httpClient = CreateClient(mock.Object, false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Clients/Authentication/test-client");
 
@@ -255,13 +206,13 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
         content.Add(new StringContent("true"), "Input.RequireClientSecret");
         content.Add(new StringContent("client_credentials"), "Input.GrantTypes");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Authentication/test-client")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Authentication/test-client")
         {
             Content = content
         };
         request.Headers.Add("Cookie", cookie);
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         mock.Verify(s => s.UpdateClientAuthenticationAsync(
@@ -271,9 +222,9 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Post_NoGrantTypesSelected_ReturnsValidationError()
+    public async Task Should_ReturnValidationError_When_PostWithNoGrantTypesSelected()
     {
-        HttpClient httpClient = CreateClient(MockService(), false);
+        using HttpClient httpClient = CreateClient(MockService(), false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Clients/Authentication/test-client");
 
@@ -282,13 +233,13 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
         content.Add(new StringContent("true"), "Input.RequirePkce");
         content.Add(new StringContent("true"), "Input.RequireClientSecret");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Authentication/test-client")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Authentication/test-client")
         {
             Content = content
         };
         request.Headers.Add("Cookie", cookie);
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         IDocument document = await GetDocumentAsync(response);
@@ -298,9 +249,9 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Post_MalformedRedirectUri_ReturnsValidationErrorWithUrisTabActive()
+    public async Task Should_ReturnValidationErrorWithUrisTabActive_When_PostWithMalformedRedirectUri()
     {
-        HttpClient httpClient = CreateClient(MockService(), false);
+        using HttpClient httpClient = CreateClient(MockService(), false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Clients/Authentication/test-client");
 
@@ -309,13 +260,13 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
         content.Add(new StringContent("authorization_code"), "Input.GrantTypes");
         content.Add(new StringContent("not-a-url"), "Input.RedirectUris");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Authentication/test-client")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Authentication/test-client")
         {
             Content = content
         };
         request.Headers.Add("Cookie", cookie);
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         IDocument document = await GetDocumentAsync(response);
@@ -326,13 +277,13 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Post_OverlongAuthenticationValues_ReturnsFieldErrorsAndDoesNotCallMutationService()
+    public async Task Should_ReturnFieldErrorsAndNotCallMutationService_When_PostWithOverlongAuthenticationValues()
     {
         var mock = new Mock<IClientAuthenticationService>();
         mock.Setup(s => s.GetClientAuthenticationAsync(ClientId.Create("test-client"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(SampleAuthentication());
 
-        HttpClient httpClient = CreateClient(mock.Object, false);
+        using HttpClient httpClient = CreateClient(mock.Object, false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Clients/Authentication/test-client");
 
@@ -350,13 +301,13 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
             new StringContent("https://example.com/" + new string('c', ValidationConstants.MaxClientCorsOriginLength)),
             "Input.CorsOrigins");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Authentication/test-client")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Authentication/test-client")
         {
             Content = content
         };
         request.Headers.Add("Cookie", cookie);
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         IDocument document = await GetDocumentAsync(response);
@@ -373,9 +324,9 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Post_NonExistentClient_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_PostWithNonExistentClient()
     {
-        HttpClient httpClient = CreateClient(MockService(), false);
+        using HttpClient httpClient = CreateClient(MockService(), false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Clients/Authentication/test-client");
 
@@ -383,23 +334,23 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
         content.Add(new StringContent(token), "__RequestVerificationToken");
         content.Add(new StringContent("authorization_code"), "Input.GrantTypes");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Authentication/non-existent")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Authentication/non-existent")
         {
             Content = content
         };
         request.Headers.Add("Cookie", cookie);
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
-    public async Task Get_DescribesTheGrantTypeGroupRequirement_WithoutRequiringEveryOption()
+    public async Task Should_DescribeTheGrantTypeGroupRequirementWithoutRequiringEveryOption_When_Get()
     {
-        HttpClient httpClient = CreateClient(MockService());
+        using HttpClient httpClient = CreateClient(MockService());
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Authentication/test-client");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Authentication/test-client");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? fieldset = document.QuerySelector("fieldset[aria-describedby='grant-types-requirement']");
@@ -420,14 +371,14 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_DriftedClient_RendersDriftWarningBannerWithRoleStatus()
+    public async Task Should_RenderDriftWarningBannerWithRoleStatus_When_GetWithDriftedClient()
     {
         ClientAuthenticationModel drifted = SampleAuthentication();
         drifted.HasDrifted = true;
         drifted.DriftDetails = "Grant types differ from Web App preset.";
-        HttpClient httpClient = CreateClient(MockService(drifted));
+        using HttpClient httpClient = CreateClient(MockService(drifted));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Authentication/test-client");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Authentication/test-client");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument document = await GetDocumentAsync(response);

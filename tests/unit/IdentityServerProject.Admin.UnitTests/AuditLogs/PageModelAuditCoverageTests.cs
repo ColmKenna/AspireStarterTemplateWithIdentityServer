@@ -81,6 +81,8 @@ public class PageModelAuditCoverageTests
     /// </summary>
     private static readonly HashSet<string> KnownNonMutatingPageModels = new()
     {
+        "IdentityServerProject.Pages.Admin.IndexModel",
+        "IdentityServerProject.Pages.Admin.Keys.IndexModel",
         "IdentityServerProject.Pages.Admin.Clients.IndexModel",
         "IdentityServerProject.Pages.Admin.Apis.IndexModel",
         "IdentityServerProject.Pages.Admin.AuditLogs.IndexModel",
@@ -103,7 +105,7 @@ public class PageModelAuditCoverageTests
     }
 
     [Fact]
-    public void EveryOnPostHandlerUnderPagesAdmin_IsOnTheAuditedAllowList()
+    public void Should_BeOnTheAuditedAllowList_When_EveryOnPostHandlerUnderPagesAdmin()
     {
         var actualHandlers = GetAdminPageModelTypes()
             .SelectMany(t => GetOnPostHandlers(t).Select(m => (TypeFullName: t.FullName!, Handler: m.Name)))
@@ -122,7 +124,7 @@ public class PageModelAuditCoverageTests
     }
 
     [Fact]
-    public void NoPageModelUnderPagesAdmin_HasADirectIAuditWriterDependency()
+    public void Should_AvoidDirectAuditWriterDependencies_When_InspectingAdminPageModels()
     {
         // PageModels must not audit directly - only services own audit events, since only
         // services know the outcome and invariant behind a mutation.
@@ -139,8 +141,12 @@ public class PageModelAuditCoverageTests
     }
 
     [Fact]
-    public void KnownNonMutatingPageModels_StillHaveNoOnPostHandlers()
+    public void Should_StillHaveNoOnPostHandlers_When_KnownNonMutatingPageModels()
     {
+        var readOnlyModels = GetAdminPageModelTypes().Where(type => !GetOnPostHandlers(type).Any())
+            .Select(type => type.FullName!).ToHashSet(StringComparer.Ordinal);
+        Assert.Empty(readOnlyModels.Except(KnownNonMutatingPageModels));
+
         foreach (string typeName in KnownNonMutatingPageModels)
         {
             Type? type = GetAdminPageModelTypes().SingleOrDefault(t => t.FullName == typeName);

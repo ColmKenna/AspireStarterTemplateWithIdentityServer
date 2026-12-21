@@ -44,7 +44,7 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task Should_CreateClient_WithPresetDefaults_AndGenerateHashedSecret()
+    public async Task Should_CreateClientWithPresetDefaultsAndGenerateHashedSecret_When_CreatingClient()
     {
         await SeedIdentityScopesAsync();
         string clientId = $"test-web-{Guid.NewGuid():N}";
@@ -134,7 +134,7 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task Should_CreatePublicClient_WithoutSecret_When_RequireSecretIsFalse()
+    public async Task Should_CreatePublicClientWithoutSecret_When_RequireSecretIsFalse()
     {
         await SeedIdentityScopesAsync();
         string clientId = $"test-spa-{Guid.NewGuid():N}";
@@ -212,7 +212,7 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task CloneClientAsync_CopiesConfigurationButGeneratesANewSecret()
+    public async Task Should_CopyConfigurationButGenerateANewSecret_When_CloneClient()
     {
         await SeedIdentityScopesAsync();
         string tag = Guid.NewGuid().ToString("N");
@@ -319,7 +319,7 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task CloneClientAsync_UsesAdditiveSplitQueries_When_SourceHasMultipleCollections()
+    public async Task Should_UseAdditiveSplitQueries_When_CloneClientWithSourceHavingMultipleCollections()
     {
         await SeedIdentityScopesAsync();
         var tag = Guid.NewGuid().ToString("N");
@@ -345,7 +345,7 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
             await db.SaveChangesAsync();
         });
 
-        _factory.ConfigurationCommands.Reset();
+        var capture = _factory.ConfigurationCommands.BeginCapture();
 
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -359,11 +359,11 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
             Assert.True(result.Success, result.ErrorMessage);
         });
 
-        Assert.Equal(8, _factory.ConfigurationCommands.ReadCount);
+        Assert.Equal(8, capture.ReadCount);
     }
 
     [Fact]
-    public async Task CloneClientAsync_MissingSource_ReturnsNotFoundResult()
+    public async Task Should_ReturnNotFoundResult_When_CloneClientWithMissingSource()
     {
         string targetClientId = $"clone-missing-target-{Guid.NewGuid():N}";
 
@@ -383,88 +383,7 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task ClonePage_ValidPost_ExecutesEightReadCommandsWithoutPrefetch()
-    {
-        await SeedIdentityScopesAsync();
-        string tag = Guid.NewGuid().ToString("N");
-        string sourceClientId = $"clone-page-source-{tag}";
-        string clonedClientId = $"clone-page-target-{tag}";
-
-        await _factory.RunInScopeAsync(async sp =>
-        {
-            ConfigurationDbContext db = sp.GetRequiredService<ConfigurationDbContext>();
-            db.Clients.Add(new Client
-            {
-                ClientId = sourceClientId,
-                ClientName = "Clone Page Source",
-                Description = "Clone page description",
-                RequirePkce = true,
-                RequireClientSecret = false,
-                AllowedGrantTypes = new List<string> { "authorization_code" },
-                RedirectUris = new List<string> { "https://clonepage.example/signin" },
-                PostLogoutRedirectUris = new List<string> { "https://clonepage.example/signout" },
-                AllowedCorsOrigins = new List<string> { "https://clonepage.example" },
-                AllowedScopes = new List<string> { "openid", "profile" },
-                Properties = new Dictionary<string, string> { ["clone-prop"] = "clone-value" }
-            }.ToEntity());
-            await db.SaveChangesAsync();
-        });
-
-        using HttpClient httpClient = _factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = false
-        });
-
-        _factory.ConfigurationCommands.Reset();
-        HttpResponseMessage getResponse = await httpClient.GetAsync($"/Admin/Clients/Clone/{sourceClientId}");
-        Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
-        Assert.Equal(1, _factory.ConfigurationCommands.ReadCount);
-
-        string html = await getResponse.Content.ReadAsStringAsync();
-        IBrowsingContext browsingContext = BrowsingContext.New(AngleSharp.Configuration.Default);
-        IDocument document = await browsingContext.OpenAsync(req => req.Content(html));
-        var tokenInput = document.QuerySelector("input[name='__RequestVerificationToken']") as IHtmlInputElement;
-        Assert.NotNull(tokenInput);
-        string? antiforgeryCookie = getResponse.Headers.GetValues("Set-Cookie")
-            .FirstOrDefault(c => c.StartsWith(".AspNetCore.Antiforgery", StringComparison.Ordinal));
-        Assert.NotNull(antiforgeryCookie);
-
-        var formValues = new Dictionary<string, string>
-        {
-            ["__RequestVerificationToken"] = tokenInput!.Value,
-            ["Input.ClientId"] = clonedClientId,
-            ["Input.ClientName"] = "Cloned Via Page",
-            ["Input.Description"] = "Cloned description"
-        };
-
-        var postRequest = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Clients/Clone/{sourceClientId}")
-        {
-            Content = new FormUrlEncodedContent(formValues)
-        };
-        postRequest.Headers.Add("Cookie", antiforgeryCookie!);
-
-        _factory.ConfigurationCommands.Reset();
-        HttpResponseMessage postResponse = await httpClient.SendAsync(postRequest);
-        Assert.Equal(HttpStatusCode.Redirect, postResponse.StatusCode);
-        Assert.Equal(8, _factory.ConfigurationCommands.ReadCount);
-
-        var missingPostRequest = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Clone/missing-source-page")
-        {
-            Content = new FormUrlEncodedContent(new Dictionary<string, string>
-            {
-                ["__RequestVerificationToken"] = tokenInput.Value,
-                ["Input.ClientId"] = $"clone-missing-page-{tag}",
-                ["Input.ClientName"] = "Missing Source Clone"
-            })
-        };
-        missingPostRequest.Headers.Add("Cookie", antiforgeryCookie);
-
-        HttpResponseMessage missingResponse = await httpClient.SendAsync(missingPostRequest);
-        Assert.Equal(HttpStatusCode.NotFound, missingResponse.StatusCode);
-    }
-
-    [Fact]
-    public async Task CloneClientAsync_ExistingTarget_ReturnsConflictWithoutReplacingIt()
+    public async Task Should_ReturnConflictWithoutReplacingIt_When_CloneClientWithExistingTarget()
     {
         string tag = Guid.NewGuid().ToString("N");
         string sourceClientId = $"clone-duplicate-source-{tag}";
@@ -503,7 +422,7 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task CreateClientAsync_UsesTargetedSqlWhereInPredicates_ForIdentityAndApiScopes()
+    public async Task Should_UseTargetedSqlWhereInPredicatesForIdentityAndApiScopes_When_CreateClient()
     {
         await SeedIdentityScopesAsync();
         string tag = Guid.NewGuid().ToString("N");
@@ -518,7 +437,7 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
             await db.SaveChangesAsync();
         });
 
-        _factory.ConfigurationCommands.Reset();
+        var capture = _factory.ConfigurationCommands.BeginCapture();
 
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -538,11 +457,11 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
             Assert.True(result.Success, result.ErrorMessage);
         });
 
-        string[] identityQueries = _factory.ConfigurationCommands.Commands
+        string[] identityQueries = capture.Commands
             .Where(cmd => cmd.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
                           && cmd.Contains("IdentityResources", StringComparison.OrdinalIgnoreCase))
             .ToArray();
-        string[] apiScopeQueries = _factory.ConfigurationCommands.Commands
+        string[] apiScopeQueries = capture.Commands
             .Where(cmd => cmd.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
                           && cmd.Contains("ApiScopes", StringComparison.OrdinalIgnoreCase))
             .ToArray();
@@ -557,12 +476,12 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task CreateClientAsync_M2MWithEmptyScopes_SkipsAllScopeQueries()
+    public async Task Should_SkipAllScopeQueries_When_CreateClientWithM2MWithEmptyScopes()
     {
         await SeedIdentityScopesAsync();
         string clientId = $"m2m-empty-scopes-{Guid.NewGuid():N}";
 
-        _factory.ConfigurationCommands.Reset();
+        var capture = _factory.ConfigurationCommands.BeginCapture();
 
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -582,20 +501,20 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
         });
 
         Assert.DoesNotContain(
-            _factory.ConfigurationCommands.Commands,
+            capture.Commands,
             cmd => cmd.Contains("IdentityResources", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(
-            _factory.ConfigurationCommands.Commands,
+            capture.Commands,
             cmd => cmd.Contains("ApiScopes", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
-    public async Task CreateClientAsync_OverlongScope_SkipsAllScopeQueries()
+    public async Task Should_SkipAllScopeQueries_When_CreateClientWithOverlongScope()
     {
         await SeedIdentityScopesAsync();
         string clientId = $"overlong-scope-{Guid.NewGuid():N}";
 
-        _factory.ConfigurationCommands.Reset();
+        var capture = _factory.ConfigurationCommands.BeginCapture();
 
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -618,15 +537,15 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
         });
 
         Assert.DoesNotContain(
-            _factory.ConfigurationCommands.Commands,
+            capture.Commands,
             cmd => cmd.Contains("IdentityResources", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(
-            _factory.ConfigurationCommands.Commands,
+            capture.Commands,
             cmd => cmd.Contains("ApiScopes", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
-    public async Task CreateClientAsync_ScopeLookupIsOrdinalCaseSensitive_AndAggregatesValidationErrors()
+    public async Task Should_UseOrdinalCaseSensitiveScopeLookupAndAggregateValidationErrors_When_CreateClient()
     {
         await SeedIdentityScopesAsync();
 
@@ -654,7 +573,7 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task CreateClientAsync_NonM2MWithEmptyScopesAndMissingOpenId_ReturnsExactError()
+    public async Task Should_ReturnExactError_When_CreateClientWithNonM2MWithEmptyScopesAndMissingOpenId()
     {
         using var isolatedFactory = new AdminWebFactory();
         string clientId = $"missing-openid-create-{Guid.NewGuid():N}";
@@ -682,7 +601,7 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task CreateAndCloneClientAsync_UsesInjectedTimeProviderForInitialSecretCreatedTimestamp()
+    public async Task Should_UseInjectedTimeProviderForInitialSecretCreatedTimestamp_When_CreateAndCloneClient()
     {
         await SeedIdentityScopesAsync();
         string tag = Guid.NewGuid().ToString("N");
@@ -751,7 +670,7 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
 
     [Theory]
     [MemberData(nameof(BasicFieldValidationCases))]
-    public async Task CreateClientAsync_InvalidBasicField_ReportsErrorUnderInputPropertyName(
+    public async Task Should_ReportErrorUnderInputPropertyName_When_CreateClientInvalidBasicField(
         string clientId, string clientName, string? description, string expectedKey, string expectedMessage)
     {
         await _factory.RunInScopeAsync(async sp =>

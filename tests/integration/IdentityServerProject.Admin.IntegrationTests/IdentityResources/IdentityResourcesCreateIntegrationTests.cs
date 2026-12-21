@@ -1,3 +1,4 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
 using AngleSharp;
 using AngleSharp.Dom;
@@ -11,14 +12,14 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace IdentityServerProject.Admin.IntegrationTests.IdentityResources;
 
-public class IdentityResourcesCreateIntegrationTests : IDisposable
+public class IdentityResourcesCreateIntegrationTests : IClassFixture<AdminWebFactory>, IDisposable
 {
     private readonly HttpClient _client;
     private readonly AdminWebFactory _factory;
 
-    public IdentityResourcesCreateIntegrationTests()
+    public IdentityResourcesCreateIntegrationTests(AdminWebFactory factory)
     {
-        _factory = new AdminWebFactory();
+        _factory = factory;
         _client = _factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false
@@ -28,19 +29,11 @@ public class IdentityResourcesCreateIntegrationTests : IDisposable
     public void Dispose()
     {
         _client.Dispose();
-        _factory.Dispose();
-    }
-
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string html = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(m => m.Content(html));
     }
 
     private async Task<(string Token, string Cookie)> GetAntiforgeryTokenAndCookieAsync()
     {
-        HttpResponseMessage getResponse = await _client.GetAsync("/Admin/IdentityResources/Create");
+        using HttpResponseMessage getResponse = await _client.GetAsync("/Admin/IdentityResources/Create");
         Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
 
         IDocument doc = await GetDocumentAsync(getResponse);
@@ -55,9 +48,9 @@ public class IdentityResourcesCreateIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnGet_Should_Return200OK_AndRenderCreateFormWithTemplates()
+    public async Task Should_Return200OKAndRenderCreateFormWithTemplates_When_OnGet()
     {
-        HttpResponseMessage response = await _client.GetAsync("/Admin/IdentityResources/Create");
+        using HttpResponseMessage response = await _client.GetAsync("/Admin/IdentityResources/Create");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
@@ -83,7 +76,7 @@ public class IdentityResourcesCreateIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnPost_Should_CreateResource_AndRedirectToEdit_When_NameIsUnique()
+    public async Task Should_CreateResourceAndRedirectToEdit_When_OnPostWithUniqueName()
     {
         (string token, string cookie) = await GetAntiforgeryTokenAndCookieAsync();
 
@@ -97,9 +90,8 @@ public class IdentityResourcesCreateIntegrationTests : IDisposable
             new KeyValuePair<string, string>("__RequestVerificationToken", token)
         });
 
-        _client.DefaultRequestHeaders.Add("Cookie", cookie);
-
-        HttpResponseMessage response = await _client.PostAsync("/Admin/IdentityResources/Create", content);
+        using var request = CreatePostWithAntiforgery("/Admin/IdentityResources/Create", cookie, content);
+        using HttpResponseMessage response = await _client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Contains("/Admin/IdentityResources/Edit", response.Headers.Location?.ToString());
@@ -121,23 +113,22 @@ public class IdentityResourcesCreateIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnPost_Should_CreateResourceWithClaims_WhenClaimsProvided()
+    public async Task Should_CreateResourceWithClaims_When_OnPostWithClaimsProvided()
     {
-        // Pre-create a test resource so we can then add claims to it via the Edit page
         (string token, string cookie) = await GetAntiforgeryTokenAndCookieAsync();
 
-        // First, create the basic resource
         var createContent = new FormUrlEncodedContent(new[]
         {
             new KeyValuePair<string, string>("Input.Name", "custom.profile.scope"),
             new KeyValuePair<string, string>("Input.DisplayName", "Custom Profile"),
+            new KeyValuePair<string, string>("Input.UserClaims[0]", "department"),
+            new KeyValuePair<string, string>("Input.UserClaims[1]", "region"),
             new KeyValuePair<string, string>("Input.Enabled", "true"),
             new KeyValuePair<string, string>("__RequestVerificationToken", token)
         });
 
-        _client.DefaultRequestHeaders.Add("Cookie", cookie);
-
-        HttpResponseMessage response = await _client.PostAsync("/Admin/IdentityResources/Create", createContent);
+        using var request = CreatePostWithAntiforgery("/Admin/IdentityResources/Create", cookie, createContent);
+        using HttpResponseMessage response = await _client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
 
@@ -146,15 +137,17 @@ public class IdentityResourcesCreateIntegrationTests : IDisposable
         {
             ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
             IdentityResource? resource = await configDb.IdentityResources
+                .Include(r => r.UserClaims)
                 .FirstOrDefaultAsync(r => r.Name == "custom.profile.scope");
 
             Assert.NotNull(resource);
             Assert.Equal("Custom Profile", resource.DisplayName);
+            Assert.Equal(["department", "region"], resource.UserClaims.Select(c => c.Type).Order());
         });
     }
 
     [Fact]
-    public async Task OnPost_Should_ShowValidationError_When_NameCollision()
+    public async Task Should_ShowValidationError_When_OnPostWithNameCollision()
     {
         // Pre-create a resource
         await _factory.RunInScopeAsync(async sp =>
@@ -177,9 +170,8 @@ public class IdentityResourcesCreateIntegrationTests : IDisposable
             new KeyValuePair<string, string>("__RequestVerificationToken", token)
         });
 
-        _client.DefaultRequestHeaders.Add("Cookie", cookie);
-
-        HttpResponseMessage response = await _client.PostAsync("/Admin/IdentityResources/Create", content);
+        using var request = CreatePostWithAntiforgery("/Admin/IdentityResources/Create", cookie, content);
+        using HttpResponseMessage response = await _client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
@@ -189,7 +181,7 @@ public class IdentityResourcesCreateIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task OnPost_Should_ShowValidationError_When_NameIsEmpty()
+    public async Task Should_ShowValidationError_When_OnPostWithEmptyName()
     {
         (string token, string cookie) = await GetAntiforgeryTokenAndCookieAsync();
 
@@ -199,21 +191,19 @@ public class IdentityResourcesCreateIntegrationTests : IDisposable
             new KeyValuePair<string, string>("__RequestVerificationToken", token)
         });
 
-        _client.DefaultRequestHeaders.Add("Cookie", cookie);
-
-        HttpResponseMessage response = await _client.PostAsync("/Admin/IdentityResources/Create", content);
+        using var request = CreatePostWithAntiforgery("/Admin/IdentityResources/Create", cookie, content);
+        using HttpResponseMessage response = await _client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument doc = await GetDocumentAsync(response);
-        string pageText = doc.DocumentElement.TextContent;
-        Assert.Contains("required", pageText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Resource name is required", doc.QuerySelector(".validation-summary-errors")!.TextContent);
     }
 
     [Fact]
-    public async Task OnGet_Should_RendersAllStandardTemplates()
+    public async Task Should_RenderAllStandardTemplates_When_OnGet()
     {
-        HttpResponseMessage response = await _client.GetAsync("/Admin/IdentityResources/Create");
+        using HttpResponseMessage response = await _client.GetAsync("/Admin/IdentityResources/Create");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
@@ -241,9 +231,9 @@ public class IdentityResourcesCreateIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_MarksTheResourceNameRequired()
+    public async Task Should_MarkTheResourceNameRequired_When_Get()
     {
-        HttpResponseMessage response = await _client.GetAsync("/Admin/IdentityResources/Create");
+        using HttpResponseMessage response = await _client.GetAsync("/Admin/IdentityResources/Create");
         IDocument document = await GetDocumentAsync(response);
 
         var name = document.GetElementById("resource-name") as IHtmlInputElement;

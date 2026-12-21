@@ -16,14 +16,17 @@ public sealed class SecurityStampValidatorSqlServerTests
 {
     private readonly Task02SqlServerFactory _factory;
 
-    public SecurityStampValidatorSqlServerTests(Task02SqlServerFactory factory)
+    private readonly Xunit.Abstractions.ITestOutputHelper _output;
+
+    public SecurityStampValidatorSqlServerTests(Task02SqlServerFactory factory, Xunit.Abstractions.ITestOutputHelper output)
     {
+        _output = output;
         _factory = factory;
         _factory.BackChannelLogout.Reset();
     }
 
     [Fact]
-    public async Task DiContainer_ResolvesScalarSecurityStampValidator()
+    public async Task Should_ResolveScalarSecurityStampValidator_When_DiContainer()
     {
         await _factory.RunInScopeAsync(services =>
         {
@@ -34,7 +37,7 @@ public sealed class SecurityStampValidatorSqlServerTests
     }
 
     [Fact]
-    public async Task MultiRoleSession_SteadyStateRequests_ExecuteSingleScalarReadWithoutSetCookie()
+    public async Task Should_ExecuteSingleScalarReadWithoutSetCookie_When_MultiRoleSessionWithSteadyStateRequests()
     {
         string tag = Guid.NewGuid().ToString("N");
         string email = $"multirole-{tag}@sales.local";
@@ -100,7 +103,7 @@ public sealed class SecurityStampValidatorSqlServerTests
         latenciesMs.Sort();
         double avgMs = latenciesMs.Average();
         double medianMs = latenciesMs[latenciesMs.Count / 2];
-        Console.WriteLine(
+        _output.WriteLine(
             $"MultiRole (5 roles) GET /Admin/Clients x{iterations}: IdentityDb reads/req={readCounts.Min()}..{readCounts.Max()}, Set-Cookie responses={setCookieResponses}/{iterations}, avg={avgMs:F2}ms, median={medianMs:F2}ms");
 
         Assert.Equal(0, setCookieResponses);
@@ -108,7 +111,7 @@ public sealed class SecurityStampValidatorSqlServerTests
     }
 
     [Fact]
-    public async Task AddRoleAsync_ImmediatelyRejectsPreviousCookie()
+    public async Task Should_ImmediatelyRejectPreviousCookie_When_AddRole()
     {
         string tag = Guid.NewGuid().ToString("N");
         string newRole = $"AddedRole-{tag}";
@@ -130,7 +133,7 @@ public sealed class SecurityStampValidatorSqlServerTests
     }
 
     [Fact]
-    public async Task RemoveRoleAsync_ImmediatelyRejectsPreviousCookie()
+    public async Task Should_ImmediatelyRejectPreviousCookie_When_RemoveRole()
     {
         string tag = Guid.NewGuid().ToString("N");
         string extraRole = $"RemovableRole-{tag}";
@@ -149,7 +152,7 @@ public sealed class SecurityStampValidatorSqlServerTests
     }
 
     [Fact]
-    public async Task AddClaimAsync_ImmediatelyRejectsPreviousCookie()
+    public async Task Should_ImmediatelyRejectPreviousCookie_When_AddClaim()
     {
         string tag = Guid.NewGuid().ToString("N");
         (string userId, HttpClient client) = await CreateSignedInAdminAsync($"add-claim-{tag}@sales.local");
@@ -169,7 +172,7 @@ public sealed class SecurityStampValidatorSqlServerTests
     }
 
     [Fact]
-    public async Task RemoveClaimAsync_ImmediatelyRejectsPreviousCookie()
+    public async Task Should_ImmediatelyRejectPreviousCookie_When_RemoveClaim()
     {
         string tag = Guid.NewGuid().ToString("N");
         (string userId, HttpClient client) = await CreateSignedInAdminAsync($"remove-claim-{tag}@sales.local");
@@ -203,7 +206,7 @@ public sealed class SecurityStampValidatorSqlServerTests
     }
 
     [Fact]
-    public async Task ResetPasswordAsync_ImmediatelyRejectsPreviousCookie()
+    public async Task Should_ImmediatelyRejectPreviousCookie_When_ResetPassword()
     {
         string tag = Guid.NewGuid().ToString("N");
         (string userId, HttpClient client) = await CreateSignedInAdminAsync($"reset-pwd-{tag}@sales.local");
@@ -223,7 +226,7 @@ public sealed class SecurityStampValidatorSqlServerTests
     }
 
     [Fact]
-    public async Task DeleteUserAsync_ImmediatelyRejectsPreviousCookie()
+    public async Task Should_ImmediatelyRejectPreviousCookie_When_DeleteUser()
     {
         string tag = Guid.NewGuid().ToString("N");
         (string userId, HttpClient client) = await CreateSignedInAdminAsync($"delete-user-{tag}@sales.local");
@@ -242,7 +245,7 @@ public sealed class SecurityStampValidatorSqlServerTests
     }
 
     [Fact]
-    public async Task RotateSecurityStampAsync_ImmediatelyRejectsPreviousCookie()
+    public async Task Should_ImmediatelyRejectPreviousCookie_When_RotateSecurityStamp()
     {
         string tag = Guid.NewGuid().ToString("N");
         (string userId, HttpClient client) = await CreateSignedInAdminAsync($"rotate-stamp-{tag}@sales.local");

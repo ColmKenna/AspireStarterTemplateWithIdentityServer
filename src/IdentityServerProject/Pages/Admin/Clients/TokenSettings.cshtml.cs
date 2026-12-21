@@ -70,11 +70,8 @@ public sealed class TokenSettingsModel(IClientTokenSettingsService clientTokenSe
 
         if (!ModelState.IsValid)
         {
-            ActiveTabIndex = ModelState.Keys.Any(key =>
-                key.StartsWith("Input.RequireConsent", StringComparison.Ordinal) ||
-                key.StartsWith("Input.AllowOfflineAccess", StringComparison.Ordinal))
-                ? 1
-                : 0;
+            ActiveTabIndex = ModelState.Any(entry =>
+                entry.Value?.Errors.Count > 0 && IsConsentTabField(entry.Key)) ? 1 : 0;
 
             return await ReloadPageAsync(cancellationToken);
         }
@@ -102,16 +99,17 @@ public sealed class TokenSettingsModel(IClientTokenSettingsService clientTokenSe
         if (!result.Succeeded)
         {
             ModelState.AddErrors(result.Errors);
-            ActiveTabIndex = result.Errors.Keys.Any(key =>
-                key.StartsWith("Input.RequireConsent", StringComparison.Ordinal) ||
-                key.StartsWith("Input.AllowOfflineAccess", StringComparison.Ordinal))
-                ? 1
-                : 0;
+            ActiveTabIndex = result.Errors.Keys.Any(IsConsentTabField) ? 1 : 0;
             return await ReloadPageAsync(cancellationToken);
         }
 
         return RedirectToPage("./Details", new { id = Id });
     }
+
+    private static bool IsConsentTabField(string key) => key is
+        "Input.RequireConsent" or "Input.AllowOfflineAccess" or
+        "Input.RefreshTokenUsage" or "Input.RefreshTokenExpiration" or
+        "Input.AbsoluteRefreshTokenLifetime" or "Input.SlidingRefreshTokenLifetime";
 
     private void LoadFromModel(ClientTokenSettingsModel settings)
     {

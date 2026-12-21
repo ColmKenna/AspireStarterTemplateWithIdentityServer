@@ -34,7 +34,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     // ---------- GetForEditAsync ----------
 
     [Fact]
-    public async Task GetForEditAsync_ResourceExists_ReturnsPopulatedModel()
+    public async Task Should_ReturnPopulatedModel_When_GetForEditWithResourceExists()
     {
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-api";
@@ -61,7 +61,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetForEditAsync_ResourceDoesNotExist_ReturnsNull()
+    public async Task Should_ReturnNull_When_GetForEditWithMissingResource()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -77,7 +77,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     // ---------- SaveBasicsAsync ----------
 
     [Fact]
-    public async Task SaveBasicsAsync_OriginalNameNull_CreatesNewApiResource()
+    public async Task Should_CreateNewApiResource_When_SaveBasicsWithOriginalNameNull()
     {
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-new";
@@ -98,7 +98,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task SaveBasicsAsync_ExistingResourceRenamed_UpdatesNameAndFields()
+    public async Task Should_UpdateNameAndFields_When_SaveBasicsWithExistingResourceRenamed()
     {
         string tag = Guid.NewGuid().ToString("N");
         string originalName = $"{tag}-original";
@@ -122,7 +122,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task SaveBasicsAsync_ExistingResourceSameName_UpdatesFieldsWithoutCollision()
+    public async Task Should_UpdateFieldsWithoutCollision_When_SaveBasicsWithExistingResourceSameName()
     {
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-unchanged-name";
@@ -151,7 +151,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task SaveBasicsAsync_CreateCollision_ReturnsConflict()
+    public async Task Should_ReturnConflict_When_SaveBasicsWithCreateCollision()
     {
         string tag = Guid.NewGuid().ToString("N");
         string existingName = $"{tag}-existing";
@@ -176,7 +176,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task SaveBasicsAsync_NameCollidesWithAnotherResource_ReturnsNameCollision()
+    public async Task Should_ReturnNameCollision_When_SaveBasicsWithNameCollidesWithAnotherResource()
     {
         string tag = Guid.NewGuid().ToString("N");
         string existingName = $"{tag}-existing";
@@ -200,7 +200,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task SaveBasicsAsync_OriginalNameDoesNotExist_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_SaveBasicsWithOriginalNameDoesNotExist()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -217,7 +217,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     // ---------- Negative / idempotent branch coverage ----------
 
     [Fact]
-    public async Task AttachScopeAsync_ResourceDoesNotExist_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_AttachScopeWithMissingResource()
     {
         string tag = Guid.NewGuid().ToString("N");
         string scopeName = $"{tag}-scope";
@@ -240,7 +240,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task AttachScopeAsync_ScopeAlreadyAttached_IsIdempotentAndReturnsSuccess()
+    public async Task Should_BeIdempotentAndReturnSuccess_When_AttachScopeWithScopeAlreadyAttached()
     {
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-api";
@@ -275,7 +275,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task CreateScopeAsync_ResourceDoesNotExist_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_CreateScopeWithMissingResource()
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -291,7 +291,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task DetachScopeAsync_ScopeNotAttached_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_DetachScopeWithScopeNotAttached()
     {
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-api";
@@ -309,7 +309,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task AddClaimAsync_ResourceDoesNotExist_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_AddClaimWithMissingResource()
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -325,7 +325,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task AddClaimAsync_ClaimAlreadyPresent_IsIdempotent()
+    public async Task Should_BeIdempotent_When_AddClaimWithClaimAlreadyPresent()
     {
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-api";
@@ -350,7 +350,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task RemoveClaimAsync_ClaimDoesNotExist_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_RemoveClaimWithClaimDoesNotExist()
     {
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-api";
@@ -368,7 +368,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task SetEnabledAsync_ResourceDoesNotExist_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_SetEnabledWithMissingResource()
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -383,7 +383,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task RevokeSecretAsync_ResourceDoesNotExist_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_RevokeSecretWithMissingResource()
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -398,7 +398,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task AddSecretAsync_ExpirationProvided_PersistsExpiration()
+    public async Task Should_PersistExpiration_When_AddSecretWithExpirationProvided()
     {
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-api";
@@ -421,7 +421,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task CreateScopeAsync_CreatesAndAttachesScope_ThenDetachPreservesTheSystemScope()
+    public async Task Should_CreateAndAttacheScopeThenDetachPreservesTheSystemScope_When_CreateScope()
     {
         string tag = Guid.NewGuid().ToString("N");
         string resourceName = $"{tag}-api";
@@ -448,7 +448,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task SetEnabledAsync_ThenDeleteAsync_PersistsBothSuccessfulMutations()
+    public async Task Should_PersistBothSuccessfulMutations_When_SetEnabledThenDelete()
     {
         string name = $"{Guid.NewGuid():N}-api";
         await SeedApiResourceAsync(new ApiResource { Name = name, Enabled = true });
@@ -466,7 +466,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task RevokeSecretAsync_ExistingSecret_RemovesTheSecretWithoutReturningItsValue()
+    public async Task Should_RemoveTheSecretWithoutReturningItsValue_When_RevokeSecretWithExistingSecret()
     {
         string name = $"{Guid.NewGuid():N}-api";
         await SeedApiResourceAsync(new ApiResource { Name = name, Enabled = true });
@@ -503,7 +503,7 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
 
         await SeedApiResourceAsync(resource);
 
-        _factory.ConfigurationCommands.Reset();
+        var capture = _factory.ConfigurationCommands.BeginCapture();
 
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -516,6 +516,6 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
             Assert.Single(model.Claims);
         });
 
-        Assert.Equal(4, _factory.ConfigurationCommands.ReadCount);
+        Assert.Equal(4, capture.ReadCount);
     }
 }

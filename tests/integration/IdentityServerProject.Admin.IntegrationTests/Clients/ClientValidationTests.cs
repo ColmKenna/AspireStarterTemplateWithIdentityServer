@@ -18,28 +18,8 @@ public class ClientValidationTests : IClassFixture<AdminWebFactory>
         _factory = factory;
     }
 
-    [Theory]
-    [InlineData("https://example.com/path")]
-    [InlineData("https://example.com?query=value")]
-    [InlineData("https://example.com#fragment")]
-    [InlineData("https://user@example.com")]
-    [InlineData("ftp://example.com")]
-    public void TryNormalizeCorsOrigin_NonOriginValues_AreRejected(string value)
-    {
-        Assert.False(UriValidationHelper.TryNormalizeCorsOrigin(
-            value, ValidationConstants.MaxClientCorsOriginLength, out _));
-    }
-
     [Fact]
-    public void TryNormalizeCorsOrigin_RootTrailingSlash_IsRemoved()
-    {
-        Assert.True(UriValidationHelper.TryNormalizeCorsOrigin(
-            "https://Example.com:8443/", ValidationConstants.MaxClientCorsOriginLength, out string normalized));
-        Assert.Equal("https://example.com:8443", normalized);
-    }
-
-    [Fact]
-    public async Task CreateClientAsync_CorsOrigins_AreNormalizedAndDeduplicated()
+    public async Task Should_BeNormalizedAndDeduplicated_When_CreateClientWithCorsOrigins()
     {
         string clientId = $"cors-create-{Guid.NewGuid():N}";
         await _factory.RunInScopeAsync(async sp =>
@@ -84,7 +64,7 @@ public class ClientValidationTests : IClassFixture<AdminWebFactory>
     [InlineData("ftp://example.com/callback")]
     [InlineData("/relative/path")]
     [InlineData("not-a-url")]
-    public async Task CreateClientAsync_InvalidRedirectUri_FailsValidation(string invalidUri)
+    public async Task Should_FailValidation_When_CreateClientInvalidRedirectUri(string invalidUri)
     {
         string tag = Guid.NewGuid().ToString("N");
         string clientId = $"{tag}-client";
@@ -109,7 +89,7 @@ public class ClientValidationTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task CreateClientAsync_UnknownAllowedScope_FailsValidation()
+    public async Task Should_FailValidation_When_CreateClientWithUnknownAllowedScope()
     {
         string tag = Guid.NewGuid().ToString("N");
         string clientId = $"{tag}-client";
@@ -135,7 +115,7 @@ public class ClientValidationTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task CreateClientAsync_OverlongCollectionValues_ReturnsFieldErrorsAndDoesNotMutate()
+    public async Task Should_ReturnFieldErrorsAndNotMutate_When_CreateClientWithOverlongCollectionValues()
     {
         string clientId = $"length-create-{Guid.NewGuid():N}";
 
@@ -171,7 +151,7 @@ public class ClientValidationTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientAuthenticationAsync_InvalidCorsOrigin_FailsValidation()
+    public async Task Should_FailValidation_When_UpdateClientAuthenticationInvalidCorsOrigin()
     {
         string tag = Guid.NewGuid().ToString("N");
         string clientId = $"{tag}-client";
@@ -211,7 +191,7 @@ public class ClientValidationTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientAuthenticationAsync_CorsOrigins_AreNormalizedAndDeduplicated()
+    public async Task Should_BeNormalizedAndDeduplicated_When_UpdateClientAuthenticationWithCorsOrigins()
     {
         string clientId = $"cors-edit-{Guid.NewGuid():N}";
         await _factory.RunInScopeAsync(async sp =>
@@ -255,7 +235,7 @@ public class ClientValidationTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientAuthenticationAsync_OverlongCollectionValues_ReturnsFieldErrorsAndDoesNotMutate()
+    public async Task Should_ReturnFieldErrorsAndNotMutate_When_UpdateClientAuthenticationWithOverlongCollectionValues()
     {
         string clientId = $"length-edit-{Guid.NewGuid():N}";
         await _factory.RunInScopeAsync(async sp =>
@@ -321,7 +301,7 @@ public class ClientValidationTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientTokenSettingsAsync_InvalidTokenLifetime_FailsValidation()
+    public async Task Should_FailValidation_When_UpdateClientTokenSettingsInvalidTokenLifetime()
     {
         string tag = Guid.NewGuid().ToString("N");
         string clientId = $"{tag}-client";

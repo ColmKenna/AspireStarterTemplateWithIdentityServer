@@ -21,7 +21,7 @@ public sealed class SalesWebIntegrationTests
     private const string TestAuthScheme = "Test";
     private static readonly Guid SampleCatalogItemId = Guid.Parse("11111111-1111-1111-1111-111111111101");
 
-    private static WebApplicationFactory<SalesWebEntryPoint> CreateWebFactory(bool authenticateUser = false) =>
+    private static WebApplicationFactory<SalesWebEntryPoint> CreateWebFactory(bool authenticateUser = false, bool failOrder = false) =>
         new WebApplicationFactory<SalesWebEntryPoint>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
@@ -33,6 +33,12 @@ public sealed class SalesWebIntegrationTests
                 services.AddHttpClient<SalesPublicApiClient>(client =>
                     client.BaseAddress = new Uri("https://sales-api.test"))
                     .ConfigurePrimaryHttpMessageHandler(() => new StubCatalogHandler());
+
+                if (!authenticateUser)
+                {
+                    services.AddAuthentication().AddCookie("TestChallenge", options => options.LoginPath = "/login");
+                    services.PostConfigure<AuthenticationOptions>(options => options.DefaultChallengeScheme = "TestChallenge");
+                }
 
                 if (authenticateUser)
                 {
@@ -49,7 +55,7 @@ public sealed class SalesWebIntegrationTests
                     services.AddHttpClient<SalesAuthorizedApiClient>(client =>
                         client.BaseAddress = new Uri("https://sales-api.test"))
                         .ConfigureAdditionalHttpMessageHandlers((handlers, _) => handlers.Clear())
-                        .ConfigurePrimaryHttpMessageHandler(() => new StubOrdersHandler());
+                        .ConfigurePrimaryHttpMessageHandler(() => new StubOrdersHandler(failOrder));
                 }
             });
         });
@@ -65,7 +71,7 @@ public sealed class SalesWebIntegrationTests
     }
 
     [Fact]
-    public async Task HomePage_RendersCatalogItemsFromPublicApiClient()
+    public async Task Should_RenderCatalogItemsFromPublicApiClient_When_HomePage()
     {
         await using WebApplicationFactory<SalesWebEntryPoint> factory = CreateWebFactory();
         using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -84,7 +90,7 @@ public sealed class SalesWebIntegrationTests
     }
 
     [Fact]
-    public async Task HomePage_RendersAccessibilityPrimitivesAndTableSemantics()
+    public async Task Should_RenderAccessibilityPrimitivesAndTableSemantics_When_HomePage()
     {
         await using WebApplicationFactory<SalesWebEntryPoint> factory = CreateWebFactory();
         using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -109,7 +115,7 @@ public sealed class SalesWebIntegrationTests
     }
 
     [Fact]
-    public async Task OrdersPage_WhenAuthenticated_RendersAccessibilityPrimitivesAndTableSemantics()
+    public async Task Should_RenderAccessibilityPrimitivesAndTableSemantics_When_OrdersPageWithAuthenticated()
     {
         await using WebApplicationFactory<SalesWebEntryPoint> factory = CreateWebFactory(authenticateUser: true);
         using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -136,7 +142,7 @@ public sealed class SalesWebIntegrationTests
     }
 
     [Fact]
-    public async Task OrdersPage_RequiresAuthentication()
+    public async Task Should_RequireAuthentication_When_OrdersPage()
     {
         await using WebApplicationFactory<SalesWebEntryPoint> factory = CreateWebFactory();
         using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -145,19 +151,13 @@ public sealed class SalesWebIntegrationTests
             AllowAutoRedirect = false
         });
 
-        try
-        {
-            using HttpResponseMessage response = await client.GetAsync("/Orders");
-            Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
-        }
-        catch (HttpRequestException)
-        {
-            // Challenge attempted to fetch OIDC discovery metadata from IdentityServer when it is offline.
-        }
+        using HttpResponseMessage response = await client.GetAsync("/Orders");
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/login?ReturnUrl=%2FOrders", response.Headers.Location?.PathAndQuery);
     }
 
     [Fact]
-    public async Task OrdersPage_InitialGet_DoesNotRenderValidationAlertOrAriaInvalid()
+    public async Task Should_NotRenderValidationAlertOrAriaInvalid_When_OrdersPageInitialGet()
     {
         await using WebApplicationFactory<SalesWebEntryPoint> factory = CreateWebFactory(authenticateUser: true);
         using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -178,7 +178,7 @@ public sealed class SalesWebIntegrationTests
     }
 
     [Fact]
-    public async Task OrdersPage_PostWithEmptyCatalogItemId_RendersAccessibleValidationErrors()
+    public async Task Should_RenderAccessibleValidationErrors_When_OrdersPageWithPostWithEmptyCatalogItemId()
     {
         await using WebApplicationFactory<SalesWebEntryPoint> factory = CreateWebFactory(authenticateUser: true);
         using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -214,7 +214,7 @@ public sealed class SalesWebIntegrationTests
     [Theory]
     [InlineData("0")]
     [InlineData("1001")]
-    public async Task OrdersPage_PostWithOutOfRangeQuantity_RendersAccessibleValidationErrors(string invalidQuantity)
+    public async Task Should_RenderAccessibleValidationErrors_When_OrdersPageWithPostWithOutOfRangeQuantity(string invalidQuantity)
     {
         await using WebApplicationFactory<SalesWebEntryPoint> factory = CreateWebFactory(authenticateUser: true);
         using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -298,7 +298,7 @@ public sealed class SalesWebIntegrationTests
         }
     }
 
-    private sealed class StubOrdersHandler : HttpMessageHandler
+    private sealed class StubOrdersHandler(bool failOrder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -316,6 +316,11 @@ public sealed class SalesWebIntegrationTests
                         98.00m,
                         new DateTimeOffset(2026, 12, 18, 12, 0, 0, TimeSpan.Zero))
                 ];
+                if (request.Method == HttpMethod.Post)
+                    return Task.FromResult(failOrder
+                        ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                        : new HttpResponseMessage(HttpStatusCode.Created) { Content = JsonContent.Create(orders[0]) });
+
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = JsonContent.Create(orders)
@@ -324,5 +329,37 @@ public sealed class SalesWebIntegrationTests
 
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Should_ShowCreationStatusOrUpstreamError_When_OrdersPost(bool failOrder)
+    {
+        await using var factory = CreateWebFactory(true, failOrder);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+        string token = ExtractAntiforgeryToken(await client.GetStringAsync("/Orders"));
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = token,
+            ["SelectedCatalogItemId"] = SampleCatalogItemId.ToString(),
+            ["Quantity"] = "2"
+        });
+        using var response = await client.PostAsync("/Orders", form);
+        if (failOrder)
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Contains("Could not place order (HTTP 503).", await response.Content.ReadAsStringAsync());
+            return;
+        }
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/Orders", response.Headers.Location?.OriginalString);
+        Assert.Contains("Order 22222222-2222-2222-2222-222222222201 created for Sales Starter Pack.",
+            await client.GetStringAsync(response.Headers.Location));
     }
 }

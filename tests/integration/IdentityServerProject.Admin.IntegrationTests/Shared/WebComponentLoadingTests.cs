@@ -11,7 +11,7 @@ namespace IdentityServerProject.Admin.IntegrationTests.Shared;
 ///     a page that uses a component without declaring it would silently fail to hydrate.
 ///     These guard that pairing.
 /// </summary>
-public class WebComponentLoadingTests
+public class WebComponentLoadingTests(AdminWebFactory fixture) : IClassFixture<AdminWebFactory>
 {
     private const string TableModule = "ck-responsive-table-webcomponent/index.esm.js";
     private const string TabsModule = "ck-tabs-webcomponent/index.esm.js";
@@ -41,7 +41,7 @@ public class WebComponentLoadingTests
 
     [Theory]
     [MemberData(nameof(AdminPageFiles))]
-    public void EveryPageUsingAComponent_DeclaresIt(string path)
+    public void Should_DeclareIt_When_EveryPageUsingAComponent(string path)
     {
         string markup = File.ReadAllText(path);
 
@@ -59,10 +59,11 @@ public class WebComponentLoadingTests
             $"{Path.GetFileName(path)}: uses <ck-tabs>={usesTabs} but declares Tabs={declaresTabs}");
     }
 
-    private static async Task<(bool Table, bool Tabs, IDocument Document)> LoadAsync(string url)
+    private async Task<(bool Table, bool Tabs, IDocument Document)> LoadAsync(string url)
     {
-        using var factory = new AdminWebFactory();
-        HttpResponseMessage response = await factory.CreateClient().GetAsync(url);
+        var factory = fixture;
+        using var client = factory.CreateClient();
+        using HttpResponseMessage response = await client.GetAsync(url);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         string html = await response.Content.ReadAsStringAsync();
@@ -82,7 +83,7 @@ public class WebComponentLoadingTests
     [InlineData("/Admin/Clients")]
     [InlineData("/Admin/Users")]
     [InlineData("/Admin/Keys")]
-    public async Task TablePage_LoadsOnlyTheTableModule(string url)
+    public async Task Should_LoadOnlyTheTableModule_When_TablePage(string url)
     {
         (bool table, bool tabs, IDocument document) = await LoadAsync(url);
 
@@ -96,7 +97,7 @@ public class WebComponentLoadingTests
     [InlineData("/Admin/Diagnostics")]
     [InlineData("/Admin/Clients/Create")]
     [InlineData("/Admin/Roles/Create")]
-    public async Task PageUsingNeitherComponent_LoadsNeitherModule(string url)
+    public async Task Should_LoadNeitherModule_When_PageUsingNeitherComponent(string url)
     {
         (bool table, bool tabs, IDocument document) = await LoadAsync(url);
 
@@ -107,9 +108,9 @@ public class WebComponentLoadingTests
     }
 
     [Fact]
-    public async Task ScriptOrder_KeepsModulesAheadOfThePageInitialiser()
+    public async Task Should_KeepModulesAheadOfThePageInitialiser_When_ScriptOrder()
     {
-        using var factory = new AdminWebFactory();
+        var factory = fixture;
         string html = await factory.CreateClient().GetStringAsync("/Admin/Clients");
 
         int module = html.IndexOf(TableModule, StringComparison.Ordinal);

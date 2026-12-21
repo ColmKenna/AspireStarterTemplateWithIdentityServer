@@ -31,7 +31,7 @@ public class ClientAuthenticationServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientAuthenticationAsync_NonExistentClient_ReturnsNull()
+    public async Task Should_ReturnNull_When_GetClientAuthenticationWithNonExistentClient()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -43,7 +43,7 @@ public class ClientAuthenticationServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientAuthenticationAsync_ExistingClient_ReturnsCurrentConfiguration()
+    public async Task Should_ReturnCurrentConfiguration_When_GetClientAuthenticationWithExistingClient()
     {
         string clientId = "auth-client-" + Guid.NewGuid().ToString("N");
         await SeedClientAsync(new Client
@@ -73,7 +73,7 @@ public class ClientAuthenticationServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientAuthenticationAsync_AddsAndRemovesRedirectUrisAndCorsOrigins()
+    public async Task Should_AddAndRemoveRedirectUrisAndCorsOrigins_When_UpdateClientAuthentication()
     {
         string clientId = "auth-update-uris-" + Guid.NewGuid().ToString("N");
         await SeedClientAsync(new Client
@@ -112,7 +112,7 @@ public class ClientAuthenticationServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientAuthenticationAsync_ChangesGrantTypes()
+    public async Task Should_ChangeGrantTypes_When_UpdateClientAuthentication()
     {
         string clientId = "auth-update-grants-" + Guid.NewGuid().ToString("N");
         await SeedClientAsync(new Client
@@ -147,7 +147,7 @@ public class ClientAuthenticationServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientAuthenticationAsync_NonExistentClient_ReturnsFalse()
+    public async Task Should_ReturnNotFound_When_UpdateClientAuthenticationWithNonExistentClient()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -163,7 +163,7 @@ public class ClientAuthenticationServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientAuthenticationAsync_NoPresetRecorded_HasNoDrift()
+    public async Task Should_HaveNoDrift_When_GetClientAuthenticationWithNoPresetRecorded()
     {
         // Legacy/manually-created client with no admin:preset ClientProperty - nothing to drift from.
         string clientId = "auth-legacy-" + Guid.NewGuid().ToString("N");
@@ -188,7 +188,7 @@ public class ClientAuthenticationServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientAuthenticationAsync_ConfigMatchesRecordedPreset_HasNoDrift()
+    public async Task Should_HaveNoDrift_When_GetClientAuthenticationWithConfigMatchingRecordedPreset()
     {
         string clientId = "auth-matching-preset-" + Guid.NewGuid().ToString("N");
         await _factory.RunInScopeAsync(async sp =>
@@ -222,7 +222,7 @@ public class ClientAuthenticationServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientAuthenticationAsync_ConfigDivergesFromRecordedPreset_HasDrift()
+    public async Task Should_HaveDrift_When_GetClientAuthenticationWithConfigDivergingFromRecordedPreset()
     {
         string clientId = "auth-drifted-preset-" + Guid.NewGuid().ToString("N");
         await _factory.RunInScopeAsync(async sp =>

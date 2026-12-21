@@ -1,3 +1,4 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
 using AngleSharp;
 using AngleSharp.Dom;
@@ -17,50 +18,15 @@ namespace IdentityServerProject.Admin.IntegrationTests.ApiScopes;
 ///     Uses a real (SQLite in-memory) database via <see cref="AdminWebFactory" /> so the
 ///     redirect/model-binding/antiforgery pipeline is exercised end to end.
 /// </summary>
-public class ApiScopesEditIntegrationTests : IDisposable
+public class ApiScopesEditIntegrationTests(AdminWebFactory fixture) : IClassFixture<AdminWebFactory>
 {
-    private readonly List<IDisposable> _disposables = new();
-
-    public void Dispose()
+    private HttpClient CreateClient(bool allowAutoRedirect = true)
     {
-        foreach (IDisposable disposable in _disposables) disposable.Dispose();
-    }
-
-    private (AdminWebFactory Factory, HttpClient Client) CreateClient(bool allowAutoRedirect = true)
-    {
-        var factory = new AdminWebFactory();
-        _disposables.Add(factory);
-
-        HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        return fixture.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = allowAutoRedirect
         });
 
-        return (factory, client);
-    }
-
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string content = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(req => req.Content(content));
-    }
-
-    private static async Task<(string Token, string Cookie)> ExtractAntiForgeryTokenAndCookieAsync(
-        HttpClient httpClient, string pageUrl)
-    {
-        HttpResponseMessage response = await httpClient.GetAsync(pageUrl);
-        IDocument document = await GetDocumentAsync(response);
-
-        var tokenInput = document.QuerySelector("input[name='__RequestVerificationToken']") as IHtmlInputElement;
-        Assert.NotNull(tokenInput);
-
-        string token = tokenInput!.Value;
-        IEnumerable<string> cookies = response.Headers.GetValues("Set-Cookie");
-        string? cookie = cookies.FirstOrDefault(c => c.StartsWith(".AspNetCore.Antiforgery"));
-        Assert.NotNull(cookie);
-
-        return (token, cookie!);
     }
 
     private static async Task SeedApiScopeAsync(AdminWebFactory factory, ApiScope scope)
@@ -76,14 +42,15 @@ public class ApiScopesEditIntegrationTests : IDisposable
     // ---------- Name field immutability ----------
 
     [Fact]
-    public async Task Get_ExistingScope_RendersNameInputDisabled()
+    public async Task Should_RenderNameInputDisabled_When_GetWithExistingScope()
     {
-        (AdminWebFactory factory, HttpClient client) = CreateClient();
+        var factory = fixture;
+        using HttpClient client = CreateClient();
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-scope";
         await SeedApiScopeAsync(factory, new ApiScope { Name = name, DisplayName = "Display" });
 
-        HttpResponseMessage response = await client.GetAsync($"/Admin/ApiScopes/Edit?name={name}");
+        using HttpResponseMessage response = await client.GetAsync($"/Admin/ApiScopes/Edit?name={name}");
         IDocument document = await GetDocumentAsync(response);
 
         var nameInput = document.QuerySelector("#scope-name") as IHtmlInputElement;
@@ -93,19 +60,20 @@ public class ApiScopesEditIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_UnknownScopeName_Returns404()
+    public async Task Should_Return404_When_GetWithUnknownScopeName()
     {
-        (_, HttpClient client) = CreateClient();
+        using HttpClient client = CreateClient();
 
-        HttpResponseMessage response = await client.GetAsync($"/Admin/ApiScopes/Edit?name={Guid.NewGuid():N}");
+        using HttpResponseMessage response = await client.GetAsync($"/Admin/ApiScopes/Edit?name={Guid.NewGuid():N}");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
-    public async Task PostSave_ValidInput_UpdatesDisplayNameAndDescription()
+    public async Task Should_UpdateDisplayNameAndDescription_When_PostSaveWithValidInput()
     {
-        (AdminWebFactory factory, HttpClient client) = CreateClient(false);
+        var factory = fixture;
+        using HttpClient client = CreateClient(false);
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-scope";
         await SeedApiScopeAsync(factory, new ApiScope { Name = name, DisplayName = "Old", Description = "Old desc" });
@@ -113,16 +81,20 @@ public class ApiScopesEditIntegrationTests : IDisposable
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, $"/Admin/ApiScopes/Edit?name={name}");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/ApiScopes/Edit?name={name}&handler=Save");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/ApiScopes/Edit?name={name}&handler=Save");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["__RequestVerificationToken"] = token,
             ["Input.DisplayName"] = "New Display",
-            ["Input.Description"] = "New Desc"
+            ["Input.Description"] = "New Desc",
+            ["Input.Enabled"] = "false",
+            ["Input.Required"] = "true",
+            ["Input.Emphasize"] = "true",
+            ["Input.ShowInDiscoveryDocument"] = "false"
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         await factory.RunInScopeAsync(async sp =>
@@ -131,13 +103,18 @@ public class ApiScopesEditIntegrationTests : IDisposable
             ApiScope scope = await configDb.ApiScopes.SingleAsync(s => s.Name == name);
             Assert.Equal("New Display", scope.DisplayName);
             Assert.Equal("New Desc", scope.Description);
+            Assert.False(scope.Enabled);
+            Assert.True(scope.Required);
+            Assert.True(scope.Emphasize);
+            Assert.False(scope.ShowInDiscoveryDocument);
         });
     }
 
     [Fact]
-    public async Task PostSave_SpoofedNameFieldInBody_UpdatesOnlyTheScopeNamedInTheUrlAndLeavesOtherScopeUntouched()
+    public async Task Should_UpdateOnlyTheScopeNamedInTheUrlAndLeaveOtherScopeUntouched_When_PostSaveWithSpoofedNameFieldInBody()
     {
-        (AdminWebFactory factory, HttpClient client) = CreateClient(false);
+        var factory = fixture;
+        using HttpClient client = CreateClient(false);
         string tag = Guid.NewGuid().ToString("N");
         string targetName = $"{tag}-target";
         string otherName = $"{tag}-other";
@@ -150,7 +127,7 @@ public class ApiScopesEditIntegrationTests : IDisposable
         // The URL identifies targetName; a malicious/tampered body tries to redirect the
         // update onto otherName via a spoofed "name" field. Name binds from the query
         // string only ([FromQuery]), so this must have no effect.
-        var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/ApiScopes/Edit?name={targetName}&handler=Save");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/ApiScopes/Edit?name={targetName}&handler=Save");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -159,7 +136,7 @@ public class ApiScopesEditIntegrationTests : IDisposable
             ["Input.DisplayName"] = "Hijacked"
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Contains($"name={targetName}", response.Headers.Location!.OriginalString);
@@ -174,9 +151,10 @@ public class ApiScopesEditIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostSave_ScopeDoesNotExist_Returns404()
+    public async Task Should_Return404_When_PostSaveWithMissingScope()
     {
-        (AdminWebFactory factory, HttpClient client) = CreateClient(false);
+        var factory = fixture;
+        using HttpClient client = CreateClient(false);
         string tag = Guid.NewGuid().ToString("N");
         string existingName = $"{tag}-existing";
         string missingName = $"{tag}-missing";
@@ -187,14 +165,14 @@ public class ApiScopesEditIntegrationTests : IDisposable
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, $"/Admin/ApiScopes/Edit?name={existingName}");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/ApiScopes/Edit?name={missingName}&handler=Save");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/ApiScopes/Edit?name={missingName}&handler=Save");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["__RequestVerificationToken"] = token
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -202,15 +180,16 @@ public class ApiScopesEditIntegrationTests : IDisposable
     // ---------- Claim management ----------
 
     [Fact]
-    public async Task Get_ScopeWithClaims_RendersClaimChips()
+    public async Task Should_RenderClaimChips_When_GetWithScopeWithClaims()
     {
-        (AdminWebFactory factory, HttpClient client) = CreateClient();
+        var factory = fixture;
+        using HttpClient client = CreateClient();
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-scope";
         await SeedApiScopeAsync(factory,
             new ApiScope { Name = name, UserClaims = new List<ApiScopeClaim> { new() { Type = "email" } } });
 
-        HttpResponseMessage response = await client.GetAsync($"/Admin/ApiScopes/Edit?name={name}");
+        using HttpResponseMessage response = await client.GetAsync($"/Admin/ApiScopes/Edit?name={name}");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? chip = document.QuerySelector(".scope-chip");
@@ -219,9 +198,10 @@ public class ApiScopesEditIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostAddClaim_NewClaimType_PersistsAndRendersOnReload()
+    public async Task Should_PersistAndRenderOnReload_When_PostAddClaimWithNewClaimType()
     {
-        (AdminWebFactory factory, HttpClient client) = CreateClient();
+        var factory = fixture;
+        using HttpClient client = CreateClient();
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-scope";
         await SeedApiScopeAsync(factory, new ApiScope { Name = name });
@@ -229,7 +209,7 @@ public class ApiScopesEditIntegrationTests : IDisposable
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, $"/Admin/ApiScopes/Edit?name={name}");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/ApiScopes/Edit?name={name}&handler=AddClaim");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/ApiScopes/Edit?name={name}&handler=AddClaim");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -237,7 +217,7 @@ public class ApiScopesEditIntegrationTests : IDisposable
             ["Claim.ClaimType"] = "sub"
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
         IDocument document = await GetDocumentAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -247,9 +227,10 @@ public class ApiScopesEditIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostRemoveClaim_ExistingClaimType_RemovesAndReflectsOnReload()
+    public async Task Should_RemoveAndReflectOnReload_When_PostRemoveClaimWithExistingClaimType()
     {
-        (AdminWebFactory factory, HttpClient client) = CreateClient();
+        var factory = fixture;
+        using HttpClient client = CreateClient();
         string tag = Guid.NewGuid().ToString("N");
         string name = $"{tag}-scope";
         await SeedApiScopeAsync(factory,
@@ -258,7 +239,7 @@ public class ApiScopesEditIntegrationTests : IDisposable
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(client, $"/Admin/ApiScopes/Edit?name={name}");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/ApiScopes/Edit?name={name}&handler=RemoveClaim");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/Admin/ApiScopes/Edit?name={name}&handler=RemoveClaim");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -266,7 +247,7 @@ public class ApiScopesEditIntegrationTests : IDisposable
             ["claimType"] = "sub"
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
         IDocument document = await GetDocumentAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);

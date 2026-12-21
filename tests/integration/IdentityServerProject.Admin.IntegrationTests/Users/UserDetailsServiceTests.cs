@@ -45,7 +45,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetUserDetailsAsync_NonExistentUser_ReturnsNull()
+    public async Task Should_ReturnNull_When_GetUserDetailsWithNonExistentUser()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -58,7 +58,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetUserDetailsAsync_ExistingUser_ReturnsRolesClaimsAndSelfFlag()
+    public async Task Should_ReturnRolesClaimsAndSelfFlag_When_GetUserDetailsWithExistingUser()
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -92,7 +92,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task AddRoleAsync_ExistingRole_AssignsRole()
+    public async Task Should_AssignRole_When_AddRoleWithExistingRole()
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -113,7 +113,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task RemoveRoleAsync_NotSoleHolder_Succeeds()
+    public async Task Should_Succeed_When_RemoveRoleWithNotSoleHolder()
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -139,7 +139,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task RemoveRoleAsync_SoleHolderOfOrdinaryRole_Succeeds()
+    public async Task Should_Succeed_When_RemoveRoleWithSoleHolderOfOrdinaryRole()
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -162,7 +162,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task AddClaimAsync_Then_RemoveClaimAsync_RoundTrips()
+    public async Task Should_RoundTripClaim_When_AddingThenRemovingClaim()
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -204,7 +204,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     [InlineData("http://schemas.microsoft.com/ws/2008/06/identity/claims/role")]
     [InlineData("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier")]
     [InlineData("AspNet.Identity.SecurityStamp")]
-    public async Task AddClaimAsync_ReservedClaimType_IsRejectedAndNothingIsStored(string claimType)
+    public async Task Should_RejectClaimWithoutStoring_When_AddingReservedClaimType(string claimType)
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -224,7 +224,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public void ConfiguredRoleClaimType_IsTheShortFormBecauseAddAspNetIdentityOverridesIt()
+    public void Should_BeTheShortFormBecauseAddAspNetIdentityOverridesIt_When_ConfiguredRoleClaimType()
     {
         // Duende's AddAspNetIdentity<TUser>() rewrites IdentityOptions.ClaimsIdentity to the JWT
         // short forms, so the type that actually satisfies RequireRole here is "role" - NOT
@@ -237,7 +237,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task AddClaimAsync_RoleClaim_CannotGrantSysAdminOnThePrincipal()
+    public async Task Should_NotGrantSysAdminOnThePrincipal_When_AddClaimWithRoleClaim()
     {
         // The reason the guard exists: UserClaimsPrincipalFactory copies stored user claims onto
         // the principal verbatim, so a role-typed user claim satisfies RequireRole(SysAdmin)
@@ -268,7 +268,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task RoleClaimWrittenOutsideTheEditor_WouldGrantSysAdmin()
+    public async Task Should_GrantSysAdmin_When_RoleClaimWrittenOutsideTheEditor()
     {
         // Characterises the framework behaviour the guard defends against, using the role claim
         // type this deployment is actually configured with. If this ever stops holding, the
@@ -300,7 +300,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task AddClaimAsync_BlankClaimType_IsRejectedWithoutThrowing(string claimType)
+    public async Task Should_BeRejectedWithoutThrowing_When_AddClaimWithBlankClaimType(string claimType)
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -322,7 +322,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task AddClaimAsync_BlankClaimValue_IsRejectedWithoutMutation(string claimValue)
+    public async Task Should_BeRejectedWithoutMutation_When_AddClaimWithBlankClaimValue(string claimValue)
     {
         string tag = Guid.NewGuid().ToString("N");
         await _factory.RunInScopeAsync(async sp =>
@@ -341,7 +341,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task AddClaimAsync_MaximumLengths_AreAccepted()
+    public async Task Should_BeAccepted_When_AddClaimWithMaximumLengths()
     {
         string tag = Guid.NewGuid().ToString("N");
         await _factory.RunInScopeAsync(async sp =>
@@ -363,7 +363,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task AddClaimAsync_OverMaximumLength_IsRejected(bool overlongType)
+    public async Task Should_BeRejected_When_AddClaimWithOverMaximumLength(bool overlongType)
     {
         string tag = Guid.NewGuid().ToString("N");
         await _factory.RunInScopeAsync(async sp =>
@@ -383,7 +383,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task AddClaimAsync_ExactDuplicate_IsRejectedAndStoredOnce()
+    public async Task Should_BeRejectedAndStoredOnce_When_AddClaimWithExactDuplicate()
     {
         string tag = Guid.NewGuid().ToString("N");
         await _factory.RunInScopeAsync(async sp =>
@@ -412,7 +412,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     [InlineData("email")]
     [InlineData("dept")]
     [InlineData("given_name")]
-    public async Task AddClaimAsync_OrdinaryClaimType_IsAcceptedUnderTheRealConfiguration(string claimType)
+    public async Task Should_BeAcceptedUnderTheRealConfiguration_When_AddClaimWithOrdinaryClaimType(string claimType)
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -432,7 +432,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task AddClaimAsync_TrimsTheClaimTypeBeforeStoring()
+    public async Task Should_TrimTheClaimTypeBeforeStoring_When_AddClaim()
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -451,7 +451,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task RemoveClaimAsync_ReservedClaim_IsStillAllowed()
+    public async Task Should_StillAllowRemoval_When_RemovingReservedClaim()
     {
         // Removal only ever de-escalates, and reserved claims written before the guard existed
         // need a cleanup path through the same UI that surfaces them.
@@ -473,7 +473,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetUserDetailsAsync_FlagsReservedClaimsForRemediation()
+    public async Task Should_FlagReservedClaimsForRemediation_When_GetUserDetails()
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -494,7 +494,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task RevokeUserAccessAsync_OtherUser_RevokesGrantsAndReturnsCount()
+    public async Task Should_RevokeGrantsAndReturnCount_When_RevokeUserAccessWithOtherUser()
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -528,7 +528,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task RevokeUserAccessAsync_Self_IsBlockedByViewingSelfGuard()
+    public async Task Should_BeBlockedByViewingSelfGuard_When_RevokeUserAccessWithSelf()
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -562,7 +562,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UnlockUserAsync_LockedUser_UnlocksSuccessfully()
+    public async Task Should_UnlockSuccessfully_When_UnlockUserWithLockedUser()
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -583,7 +583,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UnlockUserAsync_NonExistentUser_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_UnlockUserWithNonExistentUser()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -595,7 +595,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task ResetPasswordAsync_ValidPassword_ReplacesTheExistingPassword()
+    public async Task Should_ReplaceTheExistingPassword_When_ResetPasswordWithValidPassword()
     {
         string tag = Guid.NewGuid().ToString("N");
         string userId = string.Empty;
@@ -624,7 +624,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task ResetPasswordAsync_BlankPassword_IsRejectedWithoutChangingTheExistingPassword()
+    public async Task Should_BeRejectedWithoutChangingTheExistingPassword_When_ResetPasswordWithBlankPassword()
     {
         string tag = Guid.NewGuid().ToString("N");
 
@@ -643,7 +643,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task ResetPasswordAsync_ValidPassword_RevokesPersistedGrantsAndSendsBackChannelLogout()
+    public async Task Should_RevokePersistedGrantsAndSendBackChannelLogout_When_ResetPasswordWithValidPassword()
     {
         string tag = Guid.NewGuid().ToString("N");
         string targetUserId = string.Empty;
@@ -724,7 +724,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task ResetPasswordAsync_ValidationFailed_LeavesPersistedGrantsUntouchedAndSkipsBackChannelLogout()
+    public async Task Should_LeavePersistedGrantsUntouchedAndSkipBackChannelLogout_When_ResetPasswordWithValidationFailed()
     {
         string tag = Guid.NewGuid().ToString("N");
         string userId = string.Empty;
@@ -763,7 +763,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task ResetPasswordAsync_BackChannelLogoutThrows_PreservesPasswordResetAndGrantDeletionAndAuditsFailure()
+    public async Task Should_PreservePasswordResetAndGrantDeletionAndAuditFailure_When_ResetPasswordWithBackChannelLogoutThrows()
     {
         string tag = Guid.NewGuid().ToString("N");
         string userId = string.Empty;
@@ -840,7 +840,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task ResetPasswordAsync_ZeroPersistedGrants_SucceedsWithoutWarning()
+    public async Task Should_SucceedWithoutWarning_When_ResetPasswordWithZeroPersistedGrants()
     {
         string tag = Guid.NewGuid().ToString("N");
         string userId = string.Empty;
@@ -865,7 +865,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task SuspendUserAsync_ExistingUser_SetsAPersistentLockout()
+    public async Task Should_SetAPersistentLockout_When_SuspendUserWithExistingUser()
     {
         string tag = Guid.NewGuid().ToString("N");
         string userId = string.Empty;
@@ -895,7 +895,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task SuspendUserAsync_MissingUser_ReturnsTheCurrentNotFoundResult()
+    public async Task Should_ReturnTheCurrentNotFoundResult_When_SuspendUserWithMissingUser()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -910,7 +910,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task DeleteUserAsync_ExistingUser_RemovesTheUserAndTheirPersistedGrants()
+    public async Task Should_RemoveTheUserAndTheirPersistedGrants_When_DeleteUserWithExistingUser()
     {
         string tag = Guid.NewGuid().ToString("N");
         string userId = string.Empty;
@@ -953,7 +953,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task DeleteUserAsync_MultiplePersistedGrants_DeletesWithSingleSetBasedCommandWithoutReadingRows()
+    public async Task Should_DeleteWithSingleSetBasedCommandWithoutReadingRows_When_DeleteUserWithMultiplePersistedGrants()
     {
         string tag = Guid.NewGuid().ToString("N");
         string targetUserId = string.Empty;
@@ -1045,7 +1045,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task DeleteUserAsync_GrantCleanupFailure_StillDeletesTheUserAndReturnsSuccess()
+    public async Task Should_StillDeleteTheUserAndReturnSuccess_When_DeleteUserWithGrantCleanupFailure()
     {
         string tag = Guid.NewGuid().ToString("N");
         string userId = string.Empty;
@@ -1088,4 +1088,31 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
             Assert.Single(grantDb.PersistedGrants.Where(grant => grant.SubjectId == userId));
         });
     }
+
+    [Fact]
+    public Task Should_RejectClaimAddition_When_UnknownUser() => _factory.RunInScopeAsync(async sp =>
+    {
+        var service = sp.GetRequiredService<IUserDetailsService>();
+        var result = await service.AddClaimAsync(UserId.Create(Guid.NewGuid().ToString()), new UserClaim("dept", "Sales"));
+        Assert.False(result.Success);
+        Assert.Equal("User not found.", result.ErrorMessage);
+    });
+
+    [Fact]
+    public Task Should_RejectRoleRemoval_When_UnknownUser() => _factory.RunInScopeAsync(async sp =>
+    {
+        var service = sp.GetRequiredService<IUserDetailsService>();
+        var result = await service.RemoveRoleAsync(UserId.Create(Guid.NewGuid().ToString()), "Reader");
+        Assert.False(result.Success);
+        Assert.Equal("User not found.", result.ErrorMessage);
+    });
+
+    [Fact]
+    public Task Should_RejectAccessRevocation_When_UnknownUser() => _factory.RunInScopeAsync(async sp =>
+    {
+        var service = sp.GetRequiredService<IUserDetailsService>();
+        var result = await service.RevokeUserAccessAsync(new UserActionContext(UserId.Create(Guid.NewGuid().ToString()), null));
+        Assert.False(result.Success);
+        Assert.Equal("User not found.", result.ErrorMessage);
+    });
 }

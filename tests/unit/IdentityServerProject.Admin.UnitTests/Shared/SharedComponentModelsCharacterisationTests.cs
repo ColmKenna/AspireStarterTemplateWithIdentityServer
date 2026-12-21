@@ -11,7 +11,7 @@ namespace IdentityServerProject.Admin.UnitTests.Shared;
 public class SharedComponentModelsCharacterisationTests
 {
     [Fact]
-    public void SafeMarkupBody_WithNoArgs_ReturnsMarkupVerbatimIncludingBraces()
+    public void Should_ReturnMarkupVerbatimIncludingBraces_When_SafeMarkupBodyWithNoArgs()
     {
         IHtmlContent content = SafeMarkupBody.Render("<strong>{literal}</strong>", [], HtmlEncoder.Default);
 
@@ -19,7 +19,7 @@ public class SharedComponentModelsCharacterisationTests
     }
 
     [Fact]
-    public void SafeMarkupBody_WithArgs_EncodesEachArgumentButNotTheMarkup()
+    public void Should_EncodeEachArgumentButNotTheMarkup_When_SafeMarkupBodyWithArgs()
     {
         IHtmlContent content = SafeMarkupBody.Render(
             "<strong>{0}</strong> and <em>{1}</em>",
@@ -30,7 +30,7 @@ public class SharedComponentModelsCharacterisationTests
     }
 
     [Fact]
-    public void SafeMarkupBody_WithNullArg_SubstitutesEmptyString()
+    public void Should_SubstituteEmptyString_When_SafeMarkupBodyWithNullArg()
     {
         IHtmlContent content = SafeMarkupBody.Render("[{0}]", [null!], HtmlEncoder.Default);
 
@@ -38,7 +38,7 @@ public class SharedComponentModelsCharacterisationTests
     }
 
     [Fact]
-    public void ConfirmationModalModel_WithOnlyRequiredArguments_UsesDefaults()
+    public void Should_UseDefaults_When_ConfirmationModalModelWithOnlyRequiredArguments()
     {
         var model = new ConfirmationModalModel("dialog", "Delete", "Delete", "Body");
 
@@ -60,7 +60,7 @@ public class SharedComponentModelsCharacterisationTests
     }
 
     [Fact]
-    public void ConfirmationModalModel_WithSingleFieldAndExtras_PutsSingleFieldFirst()
+    public void Should_PutSingleFieldFirst_When_ConfirmationModalModelWithSingleFieldAndExtras()
     {
         var model = new ConfirmationModalModel(
             "dialog", "Revoke", "Revoke", "Body",
@@ -81,7 +81,7 @@ public class SharedComponentModelsCharacterisationTests
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    public void ConfirmationModalModel_WithoutSingleFieldName_IgnoresSingleFieldIdAndValue(string? name)
+    public void Should_IgnoreSingleFieldIdAndValue_When_ConfirmationModalModelWithoutSingleFieldName(string? name)
     {
         var model = new ConfirmationModalModel(
             "dialog", "Revoke", "Revoke", "Body",
@@ -93,7 +93,7 @@ public class SharedComponentModelsCharacterisationTests
     }
 
     [Fact]
-    public void ScopeChipsRowModel_ForSimpleList_CreatesUnlockedChipsWithDefaultRouteKeys()
+    public void Should_CreateUnlockedChipsWithDefaultRouteKeys_When_ScopeChipsRowModelForSimpleList()
     {
         var model = ScopeChipsRowModel.ForSimpleList(["email", "role"], "None", "RemoveClaim", "api1");
 
@@ -111,7 +111,7 @@ public class SharedComponentModelsCharacterisationTests
     }
 
     [Fact]
-    public void ScopeChipsRowModel_Constructor_UsesSameDefaultRouteKeysAsFactory()
+    public void Should_UseSameDefaultRouteKeysAsFactory_When_ScopeChipsRowModelWithConstructor()
     {
         var model = new ScopeChipsRowModel([], "None", "Remove", "api1");
 
@@ -120,18 +120,7 @@ public class SharedComponentModelsCharacterisationTests
     }
 
     [Fact]
-    public void SecretRevealBannerModel_WithoutArgs_HasEmptyDescriptionArgs()
-    {
-        var model = new SecretRevealBannerModel("secret");
-
-        Assert.Equal("secret", model.SecretValue);
-        Assert.Null(model.ClientId);
-        Assert.Null(model.Description);
-        Assert.Empty(model.DescriptionArgs);
-    }
-
-    [Fact]
-    public void BackLinkModel_WithNoArguments_PointsBackToIndex()
+    public void Should_PointBackToIndex_When_BackLinkModelWithNoArguments()
     {
         var model = new BackLinkModel();
 
@@ -141,7 +130,7 @@ public class SharedComponentModelsCharacterisationTests
     }
 
     [Fact]
-    public void ScopeCheckboxGridModel_WithoutInputName_BindsToAllowedScopes()
+    public void Should_BindToAllowedScopes_When_ScopeCheckboxGridModelWithoutInputName()
     {
         var model = new ScopeCheckboxGridModel(["openid"], new List<string>(), "Scopes");
 
@@ -150,7 +139,7 @@ public class SharedComponentModelsCharacterisationTests
     }
 
     [Fact]
-    public void ListFilterModel_WithoutInputName_BindsToFilter()
+    public void Should_BindToFilter_When_ListFilterModelWithoutInputName()
     {
         var model = new ListFilterModel("filter", "Search", "Type to search", null);
 
@@ -159,17 +148,7 @@ public class SharedComponentModelsCharacterisationTests
     }
 
     [Fact]
-    public void AuthCardHeaderModel_WithoutDescription_LeavesItNull()
-    {
-        var model = new AuthCardHeaderModel("Sales", "Sign in");
-
-        Assert.Equal("Sales", model.BrandSubtitle);
-        Assert.Equal("Sign in", model.Title);
-        Assert.Null(model.Description);
-    }
-
-    [Fact]
-    public void AdminComponents_Required_ReadsFlagsFromViewDataOrDefaultsToNone()
+    public void Should_ReadFlagsFromViewDataOrDefaultsToNone_When_AdminComponentsWithRequired()
     {
         var viewData = new Microsoft.AspNetCore.Mvc.ViewFeatures.ViewDataDictionary(
             new Microsoft.AspNetCore.Mvc.ModelBinding.EmptyModelMetadataProvider(),

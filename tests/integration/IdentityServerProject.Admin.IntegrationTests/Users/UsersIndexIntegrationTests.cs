@@ -1,46 +1,22 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
-using AngleSharp;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Services.Users;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Users;
 
 /// <summary>
 ///     Full HTTP pipeline tests for GET &amp; POST /Admin/Users, asserting on the rendered HTML via AngleSharp.
-///     Each test builds its own factory/client with <see cref="IUserListService" /> replaced by a
+///     Each test uses a separate client with <see cref="IUserListService" /> replaced by a
 ///     mock so the rendered markup is fully controlled and independent of database state.
 /// </summary>
-public class UsersIndexIntegrationTests : IDisposable
+public class UsersIndexIntegrationTests(AdminPageFactory<IUserListService> fixture) : IClassFixture<AdminPageFactory<IUserListService>>
 {
-    private readonly List<IDisposable> _disposables = new();
-
-    public void Dispose()
-    {
-        foreach (IDisposable disposable in _disposables) disposable.Dispose();
-    }
-
-    private HttpClient CreateClient(IUserListService userListService, bool allowAutoRedirect = true)
-    {
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
-
-        WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureTestServices(services => { services.AddSingleton(userListService); });
-        });
-        _disposables.Add(factory);
-
-        return factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = allowAutoRedirect
-        });
-    }
+    private HttpClient CreateClient(IUserListService userListService, bool allowAutoRedirect = true) =>
+        fixture.CreatePageClient(userListService, allowAutoRedirect);
 
     private static IUserListService MockService(ListResult<UserListItem> result)
     {
@@ -68,31 +44,24 @@ public class UsersIndexIntegrationTests : IDisposable
         LockoutEnd = lockedOut ? DateTimeOffset.UtcNow.AddDays(1) : null
     };
 
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string content = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(req => req.Content(content));
-    }
-
     // ---------- Step 1: navigation shell & routing ----------
 
     [Fact]
-    public async Task Get_ReturnsSuccessStatusCode()
+    public async Task Should_ReturnSuccessStatusCode_When_Get()
     {
-        HttpClient client = CreateClient(MockService(EmptyResult()));
+        using HttpClient client = CreateClient(MockService(EmptyResult()));
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Users");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Users");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]
-    public async Task Get_RendersAdminLayoutSidebarWithUsersNavItemActive()
+    public async Task Should_RenderAdminLayoutSidebarWithUsersNavItemActive_When_Get()
     {
-        HttpClient client = CreateClient(MockService(EmptyResult()));
+        using HttpClient client = CreateClient(MockService(EmptyResult()));
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Users");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Users");
         IDocument document = await GetDocumentAsync(response);
 
         Assert.NotNull(document.QuerySelector("aside.sidebar"));
@@ -102,11 +71,11 @@ public class UsersIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_RendersPageTitleAndSubtitle()
+    public async Task Should_RenderPageTitleAndSubtitle_When_Get()
     {
-        HttpClient client = CreateClient(MockService(EmptyResult()));
+        using HttpClient client = CreateClient(MockService(EmptyResult()));
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Users");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Users");
         IDocument document = await GetDocumentAsync(response);
 
         Assert.Equal("Users", document.QuerySelector("h1.page-title")?.TextContent.Trim());
@@ -118,11 +87,11 @@ public class UsersIndexIntegrationTests : IDisposable
     // ---------- Step 2: tabular representation & status display ----------
 
     [Fact]
-    public async Task Get_RendersTableColumnHeaders()
+    public async Task Should_RenderTableColumnHeaders_When_Get()
     {
-        HttpClient client = CreateClient(MockService(EmptyResult()));
+        using HttpClient client = CreateClient(MockService(EmptyResult()));
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Users");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Users");
         IDocument document = await GetDocumentAsync(response);
 
         var headers = document.QuerySelectorAll("ck-responsive-col-head").Select(h => h.TextContent.Trim()).ToList();
@@ -130,7 +99,7 @@ public class UsersIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_UsersExist_RendersOneRowPerUserWithMappedData()
+    public async Task Should_RenderOneRowPerUserWithMappedData_When_GetWithUsersExist()
     {
         var result = new ListResult<UserListItem>
         {
@@ -139,9 +108,9 @@ public class UsersIndexIntegrationTests : IDisposable
             PageNumber = 1,
             PageSize = 10
         };
-        HttpClient client = CreateClient(MockService(result));
+        using HttpClient client = CreateClient(MockService(result));
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Users");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Users");
         IDocument document = await GetDocumentAsync(response);
 
         IHtmlCollection<IElement> rows = document.QuerySelectorAll("ck-responsive-row");
@@ -154,7 +123,7 @@ public class UsersIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_UserLockedOut_RendersLockedOutBadgeAndUnlockButton()
+    public async Task Should_RenderLockedOutBadgeAndUnlockButton_When_GetWithUserLockedOut()
     {
         var result = new ListResult<UserListItem>
         {
@@ -163,9 +132,9 @@ public class UsersIndexIntegrationTests : IDisposable
             PageNumber = 1,
             PageSize = 10
         };
-        HttpClient client = CreateClient(MockService(result));
+        using HttpClient client = CreateClient(MockService(result));
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Users");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Users");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? badge = document.QuerySelector(".status-badge");
@@ -178,7 +147,7 @@ public class UsersIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_UserActive_RendersActiveBadgeWithoutUnlockButton()
+    public async Task Should_RenderActiveBadgeWithoutUnlockButton_When_GetWithUserActive()
     {
         var result = new ListResult<UserListItem>
         {
@@ -187,9 +156,9 @@ public class UsersIndexIntegrationTests : IDisposable
             PageNumber = 1,
             PageSize = 10
         };
-        HttpClient client = CreateClient(MockService(result));
+        using HttpClient client = CreateClient(MockService(result));
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Users");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Users");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? badge = document.QuerySelector(".status-badge");
@@ -204,7 +173,7 @@ public class UsersIndexIntegrationTests : IDisposable
     // ---------- Step 3: pagination & filter (WI-06) ----------
 
     [Fact]
-    public async Task Get_PagingForwardThenBack_RendersDistinctItemSetsPerPage()
+    public async Task Should_RenderDistinctItemSetsPerPage_When_GetWithPagingForwardThenBack()
     {
         var page1 = new ListResult<UserListItem>
         {
@@ -231,19 +200,19 @@ public class UsersIndexIntegrationTests : IDisposable
                 It.Is<ListQuery>(q => q.Filter == null && q.Pagination == Pagination.From(2, TestOptions.PageSize)),
                 It.IsAny<CancellationToken>())).ReturnsAsync(page2);
 
-        HttpClient client = CreateClient(mock.Object);
+        using HttpClient client = CreateClient(mock.Object);
 
-        HttpResponseMessage forwardResponse = await client.GetAsync("/Admin/Users?PageNumber=2");
+        using HttpResponseMessage forwardResponse = await client.GetAsync("/Admin/Users?PageNumber=2");
         IDocument forwardDocument = await GetDocumentAsync(forwardResponse);
         Assert.Contains("username-page2-item", forwardDocument.QuerySelector("ck-responsive-row")!.TextContent);
 
-        HttpResponseMessage backResponse = await client.GetAsync("/Admin/Users?PageNumber=1");
+        using HttpResponseMessage backResponse = await client.GetAsync("/Admin/Users?PageNumber=1");
         IDocument backDocument = await GetDocumentAsync(backResponse);
         Assert.Contains("username-page1-item", backDocument.QuerySelector("ck-responsive-row")!.TextContent);
     }
 
     [Fact]
-    public async Task Get_PageNumberBeyondLastPage_Returns200WithEmptyStateAndDisabledNext()
+    public async Task Should_Return200WithEmptyStateAndDisabledNext_When_GetWithPageNumberBeyondLastPage()
     {
         var beyondLastPage = new ListResult<UserListItem>
         {
@@ -259,9 +228,9 @@ public class UsersIndexIntegrationTests : IDisposable
                 It.Is<ListQuery>(q => q.Filter == null && q.Pagination == Pagination.From(99, TestOptions.PageSize)),
                 It.IsAny<CancellationToken>())).ReturnsAsync(beyondLastPage);
 
-        HttpClient client = CreateClient(mock.Object);
+        using HttpClient client = CreateClient(mock.Object);
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Users?PageNumber=99");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Users?PageNumber=99");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument document = await GetDocumentAsync(response);
@@ -273,7 +242,7 @@ public class UsersIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_FilterSpecified_PreservedAcrossPaginationLinks()
+    public async Task Should_PreservedAcrossPaginationLinks_When_GetWithFilterSpecified()
     {
         var result = new ListResult<UserListItem>
         {
@@ -289,9 +258,9 @@ public class UsersIndexIntegrationTests : IDisposable
                 It.Is<ListQuery>(q => q.Filter == "admin" && q.Pagination == Pagination.From(1, TestOptions.PageSize)),
                 It.IsAny<CancellationToken>())).ReturnsAsync(result);
 
-        HttpClient client = CreateClient(mock.Object);
+        using HttpClient client = CreateClient(mock.Object);
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Users?Filter=admin&PageNumber=1");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Users?Filter=admin&PageNumber=1");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? nextLink = document.QuerySelector("[data-pagination='next']");
@@ -302,11 +271,11 @@ public class UsersIndexIntegrationTests : IDisposable
     // ---------- Step 4: post handler (unlock) & empty state ----------
 
     [Fact]
-    public async Task Get_NoUsersExist_RendersEmptyStateMessage()
+    public async Task Should_RenderEmptyStateMessage_When_GetWithNoUsersExist()
     {
-        HttpClient client = CreateClient(MockService(EmptyResult()));
+        using HttpClient client = CreateClient(MockService(EmptyResult()));
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/Users");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/Users");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? emptyState = document.QuerySelector(".empty-state");
@@ -315,7 +284,7 @@ public class UsersIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostUnlock_ValidUser_UnlocksAndRedirectsToUsersList()
+    public async Task Should_UnlockAndRedirectToUsersList_When_PostUnlockWithValidUser()
     {
         var mockService = new Mock<IUserListService>();
         var result = new ListResult<UserListItem>
@@ -330,9 +299,9 @@ public class UsersIndexIntegrationTests : IDisposable
         mockService.Setup(s => s.UnlockUserAsync(UserId.Create("user-id-locked"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(UserUnlockResult.Succeeded);
 
-        HttpClient client = CreateClient(mockService.Object, false);
+        using HttpClient client = CreateClient(mockService.Object, false);
 
-        HttpResponseMessage getResponse = await client.GetAsync("/Admin/Users");
+        using HttpResponseMessage getResponse = await client.GetAsync("/Admin/Users");
         IDocument getDocument = await GetDocumentAsync(getResponse);
 
         var tokenInput = getDocument.QuerySelector("input[name='__RequestVerificationToken']") as IHtmlInputElement;
@@ -343,14 +312,14 @@ public class UsersIndexIntegrationTests : IDisposable
         string? cookie = cookies.FirstOrDefault(c => c.StartsWith(".AspNetCore.Antiforgery"));
         Assert.NotNull(cookie);
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users?handler=Unlock&id=user-id-locked");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users?handler=Unlock&id=user-id-locked");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["__RequestVerificationToken"] = token
         });
 
-        HttpResponseMessage response = await client.SendAsync(request);
+        using HttpResponseMessage response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.StartsWith("/Admin/Users", response.Headers.Location?.OriginalString);

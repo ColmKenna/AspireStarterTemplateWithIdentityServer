@@ -31,7 +31,7 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientTokenSettingsAsync_NonExistentClient_ReturnsNull()
+    public async Task Should_ReturnNull_When_GetClientTokenSettingsWithNonExistentClient()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -43,7 +43,7 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientTokenSettingsAsync_ExistingClient_ReturnsCurrentSettings()
+    public async Task Should_ReturnCurrentSettings_When_GetClientTokenSettingsWithExistingClient()
     {
         string clientId = "token-settings-" + Guid.NewGuid().ToString("N");
         await SeedClientAsync(new Client
@@ -70,7 +70,7 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientTokenSettingsAsync_ExistingClient_UpdatesAllFields()
+    public async Task Should_UpdateAllFields_When_UpdateClientTokenSettingsWithExistingClient()
     {
         string clientId = "token-settings-update-" + Guid.NewGuid().ToString("N");
         await SeedClientAsync(new Client
@@ -137,7 +137,7 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientTokenSettingsAsync_DisablingOfflineAccess_RetainsRefreshConfiguration()
+    public async Task Should_RetainRefreshConfiguration_When_UpdateClientTokenSettingsWithDisablingOfflineAccess()
     {
         string clientId = "token-settings-disable-" + Guid.NewGuid().ToString("N");
         await SeedClientAsync(new Client
@@ -185,7 +185,7 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientTokenSettingsAsync_NonExistentClient_ReturnsFalse()
+    public async Task Should_ReturnNotFound_When_UpdateClientTokenSettingsWithNonExistentClient()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -203,7 +203,7 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
     [Theory]
     [InlineData(86401, 300, "Input.AccessTokenLifetime")]
     [InlineData(3600, 3601, "Input.IdentityTokenLifetime")]
-    public async Task UpdateClientTokenSettingsAsync_AboveUiMaximum_IsFieldKeyedAndDoesNotMutate(
+    public async Task Should_ReturnFieldErrorWithoutMutation_When_UpdatingTokenSettingsAboveUiMaximum(
         int accessLifetime,
         int identityLifetime,
         string expectedField)
@@ -243,7 +243,7 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientTokenSettingsAsync_ConfidentialClient_UsesSingleReadCommandAndPreservesChildCollections()
+    public async Task Should_UseSingleReadCommandAndPreserveChildCollections_When_UpdateClientTokenSettingsWithConfidentialClient()
     {
         string clientId = "token-settings-single-read-" + Guid.NewGuid().ToString("N");
         await SeedClientAsync(new Client
@@ -269,7 +269,7 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
             SlidingRefreshTokenLifetime = 43200
         });
 
-        _factory.ConfigurationCommands.Reset();
+        var capture = _factory.ConfigurationCommands.BeginCapture();
 
         AdminMutationResult updateResult = default!;
         await _factory.RunInScopeAsync(async sp =>
@@ -294,8 +294,8 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
         });
 
         Assert.True(updateResult.Succeeded, updateResult.ErrorMessage);
-        Assert.Equal(1, _factory.ConfigurationCommands.ReadCount);
-        string sql = Assert.Single(_factory.ConfigurationCommands.Commands,
+        Assert.Equal(1, capture.ReadCount);
+        string sql = Assert.Single(capture.Commands,
             c => c.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain("ClientScopes", sql, StringComparison.Ordinal);
         Assert.DoesNotContain("ClientCorsOrigins", sql, StringComparison.Ordinal);
@@ -339,7 +339,7 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientTokenSettingsAsync_InvalidDuendeConfiguration_PreservesErrorWithoutMutating()
+    public async Task Should_PreserveErrorWithoutMutating_When_UpdateClientTokenSettingsInvalidDuendeConfiguration()
     {
         string clientId = "token-settings-invalid-config-" + Guid.NewGuid().ToString("N");
         await SeedClientAsync(new Client
@@ -357,7 +357,7 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
             AllowOfflineAccess = false
         });
 
-        _factory.ConfigurationCommands.Reset();
+        var capture = _factory.ConfigurationCommands.BeginCapture();
 
         AdminMutationResult result = default!;
         await _factory.RunInScopeAsync(async sp =>
@@ -375,8 +375,8 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
 
         Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
         Assert.True(result.Errors.ContainsKey("Input.AccessTokenLifetime"));
-        Assert.Equal(1, _factory.ConfigurationCommands.ReadCount);
-        Assert.DoesNotContain(_factory.ConfigurationCommands.Commands,
+        Assert.Equal(1, capture.ReadCount);
+        Assert.DoesNotContain(capture.Commands,
             c => c.TrimStart().StartsWith("UPDATE", StringComparison.OrdinalIgnoreCase));
 
         await _factory.RunInScopeAsync(async sp =>
@@ -389,6 +389,50 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
             Assert.Equal(3600, persisted.AccessTokenLifetime);
             Assert.Equal(300, persisted.IdentityTokenLifetime);
             Assert.False(persisted.RequireConsent);
+        });
+    }
+
+    [Theory]
+    [InlineData(true, 59, 60, "Input.AbsoluteRefreshTokenLifetime")]
+    [InlineData(true, 3600, 59, "Input.SlidingRefreshTokenLifetime")]
+    [InlineData(true, 3600, 3601, "Input.SlidingRefreshTokenLifetime")]
+    [InlineData(false, 59, 3601, null)]
+    public async Task Should_OnlyApplyWithOfflineAccess_When_RefreshLifetimeValidation(bool offline, int absolute, int sliding, string? error)
+    {
+        string clientId = "token-settings-invalid-" + Guid.NewGuid().ToString("N");
+        await SeedClientAsync(new Client
+        {
+            ClientId = clientId,
+            ClientName = "Token Settings Validation Client",
+            RequireClientSecret = false,
+            RequirePkce = true,
+            AllowedGrantTypes = new[] { "authorization_code" },
+            RedirectUris = new[] { "https://example.test/callback" },
+            AccessTokenLifetime = 3600,
+            IdentityTokenLifetime = 300
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientTokenSettingsService service = sp.GetRequiredService<IClientTokenSettingsService>();
+            AdminMutationResult result = await service.UpdateClientTokenSettingsAsync(ClientId.Create(clientId),
+                new ClientTokenSettingsInputModel
+                {
+                    AccessTokenLifetime = TokenLifetime.FromSeconds(3600),
+                    IdentityTokenLifetime = TokenLifetime.FromSeconds(300),
+                    AllowOfflineAccess = offline,
+                    RefreshToken = new RefreshTokenSettings
+                    {
+                        AbsoluteLifetime = TokenLifetime.FromSeconds(absolute),
+                        SlidingLifetime = TokenLifetime.FromSeconds(sliding)
+                    }
+                });
+            if (error is null) Assert.True(result.Succeeded);
+            else
+            {
+                Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+                Assert.Contains(error, result.Errors.Keys);
+            }
         });
     }
 }

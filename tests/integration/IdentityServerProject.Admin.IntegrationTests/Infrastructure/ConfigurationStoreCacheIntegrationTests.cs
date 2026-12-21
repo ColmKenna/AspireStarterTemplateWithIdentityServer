@@ -1,3 +1,5 @@
+using IdentityServerProject.Services.Caching;
+using Microsoft.EntityFrameworkCore;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Text.Json;
@@ -15,14 +17,18 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 
-public class ConfigurationStoreCacheIntegrationTests
+public class ConfigurationStoreCacheIntegrationTests(AdminWebFactory factory) : IClassFixture<AdminWebFactory>
 {
     private const string InitialSecret = "initial-cache-test-secret";
 
-    [Fact]
-    public async Task RepeatedDiscoveryTokenAuthorizeAndCorsRequests_TriggerZeroConfigurationDbReadsAfterWarmup()
+    // Each case starts with cold entries for its own client, origin and resources.
+    [Theory]
+    [InlineData("discovery")]
+    [InlineData("token")]
+    [InlineData("authorize")]
+    [InlineData("cors")]
+    public async Task Should_PerformNoConfigurationReads_When_RepeatedRequestAfterWarmup(string endpoint)
     {
-        using var factory = new AdminWebFactory();
         await SeedProtocolFixturesAsync(factory, "m2m-cache-client", "spa-cache-client", "https://spa.example.test", "api.read");
 
         using HttpClient http = factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -32,93 +38,62 @@ public class ConfigurationStoreCacheIntegrationTests
         });
         http.DefaultRequestHeaders.Add("X-Test-Auth", "anonymous");
 
-        // 1. OIDC discovery: cold hits ConfigurationDbContext, warm triggers 0 SQL reads and identical payload.
-        factory.ConfigurationCommands.Reset();
-        HttpResponseMessage coldDiscovery = await http.GetAsync("/.well-known/openid-configuration");
-        string coldDiscoveryBody = await coldDiscovery.Content.ReadAsStringAsync();
-        int coldDiscoveryReads = factory.ConfigurationCommands.ReadCount;
-
-        Assert.Equal(HttpStatusCode.OK, coldDiscovery.StatusCode);
-        Assert.True(coldDiscoveryReads > 0, $"Expected cold discovery to query ConfigurationDbContext, got {coldDiscoveryReads} reads.");
-
-        factory.ConfigurationCommands.Reset();
-        HttpResponseMessage warmDiscovery = await http.GetAsync("/.well-known/openid-configuration");
-        string warmDiscoveryBody = await warmDiscovery.Content.ReadAsStringAsync();
-
-        Assert.Equal(HttpStatusCode.OK, warmDiscovery.StatusCode);
-        Assert.Equal(0, factory.ConfigurationCommands.ReadCount);
-        Assert.Equal(coldDiscoveryBody, warmDiscoveryBody);
-
-        // 2. Token endpoint (client_credentials): cold hits ConfigurationDbContext, warm triggers 0 SQL reads.
-        factory.ConfigurationCommands.Reset();
-        HttpResponseMessage coldToken = await RequestClientCredentialsTokenAsync(http, "m2m-cache-client", InitialSecret, "api.read");
-        int coldTokenReads = factory.ConfigurationCommands.ReadCount;
-
-        Assert.Equal(HttpStatusCode.OK, coldToken.StatusCode);
-        Assert.True(coldTokenReads > 0, $"Expected cold token request to query ConfigurationDbContext, got {coldTokenReads} reads.");
-
-        factory.ConfigurationCommands.Reset();
-        HttpResponseMessage warmToken = await RequestClientCredentialsTokenAsync(http, "m2m-cache-client", InitialSecret, "api.read");
-
-        Assert.Equal(HttpStatusCode.OK, warmToken.StatusCode);
-        Assert.Equal(0, factory.ConfigurationCommands.ReadCount);
-
-        // 3. Authorize endpoint: cold hits ConfigurationDbContext for the interactive client, warm triggers 0 SQL reads.
         const string authorizePath =
             "/connect/authorize?client_id=spa-cache-client&response_type=code&scope=openid&redirect_uri=https%3A%2F%2Fspa.example.test%2Fcallback&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&prompt=none";
 
-        factory.ConfigurationCommands.Reset();
-        HttpResponseMessage coldAuthorize = await http.GetAsync(authorizePath);
-        int coldAuthorizeReads = factory.ConfigurationCommands.ReadCount;
+        Task<HttpResponseMessage> SendAsync() => endpoint switch
+        {
+            "discovery" => http.GetAsync("/.well-known/openid-configuration"),
+            "token" => RequestClientCredentialsTokenAsync(http, "m2m-cache-client", InitialSecret, "api.read"),
+            "authorize" => http.GetAsync(authorizePath),
+            "cors" => SendCorsPreflightAsync(http, "https://spa.example.test"),
+            _ => throw new ArgumentOutOfRangeException(nameof(endpoint))
+        };
 
-        Assert.Equal(HttpStatusCode.SeeOther, coldAuthorize.StatusCode);
-        Assert.NotNull(coldAuthorize.Headers.Location);
-        Assert.Contains("error=login_required", coldAuthorize.Headers.Location.ToString(), StringComparison.Ordinal);
-        Assert.True(coldAuthorizeReads > 0, $"Expected cold authorize request to query ConfigurationDbContext, got {coldAuthorizeReads} reads.");
+        var counter = factory.ConfigurationCommands;
+        int before = counter.ReadCount;
+        using var cold = await SendAsync();
+        int afterCold = counter.ReadCount;
+        Assert.True(afterCold > before);
+        using var warm = await SendAsync();
+        Assert.Equal(afterCold, counter.ReadCount);
+        Assert.Equal(cold.StatusCode, warm.StatusCode);
 
-        factory.ConfigurationCommands.Reset();
-        HttpResponseMessage warmAuthorize = await http.GetAsync(authorizePath);
+        foreach (var response in new[] { cold, warm })
+        {
+            if (endpoint == "authorize")
+            {
+                Assert.Equal(HttpStatusCode.SeeOther, response.StatusCode);
+                Assert.StartsWith("https://spa.example.test/callback?error=login_required", response.Headers.Location?.ToString());
+            }
+            else if (endpoint == "cors")
+            {
+                Assert.Contains("https://spa.example.test", response.Headers.GetValues("Access-Control-Allow-Origin"));
+            }
+            else Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
 
-        Assert.Equal(HttpStatusCode.SeeOther, warmAuthorize.StatusCode);
-        Assert.NotNull(warmAuthorize.Headers.Location);
-        Assert.StartsWith("https://spa.example.test/callback?error=login_required", warmAuthorize.Headers.Location.ToString(), StringComparison.Ordinal);
-        Assert.Equal(0, factory.ConfigurationCommands.ReadCount);
-
-        // 4. CORS preflight: cold hits ConfigurationDbContext, warm triggers 0 SQL reads.
-        factory.ConfigurationCommands.Reset();
-        HttpResponseMessage coldCors = await SendCorsPreflightAsync(http, "https://spa.example.test");
-        int coldCorsReads = factory.ConfigurationCommands.ReadCount;
-
-        Assert.True(coldCors.Headers.TryGetValues("Access-Control-Allow-Origin", out IEnumerable<string>? coldOriginValues));
-        Assert.Contains("https://spa.example.test", coldOriginValues);
-        Assert.True(coldCorsReads > 0, $"Expected cold CORS preflight to query ConfigurationDbContext, got {coldCorsReads} reads.");
-
-        factory.ConfigurationCommands.Reset();
-        HttpResponseMessage warmCors = await SendCorsPreflightAsync(http, "https://spa.example.test");
-
-        Assert.True(warmCors.Headers.TryGetValues("Access-Control-Allow-Origin", out IEnumerable<string>? warmOriginValues));
-        Assert.Contains("https://spa.example.test", warmOriginValues);
-        Assert.Equal(0, factory.ConfigurationCommands.ReadCount);
+        if (endpoint == "discovery")
+            Assert.Equal(await cold.Content.ReadAsStringAsync(), await warm.Content.ReadAsStringAsync());
     }
 
     [Fact]
-    public async Task DisablingClientInAdmin_TakesEffectImmediatelyOnNextTokenRequest()
+    public async Task Should_TakeEffectImmediatelyOnNextTokenRequest_When_DisablingClientInAdmin()
     {
-        using var factory = new AdminWebFactory();
         await SeedProtocolFixturesAsync(factory, "disable-client", "spa-unused", "https://unused.example.test", "api.read");
 
         using HttpClient http = factory.CreateClient();
         http.DefaultRequestHeaders.Add("X-Test-Auth", "anonymous");
 
         // Warm cache
-        HttpResponseMessage beforeDisable = await RequestClientCredentialsTokenAsync(http, "disable-client", InitialSecret, "api.read");
+        using HttpResponseMessage beforeDisable = await RequestClientCredentialsTokenAsync(http, "disable-client", InitialSecret, "api.read");
         Assert.Equal(HttpStatusCode.OK, beforeDisable.StatusCode);
 
         // Confirm cache hit
-        factory.ConfigurationCommands.Reset();
-        HttpResponseMessage warmHit = await RequestClientCredentialsTokenAsync(http, "disable-client", InitialSecret, "api.read");
+        int readsBefore = factory.ConfigurationCommands.ReadCount;
+        using HttpResponseMessage warmHit = await RequestClientCredentialsTokenAsync(http, "disable-client", InitialSecret, "api.read");
         Assert.Equal(HttpStatusCode.OK, warmHit.StatusCode);
-        Assert.Equal(0, factory.ConfigurationCommands.ReadCount);
+        Assert.Equal(readsBefore, factory.ConfigurationCommands.ReadCount);
 
         // Disable client via Admin service
         await factory.RunInScopeAsync(async sp =>
@@ -129,23 +104,22 @@ public class ConfigurationStoreCacheIntegrationTests
         });
 
         // Next protocol request must reject immediately without waiting for TTL expiry
-        HttpResponseMessage afterDisable = await RequestClientCredentialsTokenAsync(http, "disable-client", InitialSecret, "api.read");
+        using HttpResponseMessage afterDisable = await RequestClientCredentialsTokenAsync(http, "disable-client", InitialSecret, "api.read");
         Assert.Equal(HttpStatusCode.BadRequest, afterDisable.StatusCode);
         string body = await afterDisable.Content.ReadAsStringAsync();
         Assert.Contains("invalid_client", body, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task RotatingAndRevokingClientSecretInAdmin_TakesEffectImmediatelyOnNextTokenRequest()
+    public async Task Should_TakeEffectImmediatelyOnNextTokenRequest_When_RotatingAndRevokingClientSecretInAdmin()
     {
-        using var factory = new AdminWebFactory();
         await SeedProtocolFixturesAsync(factory, "rotate-client", "spa-unused", "https://unused.example.test", "api.read");
 
         using HttpClient http = factory.CreateClient();
         http.DefaultRequestHeaders.Add("X-Test-Auth", "anonymous");
 
         // Warm cache with initial secret
-        HttpResponseMessage initialResponse = await RequestClientCredentialsTokenAsync(http, "rotate-client", InitialSecret, "api.read");
+        using HttpResponseMessage initialResponse = await RequestClientCredentialsTokenAsync(http, "rotate-client", InitialSecret, "api.read");
         Assert.Equal(HttpStatusCode.OK, initialResponse.StatusCode);
 
         string newSecret = string.Empty;
@@ -165,7 +139,7 @@ public class ConfigurationStoreCacheIntegrationTests
         });
 
         // New secret works immediately
-        HttpResponseMessage newSecretResponse = await RequestClientCredentialsTokenAsync(http, "rotate-client", newSecret, "api.read");
+        using HttpResponseMessage newSecretResponse = await RequestClientCredentialsTokenAsync(http, "rotate-client", newSecret, "api.read");
         Assert.Equal(HttpStatusCode.OK, newSecretResponse.StatusCode);
 
         // Revoke old secret
@@ -178,17 +152,16 @@ public class ConfigurationStoreCacheIntegrationTests
         });
 
         // Old secret fails immediately, new secret continues to succeed
-        HttpResponseMessage revokedResponse = await RequestClientCredentialsTokenAsync(http, "rotate-client", InitialSecret, "api.read");
+        using HttpResponseMessage revokedResponse = await RequestClientCredentialsTokenAsync(http, "rotate-client", InitialSecret, "api.read");
         Assert.Equal(HttpStatusCode.BadRequest, revokedResponse.StatusCode);
 
-        HttpResponseMessage stillValidResponse = await RequestClientCredentialsTokenAsync(http, "rotate-client", newSecret, "api.read");
+        using HttpResponseMessage stillValidResponse = await RequestClientCredentialsTokenAsync(http, "rotate-client", newSecret, "api.read");
         Assert.Equal(HttpStatusCode.OK, stillValidResponse.StatusCode);
     }
 
     [Fact]
-    public async Task RemovingCorsOriginInAdmin_TakesEffectImmediatelyOnNextCorsRequest()
+    public async Task Should_TakeEffectImmediatelyOnNextCorsRequest_When_RemovingCorsOriginInAdmin()
     {
-        using var factory = new AdminWebFactory();
         const string origin = "https://cors-remove.example.test";
         await SeedProtocolFixturesAsync(factory, "m2m-unused", "cors-client", origin, "api.read");
 
@@ -196,15 +169,15 @@ public class ConfigurationStoreCacheIntegrationTests
         http.DefaultRequestHeaders.Add("X-Test-Auth", "anonymous");
 
         // Warm CORS cache
-        HttpResponseMessage allowedBefore = await SendCorsPreflightAsync(http, origin);
+        using HttpResponseMessage allowedBefore = await SendCorsPreflightAsync(http, origin);
         Assert.True(allowedBefore.Headers.TryGetValues("Access-Control-Allow-Origin", out IEnumerable<string>? valuesBefore));
         Assert.Contains(origin, valuesBefore);
 
         // Confirm cache hit
-        factory.ConfigurationCommands.Reset();
-        HttpResponseMessage cachedHit = await SendCorsPreflightAsync(http, origin);
+        int readsBefore = factory.ConfigurationCommands.ReadCount;
+        using HttpResponseMessage cachedHit = await SendCorsPreflightAsync(http, origin);
         Assert.True(cachedHit.Headers.Contains("Access-Control-Allow-Origin"));
-        Assert.Equal(0, factory.ConfigurationCommands.ReadCount);
+        Assert.Equal(readsBefore, factory.ConfigurationCommands.ReadCount);
 
         // Remove CORS origin through Admin authentication service
         await factory.RunInScopeAsync(async sp =>
@@ -225,14 +198,13 @@ public class ConfigurationStoreCacheIntegrationTests
         });
 
         // Next CORS preflight must no longer allow the removed origin
-        HttpResponseMessage deniedAfter = await SendCorsPreflightAsync(http, origin);
+        using HttpResponseMessage deniedAfter = await SendCorsPreflightAsync(http, origin);
         Assert.False(deniedAfter.Headers.Contains("Access-Control-Allow-Origin"));
     }
 
     [Fact]
-    public async Task ModifyingScopesAndResourcesInAdmin_TakesEffectImmediatelyOnDiscoveryAndTokenRequests()
+    public async Task Should_InvalidateDiscoveryAndTokenCache_When_DisablingScope()
     {
-        using var factory = new AdminWebFactory();
         await SeedProtocolFixturesAsync(factory, "scope-client", "spa-unused", "https://unused.example.test", "orders.read");
 
         using HttpClient http = factory.CreateClient();
@@ -242,7 +214,7 @@ public class ConfigurationStoreCacheIntegrationTests
         List<string> initialScopes = await GetDiscoveryScopesAsync(http);
         Assert.Contains("orders.read", initialScopes);
 
-        HttpResponseMessage tokenBefore = await RequestClientCredentialsTokenAsync(http, "scope-client", InitialSecret, "orders.read");
+        using HttpResponseMessage tokenBefore = await RequestClientCredentialsTokenAsync(http, "scope-client", InitialSecret, "orders.read");
         Assert.Equal(HttpStatusCode.OK, tokenBefore.StatusCode);
 
         // Disable API scope via ApiScopeEditorService
@@ -256,10 +228,20 @@ public class ConfigurationStoreCacheIntegrationTests
         });
 
         // Token request for disabled scope must fail immediately and discovery must drop it
-        HttpResponseMessage tokenAfterDisable = await RequestClientCredentialsTokenAsync(http, "scope-client", InitialSecret, "orders.read");
+        using HttpResponseMessage tokenAfterDisable = await RequestClientCredentialsTokenAsync(http, "scope-client", InitialSecret, "orders.read");
         Assert.Equal(HttpStatusCode.BadRequest, tokenAfterDisable.StatusCode);
         Assert.DoesNotContain("orders.read", await GetDiscoveryScopesAsync(http));
+    }
 
+    [Fact]
+    public async Task Should_RefreshDiscovery_When_CreateAndDeleteApiScope()
+    {
+        await SeedProtocolFixturesAsync(factory, "scope-client", "spa-unused", "https://unused.example.test", "orders.read");
+
+        using HttpClient http = factory.CreateClient();
+        http.DefaultRequestHeaders.Add("X-Test-Auth", "anonymous");
+
+        Assert.DoesNotContain("orders.write", await GetDiscoveryScopesAsync(http));
         // Create a new API scope and verify immediate appearance in discovery
         await factory.RunInScopeAsync(async sp =>
         {
@@ -277,7 +259,17 @@ public class ConfigurationStoreCacheIntegrationTests
             Assert.Equal(ApiScopeDeleteResult.Deleted, deleted);
         });
         Assert.DoesNotContain("orders.write", await GetDiscoveryScopesAsync(http));
+    }
 
+    [Fact]
+    public async Task Should_RefreshDiscovery_When_CreateAndDeleteIdentityResource()
+    {
+        await SeedProtocolFixturesAsync(factory, "scope-client", "spa-unused", "https://unused.example.test", "orders.read");
+
+        using HttpClient http = factory.CreateClient();
+        http.DefaultRequestHeaders.Add("X-Test-Auth", "anonymous");
+
+        Assert.DoesNotContain("custom_org", await GetDiscoveryScopesAsync(http));
         // Create and delete a custom IdentityResource and verify immediate discovery updates
         await factory.RunInScopeAsync(async sp =>
         {
@@ -300,16 +292,15 @@ public class ConfigurationStoreCacheIntegrationTests
     }
 
     [Fact]
-    public async Task CreatingClientAndApiResourceInAdmin_EvictsNegativeCacheAndUpdatesTokenAudiencesImmediately()
+    public async Task Should_EvictNegativeCacheAndUpdateTokenAudiencesImmediately_When_CreatingClientAndApiResourceInAdmin()
     {
-        using var factory = new AdminWebFactory();
         await SeedProtocolFixturesAsync(factory, "seed-client", "spa-unused", "https://unused.example.test", "billing.read");
 
         using HttpClient http = factory.CreateClient();
         http.DefaultRequestHeaders.Add("X-Test-Auth", "anonymous");
 
         // Warm negative client cache for a client that does not yet exist
-        HttpResponseMessage missingBefore = await RequestClientCredentialsTokenAsync(http, "brand-new-m2m", "any", "billing.read");
+        using HttpResponseMessage missingBefore = await RequestClientCredentialsTokenAsync(http, "brand-new-m2m", "any", "billing.read");
         Assert.Equal(HttpStatusCode.BadRequest, missingBefore.StatusCode);
 
         // Warm resource cache before API resource exists
@@ -347,7 +338,7 @@ public class ConfigurationStoreCacheIntegrationTests
         });
 
         // Newly created client succeeds immediately and token carries the new API resource audience
-        HttpResponseMessage tokenResponse = await RequestClientCredentialsTokenAsync(http, "brand-new-m2m", generatedSecret, "billing.read");
+        using HttpResponseMessage tokenResponse = await RequestClientCredentialsTokenAsync(http, "brand-new-m2m", generatedSecret, "billing.read");
         Assert.Equal(HttpStatusCode.OK, tokenResponse.StatusCode);
 
         using JsonDocument tokenDoc = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync());
@@ -357,16 +348,15 @@ public class ConfigurationStoreCacheIntegrationTests
     }
 
     [Fact]
-    public async Task FailedOrDeniedAdminMutation_DoesNotEvictValidCacheEntries()
+    public async Task Should_NotEvictValidCacheEntries_When_FailedOrDeniedAdminMutation()
     {
-        using var factory = new AdminWebFactory();
         await SeedProtocolFixturesAsync(factory, "stable-client", "spa-unused", "https://unused.example.test", "api.read");
 
         using HttpClient http = factory.CreateClient();
         http.DefaultRequestHeaders.Add("X-Test-Auth", "anonymous");
 
         // Warm client cache
-        HttpResponseMessage warmUp = await RequestClientCredentialsTokenAsync(http, "stable-client", InitialSecret, "api.read");
+        using HttpResponseMessage warmUp = await RequestClientCredentialsTokenAsync(http, "stable-client", InitialSecret, "api.read");
         Assert.Equal(HttpStatusCode.OK, warmUp.StatusCode);
 
         // Attempt a denied mutation (empty client name fails validation before commit)
@@ -378,10 +368,10 @@ public class ConfigurationStoreCacheIntegrationTests
         });
 
         // Cache must still be warm -> 0 ConfigurationDbContext SQL reads
-        factory.ConfigurationCommands.Reset();
-        HttpResponseMessage afterDenied = await RequestClientCredentialsTokenAsync(http, "stable-client", InitialSecret, "api.read");
+        int readsBefore = factory.ConfigurationCommands.ReadCount;
+        using HttpResponseMessage afterDenied = await RequestClientCredentialsTokenAsync(http, "stable-client", InitialSecret, "api.read");
         Assert.Equal(HttpStatusCode.OK, afterDenied.StatusCode);
-        Assert.Equal(0, factory.ConfigurationCommands.ReadCount);
+        Assert.Equal(readsBefore, factory.ConfigurationCommands.ReadCount);
     }
 
     private static async Task SeedProtocolFixturesAsync(
@@ -395,39 +385,49 @@ public class ConfigurationStoreCacheIntegrationTests
         {
             ConfigurationDbContext db = sp.GetRequiredService<ConfigurationDbContext>();
 
-            db.IdentityResources.Add(new Duende.IdentityServer.Models.IdentityResources.OpenId().ToEntity());
+            if (!await db.IdentityResources.AnyAsync(r => r.Name == "openid"))
+                db.IdentityResources.Add(new Duende.IdentityServer.Models.IdentityResources.OpenId().ToEntity());
 
-            db.ApiScopes.Add(new ApiScope(apiScopeName, apiScopeName)
-            {
-                Enabled = true,
-                ShowInDiscoveryDocument = true
-            }.ToEntity());
+            if (!await db.ApiScopes.AnyAsync(s => s.Name == apiScopeName))
+                db.ApiScopes.Add(new ApiScope(apiScopeName, apiScopeName)
+                {
+                    Enabled = true,
+                    ShowInDiscoveryDocument = true
+                }.ToEntity());
 
-            db.Clients.Add(new Client
-            {
-                ClientId = m2mClientId,
-                ClientName = m2mClientId,
-                Enabled = true,
-                RequireClientSecret = true,
-                AllowedGrantTypes = GrantTypes.ClientCredentials,
-                AllowedScopes = { apiScopeName },
-                ClientSecrets = { new Secret(InitialSecret.Sha256()) }
-            }.ToEntity());
+            if (!await db.Clients.AnyAsync(c => c.ClientId == m2mClientId))
+                db.Clients.Add(new Client
+                {
+                    ClientId = m2mClientId,
+                    ClientName = m2mClientId,
+                    Enabled = true,
+                    RequireClientSecret = true,
+                    AllowedGrantTypes = GrantTypes.ClientCredentials,
+                    AllowedScopes = { apiScopeName },
+                    ClientSecrets = { new Secret(InitialSecret.Sha256()) }
+                }.ToEntity());
 
-            db.Clients.Add(new Client
-            {
-                ClientId = spaClientId,
-                ClientName = spaClientId,
-                Enabled = true,
-                RequireClientSecret = false,
-                RequirePkce = true,
-                AllowedGrantTypes = GrantTypes.Code,
-                RedirectUris = { $"{corsOrigin}/callback" },
-                AllowedCorsOrigins = { corsOrigin },
-                AllowedScopes = { "openid" }
-            }.ToEntity());
+            if (!await db.Clients.AnyAsync(c => c.ClientId == spaClientId))
+                db.Clients.Add(new Client
+                {
+                    ClientId = spaClientId,
+                    ClientName = spaClientId,
+                    Enabled = true,
+                    RequireClientSecret = false,
+                    RequirePkce = true,
+                    AllowedGrantTypes = GrantTypes.Code,
+                    RedirectUris = { $"{corsOrigin}/callback" },
+                    AllowedCorsOrigins = { corsOrigin },
+                    AllowedScopes = { "openid" }
+                }.ToEntity());
 
             await db.SaveChangesAsync();
+
+            var cache = sp.GetRequiredService<IConfigurationStoreCacheInvalidator>();
+            await cache.InvalidateResourcesAsync();
+            await cache.InvalidateClientAsync(m2mClientId);
+            await cache.InvalidateClientAsync(spaClientId);
+            await cache.InvalidateCorsOriginsAsync([corsOrigin]);
         });
     }
 
@@ -458,7 +458,7 @@ public class ConfigurationStoreCacheIntegrationTests
 
     private static async Task<List<string>> GetDiscoveryScopesAsync(HttpClient http)
     {
-        HttpResponseMessage response = await http.GetAsync("/.well-known/openid-configuration");
+        using HttpResponseMessage response = await http.GetAsync("/.well-known/openid-configuration");
         response.EnsureSuccessStatusCode();
 
         using JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());

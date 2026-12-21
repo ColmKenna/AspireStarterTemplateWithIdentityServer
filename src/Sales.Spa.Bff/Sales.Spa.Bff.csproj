@@ -19,7 +19,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <InternalsVisibleTo Include="Sales.Platform.IntegrationTests" />
+        <InternalsVisibleTo Include="Sales.Api.UnitTests" />
     </ItemGroup>
 
 </Project>

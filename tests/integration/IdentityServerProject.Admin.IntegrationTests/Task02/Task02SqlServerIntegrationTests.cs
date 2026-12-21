@@ -24,14 +24,17 @@ public sealed class Task02SqlServerIntegrationTests
 {
     private readonly Task02SqlServerFactory _factory;
 
-    public Task02SqlServerIntegrationTests(Task02SqlServerFactory factory)
+    private readonly Xunit.Abstractions.ITestOutputHelper _output;
+
+    public Task02SqlServerIntegrationTests(Task02SqlServerFactory factory, Xunit.Abstractions.ITestOutputHelper output)
     {
+        _output = output;
         _factory = factory;
         _factory.BackChannelLogout.Reset();
     }
 
     [Fact]
-    public async Task RevokeUserAccess_RejectsPreviouslyIssuedIdentityCookieOnNextRequest()
+    public async Task Should_RejectPreviouslyIssuedIdentityCookieOnNextRequest_When_RevokeUserAccess()
     {
         using HttpClient client = _factory.CreateHttpsClient();
         await SignInAsync(client, "admin@sales.local", "Password123!");
@@ -41,7 +44,7 @@ public sealed class Task02SqlServerIntegrationTests
         Assert.Equal(HttpStatusCode.OK, before.StatusCode);
         Assert.Equal(1, _factory.IdentityCommands.ReadCount);
         Assert.False(before.Headers.Contains("Set-Cookie"));
-        Console.WriteLine(
+        _output.WriteLine(
             $"TASK-02 per-request security-stamp validation executed {_factory.IdentityCommands.ReadCount} IdentityDb read command(s).");
 
         string userId = string.Empty;
@@ -88,7 +91,7 @@ public sealed class Task02SqlServerIntegrationTests
     }
 
     [Fact]
-    public async Task RevokeUserAccess_NotifiesOnlyAfterCommit_AndNotificationFailureReturnsWarning()
+    public async Task Should_NotifyOnlyAfterCommitAndWarnOnNotificationFailure_When_RevokeUserAccess()
     {
         string tag = Guid.NewGuid().ToString("N");
         string grantKey = $"task02-notification-{tag}";
@@ -166,7 +169,7 @@ public sealed class Task02SqlServerIntegrationTests
     }
 
     [Fact]
-    public async Task RemoveOwnSysAdmin_IsDeniedAtServiceBoundary()
+    public async Task Should_BeDeniedAtServiceBoundary_When_RemoveOwnSysAdmin()
     {
         await _factory.RunInScopeAsync(async services =>
         {
@@ -192,7 +195,7 @@ public sealed class Task02SqlServerIntegrationTests
     }
 
     [Fact]
-    public async Task ConcurrentRemovalOfTwoRemainingSysAdmins_AllowsExactlyOneAndAuditsOncePerAttempt()
+    public async Task Should_AllowExactlyOneAndAuditOncePerAttempt_When_ConcurrentRemovalOfTwoRemainingSysAdmins()
     {
         string tag = Guid.NewGuid().ToString("N");
         var userIds = new List<string>();
@@ -266,7 +269,7 @@ public sealed class Task02SqlServerIntegrationTests
     }
 
     [Fact]
-    public async Task ConcurrentEnableAndDelete_ProducesOnlyASerializedOutcome()
+    public async Task Should_ProduceOnlyASerializedOutcome_When_ConcurrentEnableAndDelete()
     {
         string clientId = $"task02-client-race-{Guid.NewGuid():N}";
         await SeedClientAsync(new Client
@@ -329,7 +332,7 @@ public sealed class Task02SqlServerIntegrationTests
     }
 
     [Fact]
-    public async Task SecretRevocation_ExpiredReplacementDoesNotCount_AndExpiredTargetCanBeRemoved()
+    public async Task Should_IgnoreExpiredReplacementAndAllowExpiredTargetRemoval_When_RevokingSecrets()
     {
         string clientId = $"task02-secret-expiry-{Guid.NewGuid():N}";
         await SeedClientAsync(new Client
@@ -365,7 +368,7 @@ public sealed class Task02SqlServerIntegrationTests
     }
 
     [Fact]
-    public async Task ConcurrentRevocationOfFinalTwoUsableSecrets_AllowsExactlyOneAndAuditsOncePerAttempt()
+    public async Task Should_AllowExactlyOneAndAuditOncePerAttempt_When_ConcurrentRevocationOfFinalTwoUsableSecrets()
     {
         string clientId = $"task02-secret-race-{Guid.NewGuid():N}";
         await SeedClientAsync(new Client

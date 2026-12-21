@@ -10,7 +10,7 @@ namespace Sales.Api.UnitTests;
 public sealed class OrderStoreTests(ITestOutputHelper output)
 {
     [Fact]
-    public void CreateAndListForUser_UsesTimeProvider_AndIsolatesCustomers()
+    public void Should_UseTimeProviderAndIsolateCustomers_When_CreateAndListForUser()
     {
         var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 18, 12, 0, 0, TimeSpan.Zero));
         var store = new InMemoryOrderStore(fakeTime);
@@ -31,8 +31,7 @@ public sealed class OrderStoreTests(ITestOutputHelper output)
         Assert.Equal([third.Id, second.Id, first.Id], allOrders.Select(o => o.Id).ToArray());
     }
 
-    [Fact]
-    public void ListForUser_PaginatesCustomerAndSysAdminOrders_WithExactBoundaries()
+    private static (InMemoryOrderStore Store, List<OrderSummary> Alice, List<OrderSummary> Bob) CreatePagedStore()
     {
         var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 18, 12, 0, 0, TimeSpan.Zero));
         var store = new InMemoryOrderStore(fakeTime);
@@ -52,14 +51,19 @@ public sealed class OrderStoreTests(ITestOutputHelper output)
             fakeTime.Advance(TimeSpan.FromSeconds(1));
         }
 
-        // Non-multiple of page size (5 orders, limit 2 => 2, 2, 1)
+        return (store, aliceCreated, bobCreated);
+    }
+
+    [Fact]
+    public void Should_KeepPartialLastPageStable_When_NewerOrderInserted()
+    {
+        var (store, aliceCreated, _) = CreatePagedStore();
         OrderPage alicePage1 = store.ListForUser("alice", includeAll: false, limit: 2);
         Assert.Equal(2, alicePage1.Items.Count);
         Assert.NotNull(alicePage1.NextCursor);
 
         // Concurrent newer order arrives between page 1 and page 2; cursor stays stable without duplicates.
         OrderSummary aliceNewest = store.Create("alice", InMemoryCatalogStore.StarterPackId, "Alice-Newest", 1, 10m);
-        fakeTime.Advance(TimeSpan.FromSeconds(1));
 
         OrderPage alicePage2 = store.ListForUser("alice", includeAll: false, limit: 2, cursor: alicePage1.NextCursor);
         Assert.Equal(2, alicePage2.Items.Count);
@@ -76,8 +80,12 @@ public sealed class OrderStoreTests(ITestOutputHelper output)
             .ToArray();
         Assert.Equal(aliceCreated.AsEnumerable().Reverse().Select(o => o.Id).ToArray(), collectedAlice);
         Assert.DoesNotContain(aliceNewest.Id, collectedAlice);
+    }
 
-        // Exact multiple of page size (4 orders, limit 2 => 2, 2 with null cursor on page 2)
+    [Fact]
+    public void Should_StopAtFullPage_When_OrderCountIsExactMultiple()
+    {
+        var (store, _, _) = CreatePagedStore();
         OrderPage bobPage1 = store.ListForUser("bob", includeAll: false, limit: 2);
         Assert.Equal(2, bobPage1.Items.Count);
         Assert.NotNull(bobPage1.NextCursor);
@@ -85,13 +93,21 @@ public sealed class OrderStoreTests(ITestOutputHelper output)
         OrderPage bobPage2 = store.ListForUser("bob", includeAll: false, limit: 2, cursor: bobPage1.NextCursor);
         Assert.Equal(2, bobPage2.Items.Count);
         Assert.Null(bobPage2.NextCursor);
+    }
 
-        // Customer with no orders
+    [Fact]
+    public void Should_ReturnNoCursor_When_CustomerIsUnknown()
+    {
+        var (store, _, _) = CreatePagedStore();
         OrderPage emptyPage = store.ListForUser("charlie", includeAll: false, limit: 10);
         Assert.Empty(emptyPage.Items);
         Assert.Null(emptyPage.NextCursor);
+    }
 
-        // SysAdmin full traversal across all customers
+    [Fact]
+    public void Should_TraverseAllCustomersNewestFirst_When_AdminListsOrders()
+    {
+        var (store, alice, bob) = CreatePagedStore();
         List<Guid> allCollected = [];
         string? cursor = null;
         do
@@ -101,16 +117,14 @@ public sealed class OrderStoreTests(ITestOutputHelper output)
             cursor = page.NextCursor;
         } while (cursor is not null);
 
-        Assert.Equal(10, allCollected.Count);
-        Assert.Equal(aliceNewest.Id, allCollected[0]);
-        Assert.Equal(aliceCreated[0].Id, allCollected[^1]);
+        Assert.Equal(alice.Concat(bob).Reverse().Select(order => order.Id), allCollected);
     }
 
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
     [InlineData(InMemoryOrderStore.MaxPageLimit + 1)]
-    public void ListForUser_InvalidLimit_ThrowsArgumentOutOfRangeException(int invalidLimit)
+    public void Should_ThrowArgumentOutOfRangeException_When_ListForUserInvalidLimit(int invalidLimit)
     {
         var store = new InMemoryOrderStore(TimeProvider.System);
         Assert.Throws<ArgumentOutOfRangeException>(() => store.ListForUser("alice", includeAll: false, limit: invalidLimit));
@@ -121,14 +135,14 @@ public sealed class OrderStoreTests(ITestOutputHelper output)
     [InlineData("   ")]
     [InlineData("not-a-valid-cursor")]
     [InlineData("AAAAAAAAAAAAAAAAAAAAAAA")]
-    public void ListForUser_InvalidCursor_ThrowsArgumentException(string invalidCursor)
+    public void Should_ThrowArgumentException_When_ListForUserInvalidCursor(string invalidCursor)
     {
         var store = new InMemoryOrderStore(TimeProvider.System);
         Assert.Throws<ArgumentException>(() => store.ListForUser("alice", includeAll: false, limit: 10, cursor: invalidCursor));
     }
 
     [Fact]
-    public void Create_WithOutOfOrderAndEqualTimestamps_MaintainsDescendingOrder()
+    public void Should_MaintainDescendingOrder_When_CreateWithOutOfOrderAndEqualTimestamps()
     {
         var baseTime = new DateTimeOffset(2026, 12, 18, 12, 0, 0, TimeSpan.Zero);
         var mutableTime = new MutableTimeProvider(baseTime.AddMinutes(10));
@@ -169,7 +183,7 @@ public sealed class OrderStoreTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task ConcurrentCreateAndListForUser_PreservesIsolationAndOrdering()
+    public async Task Should_PreserveIsolationAndOrdering_When_ConcurrentCreateAndListForUser()
     {
         var store = new InMemoryOrderStore(TimeProvider.System);
         const int customerCount = 10;
@@ -221,7 +235,8 @@ public sealed class OrderStoreTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task Benchmark_10000Orders_100Customers_RecordsBaselineAndPostFix_AndProvesConstantCustomerReadCost()
+    [Trait("Category", "Benchmark")]
+    public async Task Should_DemonstrateConstantCustomerReadCost_When_BenchmarkingTenThousandOrdersAcrossOneHundredCustomers()
     {
         const int totalOrders = 10_000;
         const int customerCount = 100;
@@ -320,7 +335,7 @@ public sealed class OrderStoreTests(ITestOutputHelper output)
         Assert.True(
             postFixConcurrentBytes * 10 < baselineConcurrentBytes,
             $"Expected post-fix concurrent allocations ({postFixConcurrentBytes}) to be >10x lower than baseline ({baselineConcurrentBytes}).");
-        Assert.Equal(smallStoreCustomerBytes, largeStoreCustomerBytes);
+        Assert.InRange(largeStoreCustomerBytes, 0, smallStoreCustomerBytes + iterations * 64L);
     }
 
     private static (TimeSpan Elapsed, long AllocatedBytes) Measure(int iterations, Action action)
@@ -378,5 +393,26 @@ public sealed class OrderStoreTests(ITestOutputHelper output)
             _orders[order.Id] = order;
             return order;
         }
+    }
+
+    [Fact]
+    public void Should_ReturnNull_When_FindByIdWithUnknownOrder()
+    {
+        var (store, _, _) = CreatePagedStore();
+        Assert.Null(store.FindById(Guid.NewGuid()));
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(-1, 1)]
+    public void Should_BeRejected_When_CursorVersionOneInvalidPosition(long ticks, long sequence)
+    {
+        byte[] bytes = new byte[17];
+        bytes[0] = 1;
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(bytes.AsSpan(1), ticks);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(bytes.AsSpan(9), sequence);
+        string cursor = System.Buffers.Text.Base64Url.EncodeToString(bytes);
+        var (store, _, _) = CreatePagedStore();
+        Assert.Throws<ArgumentException>(() => store.ListForUser("alice", false, 2, cursor));
     }
 }

@@ -16,7 +16,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 
-namespace IdentityServerProject.Admin.UnitTests.Security;
+namespace IdentityServerProject.Admin.IntegrationTests.Security;
 
 public sealed class ScalarSecurityStampValidatorTests : IDisposable
 {
@@ -75,7 +75,7 @@ public sealed class ScalarSecurityStampValidatorTests : IDisposable
     }
 
     [Fact]
-    public async Task ValidateAsync_MatchingStamp_LeavesPrincipalUnchanged_DoesNotRenew_AndRunsSingleScalarQuery()
+    public async Task Should_LeavePrincipalUnchangedWithoutRenewalAndRunSingleScalarQuery_When_ValidateWithMatchingStamp()
     {
         await SeedUserAsync("user-1", "stamp-abc");
         _interceptor.Reset();
@@ -99,7 +99,7 @@ public sealed class ScalarSecurityStampValidatorTests : IDisposable
     }
 
     [Fact]
-    public async Task ValidateAsync_MismatchedStamp_RejectsPrincipalAndSignsOut()
+    public async Task Should_RejectPrincipalAndSignOut_When_ValidateWithMismatchedStamp()
     {
         await SeedUserAsync("user-1", "stamp-new");
         _interceptor.Reset();
@@ -117,7 +117,7 @@ public sealed class ScalarSecurityStampValidatorTests : IDisposable
     }
 
     [Fact]
-    public async Task ValidateAsync_DeletedUser_RejectsPrincipalAndSignsOut()
+    public async Task Should_RejectPrincipalAndSignOut_When_ValidateWithDeletedUser()
     {
         _interceptor.Reset();
 
@@ -133,7 +133,7 @@ public sealed class ScalarSecurityStampValidatorTests : IDisposable
     }
 
     [Fact]
-    public async Task ValidateAsync_NullStoredStamp_RejectsPrincipalAndSignsOut()
+    public async Task Should_RejectPrincipalAndSignOut_When_ValidateWithNullStoredStamp()
     {
         await SeedUserAsync("user-null-stamp", null);
         _interceptor.Reset();
@@ -150,7 +150,7 @@ public sealed class ScalarSecurityStampValidatorTests : IDisposable
     }
 
     [Fact]
-    public async Task ValidateAsync_MissingUserIdClaim_FailsClosedWithoutQueryingDatabase()
+    public async Task Should_FailClosedWithoutQueryingDatabase_When_ValidateWithMissingUserIdClaim()
     {
         _interceptor.Reset();
 
@@ -169,7 +169,7 @@ public sealed class ScalarSecurityStampValidatorTests : IDisposable
     }
 
     [Fact]
-    public async Task ValidateAsync_MissingSecurityStampClaim_FailsClosedWithoutQueryingDatabase()
+    public async Task Should_FailClosedWithoutQueryingDatabase_When_ValidateWithMissingSecurityStampClaim()
     {
         _interceptor.Reset();
 
@@ -188,7 +188,7 @@ public sealed class ScalarSecurityStampValidatorTests : IDisposable
     }
 
     [Fact]
-    public async Task ValidateAsync_NonZeroValidationInterval_SkipsWithinIntervalAndValidatesAfterInterval()
+    public async Task Should_SkipWithinIntervalAndValidateAfterInterval_When_ValidateWithNonZeroValidationInterval()
     {
         await SeedUserAsync("user-1", "stamp-new");
         _interceptor.Reset();
@@ -218,7 +218,7 @@ public sealed class ScalarSecurityStampValidatorTests : IDisposable
     }
 
     [Fact]
-    public async Task ValidateAsync_RepeatedRequestsWithinTtl_HitDatabaseOnlyOnce()
+    public async Task Should_HitDatabaseOnlyOnce_When_ValidateWithRepeatedRequestsWithinTtl()
     {
         await SeedUserAsync("user-cached", "stamp-abc");
         _interceptor.Reset();
@@ -241,7 +241,7 @@ public sealed class ScalarSecurityStampValidatorTests : IDisposable
     }
 
     [Fact]
-    public async Task ValidateAsync_AfterTtlExpiry_ReQueriesDatabaseAndDetectsOutOfBandRotation()
+    public async Task Should_QueryDatabaseAgainAndDetectOutOfBandRotation_When_ValidateAfterTtlExpiry()
     {
         await SeedUserAsync("user-ttl", "stamp-v1");
         _interceptor.Reset();
@@ -278,7 +278,7 @@ public sealed class ScalarSecurityStampValidatorTests : IDisposable
     }
 
     [Fact]
-    public async Task ValidateAsync_AfterCacheInvalidation_ImmediatelyReQueriesDatabaseWithinTtl()
+    public async Task Should_ImmediatelyQueryDatabaseWithinTtl_When_ValidateAfterCacheInvalidation()
     {
         await SeedUserAsync("user-evict", "stamp-v1");
         _interceptor.Reset();
@@ -307,7 +307,7 @@ public sealed class ScalarSecurityStampValidatorTests : IDisposable
     }
 
     [Fact]
-    public async Task ValidateAsync_DeletedOrMissingUser_IsNotCachedAsValid()
+    public async Task Should_NotBeCachedAsValid_When_ValidateWithDeletedOrMissingUser()
     {
         _interceptor.Reset();
 
@@ -329,7 +329,7 @@ public sealed class ScalarSecurityStampValidatorTests : IDisposable
     }
 
     [Fact]
-    public async Task ValidateAsync_MissingClaims_FailsClosedWithoutTouchingCacheOrDatabase()
+    public async Task Should_FailClosedWithoutTouchingCacheOrDatabase_When_ValidateWithMissingClaims()
     {
         var cacheMock = new Mock<ISecurityStampCache>(MockBehavior.Strict);
         var validator = new ScalarSecurityStampValidator(

@@ -61,7 +61,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientDetailsAsync_NonExistentClient_ReturnsNull()
+    public async Task Should_ReturnNull_When_GetClientDetailsWithNonExistentClient()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -73,7 +73,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientDetailsAsync_ExistingClient_ReturnsMappedDetails()
+    public async Task Should_ReturnMappedDetails_When_GetClientDetailsWithExistingClient()
     {
         string clientId = "coop.market.razor." + Guid.NewGuid().ToString("N");
         await SeedAsync(MakeClient(clientId, "Co-op Market Razor Client"));
@@ -104,33 +104,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task ToggleClientStatusAsync_ExistingClient_TogglesEnabledFlag()
-    {
-        string clientId = "toggle-client-" + Guid.NewGuid().ToString("N");
-        await SeedAsync(MakeClient(clientId, "Toggle Client", enabled: true));
-
-        await _factory.RunInScopeAsync(async sp =>
-        {
-            IClientOverviewService service = sp.GetRequiredService<IClientOverviewService>();
-
-            bool firstToggle = await service.ToggleClientStatusAsync(ClientId.Create(clientId));
-            Assert.True(firstToggle);
-
-            ClientDetailsModel? detailsAfterFirst = await service.GetClientDetailsAsync(ClientId.Create(clientId));
-            Assert.NotNull(detailsAfterFirst);
-            Assert.False(detailsAfterFirst!.Enabled);
-
-            bool secondToggle = await service.ToggleClientStatusAsync(ClientId.Create(clientId));
-            Assert.True(secondToggle);
-
-            ClientDetailsModel? detailsAfterSecond = await service.GetClientDetailsAsync(ClientId.Create(clientId));
-            Assert.NotNull(detailsAfterSecond);
-            Assert.True(detailsAfterSecond!.Enabled);
-        });
-    }
-
-    [Fact]
-    public async Task ToggleClientStatusAsync_NonExistentClient_ReturnsFalse()
+    public async Task Should_ReturnFalse_When_ToggleClientStatusWithNonExistentClient()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -141,7 +115,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientBasicsAsync_ExistingClient_UpdatesNameAndDescription()
+    public async Task Should_UpdateNameAndDescription_When_UpdateClientBasicsWithExistingClient()
     {
         string clientId = "basics-client-" + Guid.NewGuid().ToString("N");
         await SeedAsync(MakeClient(clientId, "Original Name", "Original Description"));
@@ -162,7 +136,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientBasicsAsync_NonExistentClient_ReturnsFalse()
+    public async Task Should_ReturnNotFound_When_UpdateClientBasicsWithNonExistentClient()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -175,7 +149,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task DeleteClientAsync_EnabledClient_IsBlocked()
+    public async Task Should_BeBlocked_When_DeleteClientWithEnabledClient()
     {
         string clientId = "delete-enabled-" + Guid.NewGuid().ToString("N");
         await SeedAsync(MakeClient(clientId, "Enabled Client", enabled: true));
@@ -195,7 +169,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task DeleteClientAsync_DisabledLessThan90Days_IsBlocked()
+    public async Task Should_BeBlocked_When_DeleteClientWithDisabledLessThan90Days()
     {
         string clientId = "delete-recent-" + Guid.NewGuid().ToString("N");
         await SeedAsync(MakeClient(clientId, "Recently Disabled Client", enabled: true));
@@ -223,7 +197,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task DeleteClientAsync_DisabledAtLeast90Days_Succeeds()
+    public async Task Should_Succeed_When_DeleteClientWithDisabledAtLeast90Days()
     {
         string clientId = "delete-eligible-" + Guid.NewGuid().ToString("N");
         await SeedAsync(MakeClient(clientId, "Long Disabled Client", enabled: false));
@@ -259,7 +233,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task DeleteClientAsync_NonExistentClient_ReturnsFailure()
+    public async Task Should_ReturnFailure_When_DeleteClientWithNonExistentClient()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -270,7 +244,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task ToggleClientStatusAsync_DisableThenEnable_ClearsDisabledAtTracking()
+    public async Task Should_ClearDisabledAtTracking_When_ToggleClientStatusWithDisableThenEnable()
     {
         string clientId = "toggle-disabledat-" + Guid.NewGuid().ToString("N");
         await SeedAsync(MakeClient(clientId, "Toggle Tracking Client", enabled: true));
@@ -297,7 +271,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientDetailsAsync_ProjectsCountsAndDisabledAtInThreeReadCommands()
+    public async Task Should_ProjectCountsAndDisabledAtInThreeReadCommands_When_GetClientDetails()
     {
         string clientId = "projected-details-" + Guid.NewGuid().ToString("N");
         Client model = MakeClient(clientId, "Projected Details Client", enabled: false);
@@ -309,7 +283,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
         };
         await SeedAsync(model);
 
-        _factory.ConfigurationCommands.Reset();
+        var capture = _factory.ConfigurationCommands.BeginCapture();
 
         ClientDetailsModel? details = null;
         await _factory.RunInScopeAsync(async sp =>
@@ -331,9 +305,9 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
         Assert.True(details.CanDelete);
         Assert.Null(details.DeleteBlockReason);
 
-        Assert.Equal(3, _factory.ConfigurationCommands.ReadCount);
+        Assert.Equal(3, capture.ReadCount);
 
-        string[] selectCommands = _factory.ConfigurationCommands.Commands
+        string[] selectCommands = capture.Commands
             .Where(c => c.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
             .ToArray();
         Assert.Equal(3, selectCommands.Length);
@@ -356,12 +330,12 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientBasicsAsync_ExistingClient_ReturnsBasicsInSingleReadCommand()
+    public async Task Should_ReturnBasicsInSingleReadCommand_When_GetClientBasicsWithExistingClient()
     {
         string clientId = "projected-basics-" + Guid.NewGuid().ToString("N");
         await SeedAsync(MakeClient(clientId, "Basics Client", "Basics description"));
 
-        _factory.ConfigurationCommands.Reset();
+        var capture = _factory.ConfigurationCommands.BeginCapture();
 
         ClientBasicsModel? basics = null;
         await _factory.RunInScopeAsync(async sp =>
@@ -375,8 +349,8 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
         Assert.Equal("Basics Client", basics.ClientName);
         Assert.Equal("Basics description", basics.Description);
 
-        Assert.Equal(1, _factory.ConfigurationCommands.ReadCount);
-        string sql = Assert.Single(_factory.ConfigurationCommands.Commands,
+        Assert.Equal(1, capture.ReadCount);
+        string sql = Assert.Single(capture.Commands,
             c => c.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain("ClientRedirectUris", sql, StringComparison.Ordinal);
         Assert.DoesNotContain("ClientCorsOrigins", sql, StringComparison.Ordinal);
@@ -385,7 +359,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientBasicsAsync_BlankClientName_FallsBackToClientId()
+    public async Task Should_FallBackToClientId_When_GetClientBasicsWithBlankClientName()
     {
         string clientId = "basics-blank-name-" + Guid.NewGuid().ToString("N");
         await SeedAsync(MakeClient(clientId, "   ", "Fallback description"));
@@ -402,7 +376,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientBasicsAsync_NonExistentClient_ReturnsNull()
+    public async Task Should_ReturnNull_When_GetClientBasicsWithNonExistentClient()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -414,7 +388,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task ToggleClientStatusAsync_UsesSplitQueriesAndFiltersDisabledAtProperty()
+    public async Task Should_UseSplitQueriesAndFilterDisabledAtProperty_When_ToggleClientStatus()
     {
         string clientId = "toggle-split-" + Guid.NewGuid().ToString("N");
         Client model = MakeClient(clientId, "Toggle Split Client", enabled: true);
@@ -425,7 +399,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
             .ToDictionary(i => $"custom:prop{i}", i => $"value-{i}");
         await SeedAsync(model);
 
-        _factory.ConfigurationCommands.Reset();
+        var capture = _factory.ConfigurationCommands.BeginCapture();
 
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -434,7 +408,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
             Assert.True(disabled);
         });
 
-        AssertSplitLifecycleQueries(_factory.ConfigurationCommands, expectedPropertiesRows: 0, expectedCorsRows: 10);
+        AssertSplitLifecycleQueries(capture, expectedPropertiesRows: 0, expectedCorsRows: 10);
 
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -451,7 +425,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
                 Assert.Contains(entity.Properties, p => p.Key == $"custom:prop{i}" && p.Value == $"value-{i}");
         });
 
-        _factory.ConfigurationCommands.Reset();
+        capture.Reset();
 
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -460,7 +434,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
             Assert.True(reEnabled);
         });
 
-        AssertSplitLifecycleQueries(_factory.ConfigurationCommands, expectedPropertiesRows: 1, expectedCorsRows: 10);
+        AssertSplitLifecycleQueries(capture, expectedPropertiesRows: 1, expectedCorsRows: 10);
 
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -479,7 +453,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task DeleteClientAsync_UsesSplitQueriesAndFiltersDisabledAtProperty()
+    public async Task Should_UseSplitQueriesAndFilterDisabledAtProperty_When_DeleteClient()
     {
         string clientId = "delete-split-" + Guid.NewGuid().ToString("N");
         Client model = MakeClient(clientId, "Delete Split Client", enabled: false);
@@ -502,7 +476,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
                 .SingleAsync();
         });
 
-        _factory.ConfigurationCommands.Reset();
+        var capture = _factory.ConfigurationCommands.BeginCapture();
 
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -511,7 +485,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
             Assert.True(result.Success, result.ErrorMessage);
         });
 
-        AssertSplitLifecycleQueries(_factory.ConfigurationCommands, expectedPropertiesRows: 1, expectedCorsRows: 10);
+        AssertSplitLifecycleQueries(capture, expectedPropertiesRows: 1, expectedCorsRows: 10);
 
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -558,7 +532,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientBasicsAsync_ExistingClient_UsesSingleReadCommandAndPreservesChildCollections()
+    public async Task Should_UseSingleReadCommandAndPreserveChildCollections_When_UpdateClientBasicsWithExistingClient()
     {
         string clientId = "basics-single-read-" + Guid.NewGuid().ToString("N");
         Client model = MakeClient(clientId, "Original Basics Name", "Original Basics Description");
@@ -567,7 +541,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
         model.Properties = new Dictionary<string, string> { ["custom:tag"] = "keep-me" };
         await SeedAsync(model);
 
-        _factory.ConfigurationCommands.Reset();
+        var capture = _factory.ConfigurationCommands.BeginCapture();
 
         AdminMutationResult result = default!;
         await _factory.RunInScopeAsync(async sp =>
@@ -580,8 +554,8 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
         });
 
         Assert.True(result.Succeeded, result.ErrorMessage);
-        Assert.Equal(1, _factory.ConfigurationCommands.ReadCount);
-        string sql = Assert.Single(_factory.ConfigurationCommands.Commands,
+        Assert.Equal(1, capture.ReadCount);
+        string sql = Assert.Single(capture.Commands,
             c => c.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain("ClientScopes", sql, StringComparison.Ordinal);
         Assert.DoesNotContain("ClientCorsOrigins", sql, StringComparison.Ordinal);
@@ -618,7 +592,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientBasicsAsync_InvalidDuendeConfiguration_PreservesErrorWithoutMutating()
+    public async Task Should_PreserveErrorWithoutMutating_When_UpdateClientBasicsInvalidDuendeConfiguration()
     {
         string clientId = "basics-invalid-config-" + Guid.NewGuid().ToString("N");
         Client model = MakeClient(clientId, "Original Invalid Name", "Original Invalid Description",
@@ -626,7 +600,7 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
         model.ClientSecrets = new List<Secret>();
         await SeedAsync(model);
 
-        _factory.ConfigurationCommands.Reset();
+        var capture = _factory.ConfigurationCommands.BeginCapture();
 
         AdminMutationResult result = default!;
         await _factory.RunInScopeAsync(async sp =>
@@ -640,8 +614,8 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
 
         Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
         Assert.True(result.Errors.ContainsKey("Input.ClientName"));
-        Assert.Equal(1, _factory.ConfigurationCommands.ReadCount);
-        Assert.DoesNotContain(_factory.ConfigurationCommands.Commands,
+        Assert.Equal(1, capture.ReadCount);
+        Assert.DoesNotContain(capture.Commands,
             c => c.TrimStart().StartsWith("UPDATE", StringComparison.OrdinalIgnoreCase));
 
         await _factory.RunInScopeAsync(async sp =>

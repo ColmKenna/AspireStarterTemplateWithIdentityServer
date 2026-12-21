@@ -3,35 +3,14 @@ using AngleSharp;
 using AngleSharp.Dom;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Services.IdentityResources;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
 namespace IdentityServerProject.Admin.IntegrationTests.IdentityResources;
 
-public class IdentityResourcesIndexIntegrationTests : IDisposable
+public class IdentityResourcesIndexIntegrationTests(AdminPageFactory<IIdentityResourceListService> fixture) : IClassFixture<AdminPageFactory<IIdentityResourceListService>>
 {
-    private readonly List<IDisposable> _disposables = new();
-
-    public void Dispose()
-    {
-        foreach (IDisposable disposable in _disposables) disposable.Dispose();
-    }
-
-    private HttpClient CreateClient(IIdentityResourceListService identityResourceListService)
-    {
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
-
-        WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureTestServices(services => { services.AddSingleton(identityResourceListService); });
-        });
-        _disposables.Add(factory);
-
-        return factory.CreateClient();
-    }
+    private HttpClient CreateClient(IIdentityResourceListService identityResourceListService) =>
+        fixture.CreatePageClient(identityResourceListService);
 
     private static IIdentityResourceListService MockService(ListResult<IdentityResourceListItem> result)
     {
@@ -65,7 +44,7 @@ public class IdentityResourcesIndexIntegrationTests : IDisposable
     };
 
     [Fact]
-    public async Task GetIndex_Returns200_AndRendersIdentityResourcesTable()
+    public async Task Should_Return200AndRenderIdentityResourcesTable_When_GetIndex()
     {
         IdentityResourceListItem item1 = MakeItem("openid", "OpenID", true, 1, 2);
         IdentityResourceListItem item2 = MakeItem("profile", "User profile", true, 4, 1);
@@ -78,9 +57,9 @@ public class IdentityResourcesIndexIntegrationTests : IDisposable
             PageSize = 10
         });
 
-        HttpClient client = CreateClient(service);
+        using HttpClient client = CreateClient(service);
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/IdentityResources");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/IdentityResources");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         string content = await response.Content.ReadAsStringAsync();
@@ -98,12 +77,12 @@ public class IdentityResourcesIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task GetIndex_WhenNoItems_RendersEmptyState()
+    public async Task Should_RenderEmptyState_When_GetIndexWithNoItems()
     {
         IIdentityResourceListService service = MockService(EmptyResult());
-        HttpClient client = CreateClient(service);
+        using HttpClient client = CreateClient(service);
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/IdentityResources");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/IdentityResources");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         string content = await response.Content.ReadAsStringAsync();
@@ -116,12 +95,12 @@ public class IdentityResourcesIndexIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task GetIndex_RendersPageHeaderAndSearchInput()
+    public async Task Should_RenderPageHeaderAndSearchInput_When_GetIndex()
     {
         IIdentityResourceListService service = MockService(EmptyResult());
-        HttpClient client = CreateClient(service);
+        using HttpClient client = CreateClient(service);
 
-        HttpResponseMessage response = await client.GetAsync("/Admin/IdentityResources");
+        using HttpResponseMessage response = await client.GetAsync("/Admin/IdentityResources");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         string content = await response.Content.ReadAsStringAsync();

@@ -33,11 +33,11 @@ public sealed class GrantListSqlServerPerformanceTests(
     private readonly ITestOutputHelper _output = output;
 
     [Fact]
-    public async Task GetGrantsAsync_AfterCoveringIndexMigration_EliminatesSortAndKeyLookupAndReducesLogicalReads()
+    public async Task Should_EliminateSortAndKeyLookupAndReduceLogicalReads_When_GetGrantsAfterCoveringIndexMigration()
     {
         int rowCount = ResolveRowCount();
         string databaseName = $"GrantIndexPerf_{Guid.NewGuid():N}";
-        string connectionString = Task02SqlServerFactory.BuildConnectionString(databaseName);
+        string connectionString = _factory.BuildConnectionString(databaseName);
 
         using ServiceProvider operationalProvider = CreateStoreOptionsProvider(new OperationalStoreOptions());
         using ServiceProvider configurationProvider = CreateStoreOptionsProvider(new ConfigurationStoreOptions());

@@ -1,41 +1,17 @@
+using static IdentityServerProject.Admin.IntegrationTests.Infrastructure.HtmlTestHelpers;
 using System.Net;
-using AngleSharp;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Services.Users;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Users;
 
-public class UsersDetailsIntegrationTests : IDisposable
+public class UsersDetailsIntegrationTests(AdminPageFactory<IUserDetailsService> fixture) : IClassFixture<AdminPageFactory<IUserDetailsService>>
 {
-    private readonly List<IDisposable> _disposables = new();
-
-    public void Dispose()
-    {
-        foreach (IDisposable disposable in _disposables) disposable.Dispose();
-    }
-
-    private HttpClient CreateClient(IUserDetailsService userDetailsService, bool allowAutoRedirect = true)
-    {
-        var baseFactory = new AdminWebFactory();
-        _disposables.Add(baseFactory);
-
-        WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureTestServices(services => { services.AddSingleton(userDetailsService); });
-        });
-        _disposables.Add(factory);
-
-        return factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = allowAutoRedirect
-        });
-    }
+    private HttpClient CreateClient(IUserDetailsService userDetailsService, bool allowAutoRedirect = true) =>
+        fixture.CreatePageClient(userDetailsService, allowAutoRedirect);
 
     private static UserDetailsModel SampleUser(string id = "test-user", bool isCurrentUser = false) => new()
     {
@@ -75,40 +51,15 @@ public class UsersDetailsIntegrationTests : IDisposable
         return mock.Object;
     }
 
-    private static async Task<IDocument> GetDocumentAsync(HttpResponseMessage response)
-    {
-        string content = await response.Content.ReadAsStringAsync();
-        IBrowsingContext context = BrowsingContext.New(AngleSharp.Configuration.Default);
-        return await context.OpenAsync(req => req.Content(content));
-    }
-
-    private static async Task<(string Token, string Cookie)> ExtractAntiForgeryTokenAndCookieAsync(
-        HttpClient httpClient, string pageUrl)
-    {
-        HttpResponseMessage response = await httpClient.GetAsync(pageUrl);
-        IDocument document = await GetDocumentAsync(response);
-
-        var tokenInput = document.QuerySelector("input[name='__RequestVerificationToken']") as IHtmlInputElement;
-        Assert.NotNull(tokenInput);
-
-        string token = tokenInput!.Value;
-
-        IEnumerable<string> cookies = response.Headers.GetValues("Set-Cookie");
-        string? cookie = cookies.FirstOrDefault(c => c.StartsWith(".AspNetCore.Antiforgery"));
-        Assert.NotNull(cookie);
-
-        return (token, cookie!);
-    }
-
     [Fact]
-    public async Task Get_RendersExactlyOneBreadcrumbNav()
+    public async Task Should_RenderExactlyOneBreadcrumbNav_When_Get()
     {
         // WI-04: Details.cshtml uses the standard ViewData["Breadcrumbs"] convention (like every
         // other admin page) rather than hard-coded markup, so _AdminLayout renders the breadcrumb
         // nav exactly once - locking that in as a regression guard.
-        HttpClient httpClient = CreateClient(MockService());
+        using HttpClient httpClient = CreateClient(MockService());
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user");
         IDocument document = await GetDocumentAsync(response);
 
         IHtmlCollection<IElement> breadcrumbNavs = document.QuerySelectorAll("nav[aria-label='Breadcrumb']");
@@ -120,11 +71,11 @@ public class UsersDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_NoTab_DefaultsToOverview()
+    public async Task Should_DefaultToOverview_When_GetWithNoTab()
     {
-        HttpClient httpClient = CreateClient(MockService());
+        using HttpClient httpClient = CreateClient(MockService());
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument document = await GetDocumentAsync(response);
@@ -135,11 +86,11 @@ public class UsersDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_TabRoles_RendersRolesPanel()
+    public async Task Should_RenderRolesPanel_When_GetWithTabRoles()
     {
-        HttpClient httpClient = CreateClient(MockService());
+        using HttpClient httpClient = CreateClient(MockService());
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user&tab=roles");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user&tab=roles");
         IDocument document = await GetDocumentAsync(response);
 
         Assert.NotNull(document.QuerySelector("#tab-panel-roles"));
@@ -148,11 +99,11 @@ public class UsersDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_TabClaims_RendersClaimsPanel()
+    public async Task Should_RenderClaimsPanel_When_GetWithTabClaims()
     {
-        HttpClient httpClient = CreateClient(MockService());
+        using HttpClient httpClient = CreateClient(MockService());
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user&tab=claims");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user&tab=claims");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? panel = document.QuerySelector("#tab-panel-claims");
@@ -166,7 +117,7 @@ public class UsersDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_TabClaims_ReservedClaim_RendersRemediationMarker()
+    public async Task Should_RenderRemediationMarker_When_GetWithTabClaimsReservedClaim()
     {
         UserDetailsModel user = SampleUser();
         user.Claims = new List<UserClaimSummary>
@@ -175,9 +126,9 @@ public class UsersDetailsIntegrationTests : IDisposable
             new() { Type = "role", Value = "SysAdmin", IsReserved = true }
         };
 
-        HttpClient httpClient = CreateClient(MockService(user));
+        using HttpClient httpClient = CreateClient(MockService(user));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user&tab=claims");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user&tab=claims");
         IDocument document = await GetDocumentAsync(response);
 
         IElement reservedRow =
@@ -197,15 +148,15 @@ public class UsersDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostAddClaim_RejectedByService_ShowsTheErrorOnTheClaimsTab()
+    public async Task Should_ShowTheErrorOnTheClaimsTab_When_PostAddClaimWithRejectedByService()
     {
-        HttpClient httpClient = CreateClient(MockService(
+        using HttpClient httpClient = CreateClient(MockService(
             claimResult: ClaimChangeResult.Failed("'role' is a reserved claim type and cannot be assigned here.")));
 
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Users/Details?id=test-user&tab=claims");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users/Details?id=test-user&handler=AddClaim");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users/Details?id=test-user&handler=AddClaim");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -214,7 +165,7 @@ public class UsersDetailsIntegrationTests : IDisposable
             ["__RequestVerificationToken"] = token
         });
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
         IDocument document = await GetDocumentAsync(response);
 
         IElement? alert = document.QuerySelector(".alert-error");
@@ -223,11 +174,11 @@ public class UsersDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_TabAccess_RendersAccessAndGrantsPanel()
+    public async Task Should_RenderAccessAndGrantsPanel_When_GetWithTabAccess()
     {
-        HttpClient httpClient = CreateClient(MockService());
+        using HttpClient httpClient = CreateClient(MockService());
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user&tab=access");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user&tab=access");
         IDocument document = await GetDocumentAsync(response);
 
         IElement? panel = document.QuerySelector("#tab-panel-access");
@@ -238,11 +189,11 @@ public class UsersDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_RendersCkTabsWithAllWorkspacePanelsAndGuardedActions()
+    public async Task Should_RenderCkTabsWithAllWorkspacePanelsAndGuardedActions_When_Get()
     {
-        HttpClient httpClient = CreateClient(MockService(SampleUser(isCurrentUser: true)));
+        using HttpClient httpClient = CreateClient(MockService(SampleUser(isCurrentUser: true)));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user&tab=roles");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user&tab=roles");
         IDocument document = await GetDocumentAsync(response);
 
         Assert.Equal(new[] { "Overview", "Roles", "Claims", "Access & grants", "Danger Zone" },
@@ -257,20 +208,20 @@ public class UsersDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_NonExistentUser_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_GetWithNonExistentUser()
     {
-        HttpClient httpClient = CreateClient(MockService());
+        using HttpClient httpClient = CreateClient(MockService());
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=non-existent");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=non-existent");
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
-    public async Task Get_ViewingSelf_RendersDisabledRevokeAccessButton()
+    public async Task Should_RenderDisabledRevokeAccessButton_When_GetWithViewingSelf()
     {
-        HttpClient httpClient = CreateClient(MockService(SampleUser(isCurrentUser: true)));
+        using HttpClient httpClient = CreateClient(MockService(SampleUser(isCurrentUser: true)));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user&tab=access");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user&tab=access");
         IDocument document = await GetDocumentAsync(response);
 
         var revokeButton = document.QuerySelector("#tab-panel-access button[type='submit']") as IHtmlButtonElement;
@@ -279,11 +230,11 @@ public class UsersDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_ViewingSelf_RendersDisabledSysAdminRemovalButton()
+    public async Task Should_RenderDisabledSysAdminRemovalButton_When_GetWithViewingSelf()
     {
-        HttpClient httpClient = CreateClient(MockService(SampleUser(isCurrentUser: true)));
+        using HttpClient httpClient = CreateClient(MockService(SampleUser(isCurrentUser: true)));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user&tab=roles");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user&tab=roles");
         IDocument document = await GetDocumentAsync(response);
 
         var removeButton = document.QuerySelector(
@@ -301,11 +252,11 @@ public class UsersDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Get_ViewingOther_RendersEnabledRevokeAccessButton()
+    public async Task Should_RenderEnabledRevokeAccessButton_When_GetWithViewingOther()
     {
-        HttpClient httpClient = CreateClient(MockService(SampleUser(isCurrentUser: false)));
+        using HttpClient httpClient = CreateClient(MockService(SampleUser(isCurrentUser: false)));
 
-        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user&tab=access");
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Users/Details?id=test-user&tab=access");
         IDocument document = await GetDocumentAsync(response);
 
         var revokeButton = document.QuerySelector("#tab-panel-access button[type='submit']") as IHtmlButtonElement;
@@ -314,7 +265,7 @@ public class UsersDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostAddRole_Succeeds_RedirectsToRolesTab()
+    public async Task Should_RedirectToRolesTab_When_PostAddRoleSucceeds()
     {
         var mock = new Mock<IUserDetailsService>();
         mock.Setup(s => s.GetUserDetailsAsync(It.Is<UserActionContext>(c => c.Target == UserId.Create("test-user")),
@@ -323,11 +274,11 @@ public class UsersDetailsIntegrationTests : IDisposable
         mock.Setup(s => s.AddRoleAsync(UserId.Create("test-user"), "Support", It.IsAny<CancellationToken>()))
             .ReturnsAsync(RoleChangeResult.Succeeded());
 
-        HttpClient httpClient = CreateClient(mock.Object, false);
+        using HttpClient httpClient = CreateClient(mock.Object, false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Users/Details?id=test-user&tab=roles");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users/Details?id=test-user&handler=AddRole");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users/Details?id=test-user&handler=AddRole");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -335,7 +286,7 @@ public class UsersDetailsIntegrationTests : IDisposable
             ["role"] = "Support"
         });
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Contains("tab=roles", response.Headers.Location?.OriginalString);
@@ -344,16 +295,16 @@ public class UsersDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostRemoveRole_BlockedByLastAdminGuard_RedirectsWithErrorAndDoesNotRemove()
+    public async Task Should_RedirectWithErrorAndNotRemove_When_PostRemoveRoleWithBlockedByLastAdminGuard()
     {
         string blockReason =
             "'jane.doe' is the last user in the 'SysAdmin' role. Assign the role to another user before removing it here.";
-        HttpClient httpClient = CreateClient(
+        using HttpClient httpClient = CreateClient(
             MockService(roleResult: RoleChangeResult.Failed(blockReason)));
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Users/Details?id=test-user&tab=roles");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users/Details?id=test-user&handler=RemoveRole");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users/Details?id=test-user&handler=RemoveRole");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -361,7 +312,7 @@ public class UsersDetailsIntegrationTests : IDisposable
             ["role"] = "SysAdmin"
         });
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode); // followed redirect
 
         IDocument document = await GetDocumentAsync(response);
@@ -371,7 +322,7 @@ public class UsersDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostAddClaim_Succeeds_RedirectsToClaimsTab()
+    public async Task Should_RedirectToClaimsTab_When_PostAddClaimSucceeds()
     {
         var mock = new Mock<IUserDetailsService>();
         mock.Setup(s => s.GetUserDetailsAsync(It.Is<UserActionContext>(c => c.Target == UserId.Create("test-user")),
@@ -381,11 +332,11 @@ public class UsersDetailsIntegrationTests : IDisposable
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(ClaimChangeResult.Succeeded());
 
-        HttpClient httpClient = CreateClient(mock.Object, false);
+        using HttpClient httpClient = CreateClient(mock.Object, false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Users/Details?id=test-user&tab=claims");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users/Details?id=test-user&handler=AddClaim");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users/Details?id=test-user&handler=AddClaim");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -394,7 +345,7 @@ public class UsersDetailsIntegrationTests : IDisposable
             ["claimValue"] = "platform"
         });
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Contains("tab=claims", response.Headers.Location?.OriginalString);
@@ -404,7 +355,7 @@ public class UsersDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostRemoveClaim_Succeeds_RedirectsToClaimsTab()
+    public async Task Should_RedirectToClaimsTab_When_PostRemoveClaimSucceeds()
     {
         var mock = new Mock<IUserDetailsService>();
         mock.Setup(s => s.GetUserDetailsAsync(It.Is<UserActionContext>(c => c.Target == UserId.Create("test-user")),
@@ -414,11 +365,11 @@ public class UsersDetailsIntegrationTests : IDisposable
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(ClaimChangeResult.Succeeded());
 
-        HttpClient httpClient = CreateClient(mock.Object, false);
+        using HttpClient httpClient = CreateClient(mock.Object, false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Users/Details?id=test-user&tab=claims");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users/Details?id=test-user&handler=RemoveClaim");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users/Details?id=test-user&handler=RemoveClaim");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -427,7 +378,7 @@ public class UsersDetailsIntegrationTests : IDisposable
             ["claimValue"] = "Engineering"
         });
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         mock.Verify(
@@ -436,9 +387,9 @@ public class UsersDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostRevokeUserAccess_Allowed_RedirectsWithSuccessMessage()
+    public async Task Should_RedirectWithSuccessMessage_When_PostRevokeUserAccessWithAllowed()
     {
-        HttpClient httpClient = CreateClient(
+        using HttpClient httpClient = CreateClient(
             MockService(accessResult: UserAccessRevokeResult.Succeeded(3)));
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Users/Details?id=test-user&tab=access");
@@ -451,7 +402,7 @@ public class UsersDetailsIntegrationTests : IDisposable
             ["__RequestVerificationToken"] = token
         });
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument document = await GetDocumentAsync(response);
@@ -461,9 +412,9 @@ public class UsersDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostRevokeUserAccess_NotificationFailure_RendersSuccessAndWarning()
+    public async Task Should_RenderSuccessAndWarning_When_PostRevokeUserAccessWithNotificationFailure()
     {
-        HttpClient httpClient = CreateClient(
+        using HttpClient httpClient = CreateClient(
             MockService(accessResult: UserAccessRevokeResult.Succeeded(2, "Clients could not be notified.")));
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Users/Details?id=test-user&tab=access");
@@ -475,7 +426,7 @@ public class UsersDetailsIntegrationTests : IDisposable
             ["__RequestVerificationToken"] = token
         });
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
         IDocument document = await GetDocumentAsync(response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -485,11 +436,11 @@ public class UsersDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostRevokeUserAccess_BlockedBySelfGuard_RedirectsWithError()
+    public async Task Should_RedirectWithError_When_PostRevokeUserAccessWithBlockedBySelfGuard()
     {
         string blockReason =
             "You cannot revoke your own access from this page. Ask another administrator to do this if needed.";
-        HttpClient httpClient = CreateClient(
+        using HttpClient httpClient = CreateClient(
             MockService(accessResult: UserAccessRevokeResult.Failed(blockReason)));
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Users/Details?id=test-user&tab=access");
@@ -502,7 +453,7 @@ public class UsersDetailsIntegrationTests : IDisposable
             ["__RequestVerificationToken"] = token
         });
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument document = await GetDocumentAsync(response);
@@ -512,7 +463,7 @@ public class UsersDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostRevokeUserAccess_NonExistentUser_ReturnsNotFound()
+    public async Task Should_ReturnNotFound_When_PostRevokeUserAccessWithNonExistentUser()
     {
         var mock = new Mock<IUserDetailsService>();
         mock.Setup(s => s.GetUserDetailsAsync(It.IsAny<UserActionContext>(), It.IsAny<CancellationToken>()))
@@ -523,11 +474,11 @@ public class UsersDetailsIntegrationTests : IDisposable
                     It.IsAny<CancellationToken>()))
             .ReturnsAsync(UserAccessRevokeResult.Failed("User not found."));
 
-        HttpClient httpClient = CreateClient(mock.Object, false);
+        using HttpClient httpClient = CreateClient(mock.Object, false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Users/Details?id=test-user&tab=access");
 
-        var request = new HttpRequestMessage(HttpMethod.Post,
+        using var request = new HttpRequestMessage(HttpMethod.Post,
             "/Admin/Users/Details?id=non-existent&handler=RevokeUserAccess");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
@@ -535,13 +486,13 @@ public class UsersDetailsIntegrationTests : IDisposable
             ["__RequestVerificationToken"] = token
         });
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
-    public async Task PostSuspendUser_ValidTarget_SuspendsAndRedirectsToDangerTab()
+    public async Task Should_SuspendAndRedirectToDangerTab_When_PostSuspendUserWithValidTarget()
     {
         var mock = new Mock<IUserDetailsService>();
         mock.Setup(s => s.GetUserDetailsAsync(It.IsAny<UserActionContext>(), It.IsAny<CancellationToken>()))
@@ -550,25 +501,25 @@ public class UsersDetailsIntegrationTests : IDisposable
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(UserSuspendResult.Succeeded());
 
-        HttpClient httpClient = CreateClient(mock.Object, false);
+        using HttpClient httpClient = CreateClient(mock.Object, false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Users/Details?id=target-user&tab=danger");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users/Details?id=target-user&handler=Suspend");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users/Details?id=target-user&handler=Suspend");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["__RequestVerificationToken"] = token
         });
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Contains("tab=danger", response.Headers.Location?.ToString());
     }
 
     [Fact]
-    public async Task PostUnlockUser_ValidTarget_UnlocksAndRedirectsToOverviewTab()
+    public async Task Should_UnlockAndRedirectToOverviewTab_When_PostUnlockUserWithValidTarget()
     {
         var mock = new Mock<IUserDetailsService>();
         mock.Setup(s => s.GetUserDetailsAsync(It.IsAny<UserActionContext>(), It.IsAny<CancellationToken>()))
@@ -576,42 +527,42 @@ public class UsersDetailsIntegrationTests : IDisposable
         mock.Setup(s => s.UnlockUserAsync(UserId.Create("target-user"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(UserUnlockResult.Succeeded);
 
-        HttpClient httpClient = CreateClient(mock.Object, false);
+        using HttpClient httpClient = CreateClient(mock.Object, false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Users/Details?id=target-user&tab=overview");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users/Details?id=target-user&handler=Unlock");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users/Details?id=target-user&handler=Unlock");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["__RequestVerificationToken"] = token
         });
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Contains("tab=overview", response.Headers.Location?.ToString());
     }
 
     [Fact]
-    public async Task PostDeleteUser_WithoutConfirmation_FailsAndRedirectsToDangerTab()
+    public async Task Should_FailAndRedirectToDangerTab_When_PostDeleteUserWithoutConfirmation()
     {
         var mock = new Mock<IUserDetailsService>();
         mock.Setup(s => s.GetUserDetailsAsync(It.IsAny<UserActionContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((UserActionContext context, CancellationToken __) => SampleUser(context.Target.Value));
 
-        HttpClient httpClient = CreateClient(mock.Object, false);
+        using HttpClient httpClient = CreateClient(mock.Object, false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Users/Details?id=target-user&tab=danger");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users/Details?id=target-user&handler=Delete");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users/Details?id=target-user&handler=Delete");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["__RequestVerificationToken"] = token
         });
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Contains("tab=danger", response.Headers.Location?.ToString());
@@ -619,7 +570,7 @@ public class UsersDetailsIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PostDeleteUser_ValidConfirmation_DeletesAndRedirectsToIndex()
+    public async Task Should_DeleteAndRedirectToIndex_When_PostDeleteUserWithValidConfirmation()
     {
         var mock = new Mock<IUserDetailsService>();
         mock.Setup(s => s.GetUserDetailsAsync(It.IsAny<UserActionContext>(), It.IsAny<CancellationToken>()))
@@ -628,11 +579,11 @@ public class UsersDetailsIntegrationTests : IDisposable
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(UserDeleteResult.Succeeded());
 
-        HttpClient httpClient = CreateClient(mock.Object, false);
+        using HttpClient httpClient = CreateClient(mock.Object, false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Users/Details?id=target-user&tab=danger");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users/Details?id=target-user&handler=Delete");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Admin/Users/Details?id=target-user&handler=Delete");
         request.Headers.Add("Cookie", cookie);
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -640,7 +591,7 @@ public class UsersDetailsIntegrationTests : IDisposable
             ["DeleteConfirmation"] = "DELETE"
         });
 
-        HttpResponseMessage response = await httpClient.SendAsync(request);
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal("/Admin/Users", response.Headers.Location?.ToString());

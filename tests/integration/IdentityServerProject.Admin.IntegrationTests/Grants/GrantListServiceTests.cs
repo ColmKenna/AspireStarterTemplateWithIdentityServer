@@ -61,7 +61,7 @@ public class GrantListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetGrantsAsync_ReturnsGrants_WithResolvedClientNames()
+    public async Task Should_ReturnGrantsWithResolvedClientNames_When_GetGrants()
     {
         string tag = $"grant-test-{Guid.NewGuid():N}";
         string clientId = $"{tag}-client-id";
@@ -91,7 +91,7 @@ public class GrantListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetGrantsAsync_FiltersBySubjectId_ReturnsMatchingGrants()
+    public async Task Should_ReturnMatchingGrants_When_GetGrantsWithFiltersBySubjectId()
     {
         string tag = $"grant-subject-{Guid.NewGuid():N}";
         PersistedGrant g1 = MakeGrant($"{tag}-key-1", $"{tag}-client", $"{tag}-target-user");
@@ -181,23 +181,8 @@ public class GrantListServiceTests : IClassFixture<AdminWebFactory>
         });
     }
 
-    [Theory]
-    [InlineData(null, "Never")]
-    [InlineData(-5, "Expired")]
-    [InlineData(120, "in 2 hours")]
-    [InlineData(2880, "in 2 days")]
-    public void FormatRelativeExpiration_CalculatesCorrectRelativeTimes(int? minutesFromNow, string expectedFormat)
-    {
-        var now = new DateTime(2026, 7, 21, 12, 0, 0, DateTimeKind.Utc);
-        DateTime? expiration = minutesFromNow.HasValue ? now.AddMinutes(minutesFromNow.Value) : null;
-
-        string formatted = GrantListService.FormatRelativeExpiration(expiration, now);
-
-        Assert.Equal(expectedFormat, formatted);
-    }
-
     [Fact]
-    public async Task RevokeGrantAsync_ExistingGrant_RemovesGrantFromDatabase()
+    public async Task Should_RemoveGrantFromDatabase_When_RevokeGrantWithExistingGrant()
     {
         string tag = $"grant-revoke-{Guid.NewGuid():N}";
         string grantKey = $"{tag}-key";
@@ -222,7 +207,7 @@ public class GrantListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task RevokeGrantsBySubjectAsync_RemovesAllSubjectGrants()
+    public async Task Should_RemoveAllSubjectGrants_When_RevokeGrantsBySubject()
     {
         string tag = $"grant-revoke-subject-{Guid.NewGuid():N}";
         string subjectId = $"{tag}-user-multi";
@@ -256,7 +241,7 @@ public class GrantListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetGrantsAsync_WithIdenticalCreationTime_OrdersDeterministicallyByIdDescending()
+    public async Task Should_OrderDeterministicallyByIdDescending_When_GetGrantsWithIdenticalCreationTime()
     {
         string tag = $"grant-tiebreak-{Guid.NewGuid():N}";
         string subjectId = $"{tag}-subject";
@@ -290,7 +275,7 @@ public class GrantListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetGrantsAsync_UsesInjectedTimeProviderForExpirationFormattingAndStatus()
+    public async Task Should_UseInjectedTimeProviderForExpirationFormattingAndStatus_When_GetGrants()
     {
         string tag = $"grant-time-{Guid.NewGuid():N}";
         string subjectId = $"{tag}-subject";
@@ -362,7 +347,7 @@ public class GrantListServiceTests : IClassFixture<AdminWebFactory>
     ///     and <see cref="GrantFilter.TypeFilter" />.
     /// </summary>
     [Fact]
-    public async Task GetGrantsAsync_UsesPrefixMatchingForSubjectClientAndType()
+    public async Task Should_UsePrefixMatchingForSubjectClientAndType_When_GetGrants()
     {
         string tag = $"grant-prefix-{Guid.NewGuid():N}";
         PersistedGrant target = MakeGrant($"{tag}-key-1", $"{tag}-client-alpha", $"{tag}-subject-alpha",
@@ -406,7 +391,7 @@ public class GrantListServiceTests : IClassFixture<AdminWebFactory>
     [InlineData("SubjectId", true)]
     [InlineData("ClientId", false)]
     [InlineData("TypeFilter", false)]
-    public async Task GetGrantsAsync_FilteredQueries_UsePrefixLikeWithoutLeadingWildcard(
+    public async Task Should_UsePrefixLikeWithoutLeadingWildcard_When_GetGrantsWithFilteredQueries(
         string filterKind,
         bool assertSqliteIndexSeek)
     {
@@ -421,7 +406,7 @@ public class GrantListServiceTests : IClassFixture<AdminWebFactory>
         await _factory.RunInScopeAsync(async sp =>
         {
             PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
-            DbConnection connection = grantDb.Database.GetDbConnection();
+            await using var connection = SqlitePlanDatabase.Snapshot(grantDb.Database.GetDbConnection());
 
             var capture = new SqlCaptureInterceptor();
             var optionsServices = new ServiceCollection()

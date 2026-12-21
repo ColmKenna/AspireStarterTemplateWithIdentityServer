@@ -51,7 +51,7 @@ public class ApiResourceListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetApiResourcesAsync_FilterMatchesResourceName_ReturnsOnlyMatchingResource()
+    public async Task Should_ReturnOnlyMatchingResource_When_GetApiResourcesFilteringByResourceName()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(MakeApiResource(tag, "alpha"), MakeApiResource(tag, "beta"));
@@ -69,7 +69,7 @@ public class ApiResourceListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetApiResourcesAsync_FilterMatchesDisplayName_ReturnsOnlyMatchingResource()
+    public async Task Should_ReturnOnlyMatchingResource_When_GetApiResourcesFilteringByDisplayName()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(MakeApiResource(tag, "gamma"), MakeApiResource(tag, "delta"));
@@ -87,7 +87,7 @@ public class ApiResourceListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetApiResourcesAsync_FilterIsCaseInsensitive_ReturnsMatch()
+    public async Task Should_ReturnMatch_When_GetApiResourcesWithFilterIsCaseInsensitive()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(MakeApiResource(tag, "epsilon"));
@@ -104,8 +104,11 @@ public class ApiResourceListServiceTests : IClassFixture<AdminWebFactory>
         });
     }
 
-    [Fact]
-    public async Task GetApiResourcesAsync_NoFilter_ReturnsResourcesOrderedByName()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Should_ReturnResourcesOrderedByName_When_GetApiResourcesWithNoFilter(string? filter)
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(MakeApiResource(tag, "zeta"), MakeApiResource(tag, "alpha2"));
@@ -115,15 +118,15 @@ public class ApiResourceListServiceTests : IClassFixture<AdminWebFactory>
             IApiResourceListService service = sp.GetRequiredService<IApiResourceListService>();
 
             ListResult<ApiResourceListItem> result =
-                await service.GetApiResourcesAsync(new ListQuery(tag, Pagination.From(1, 10)));
+                await service.GetApiResourcesAsync(new ListQuery(filter, Pagination.From(1, 200)));
 
-            Assert.Equal(2, result.Items.Count);
-            Assert.True(string.Compare(result.Items[0].Name, result.Items[1].Name, StringComparison.Ordinal) <= 0);
+            Assert.Equal([$"{tag}-api-alpha2", $"{tag}-api-zeta"],
+                result.Items.Select(x => x.Name).Where(name => name.StartsWith(tag, StringComparison.Ordinal)));
         });
     }
 
     [Fact]
-    public async Task GetApiResourcesAsync_Pagination_ReturnsCorrectPageAndTotalCount()
+    public async Task Should_ReturnCorrectPageAndTotalCount_When_GetApiResourcesWithPagination()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(
@@ -144,7 +147,7 @@ public class ApiResourceListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetApiResourcesAsync_PageNumberBeyondLastPage_ReturnsEmptyItemsWithCorrectTotalCount()
+    public async Task Should_ReturnEmptyItemsWithCorrectTotalCount_When_GetApiResourcesWithPageNumberBeyondLastPage()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(MakeApiResource(tag, "1"), MakeApiResource(tag, "2"));
@@ -163,7 +166,7 @@ public class ApiResourceListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetApiResourcesAsync_ResourceDisabled_MapsEnabledFalse()
+    public async Task Should_MapEnabledFalse_When_GetApiResourcesWithResourceDisabled()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(MakeApiResource(tag, "off", false));
@@ -180,7 +183,7 @@ public class ApiResourceListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetApiResourcesAsync_IncludesScopeCount()
+    public async Task Should_IncludeScopeCount_When_GetApiResources()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedAsync(MakeApiResource(tag, "scopes", scopeCount: 3));
@@ -197,7 +200,7 @@ public class ApiResourceListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetApiResourcesAsync_NoMatchingResources_ReturnsEmptyResultWithZeroTotalCount()
+    public async Task Should_ReturnEmptyResultWithZeroTotalCount_When_GetApiResourcesWithNoMatchingResources()
     {
         string tag = Guid.NewGuid().ToString("N");
 

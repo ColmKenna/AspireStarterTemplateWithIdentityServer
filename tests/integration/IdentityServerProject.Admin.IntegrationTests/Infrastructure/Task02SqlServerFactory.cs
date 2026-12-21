@@ -35,7 +35,7 @@ public sealed class Task02SqlServerCollection : ICollectionFixture<Task02SqlServ
 public sealed class Task02SqlServerFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     private const string SqlServerImage = "mcr.microsoft.com/mssql/server:2025-latest";
-    private static string? _containerConnectionStringTemplate;
+    private string? _containerConnectionStringTemplate;
     private readonly string _configurationDatabase = $"Task02_Configuration_{Guid.NewGuid():N}";
     private readonly string _identityDatabase = $"Task02_Identity_{Guid.NewGuid():N}";
     private readonly string _operationalDatabase = $"Task02_Operational_{Guid.NewGuid():N}";
@@ -55,6 +55,10 @@ public sealed class Task02SqlServerFactory : WebApplicationFactory<Program>, IAs
         ConfigurationConnectionString = BuildConnectionString(_configurationDatabase);
         OperationalConnectionString = BuildConnectionString(_operationalDatabase);
         await CreateSchemaAsync();
+        await using var scope = Services.CreateAsyncScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+        await SeedData.SeedSysAdminAsync(userManager, roleManager, "admin@sales.local", "Password123!");
     }
 
     async Task IAsyncLifetime.DisposeAsync() => await DisposeAsync();
@@ -94,16 +98,6 @@ public sealed class Task02SqlServerFactory : WebApplicationFactory<Program>, IAs
             services.RemoveAll<IBackChannelLogoutService>();
             services.AddSingleton<IBackChannelLogoutService>(BackChannelLogout);
         });
-    }
-
-    protected override Microsoft.Extensions.Hosting.IHost CreateHost(Microsoft.Extensions.Hosting.IHostBuilder builder)
-    {
-        Microsoft.Extensions.Hosting.IHost host = base.CreateHost(builder);
-        using IServiceScope scope = host.Services.CreateScope();
-        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
-        SeedData.SeedSysAdminAsync(userManager, roleManager, "admin@sales.local", "Password123!").GetAwaiter().GetResult();
-        return host;
     }
 
     public HttpClient CreateHttpsClient(bool allowAutoRedirect = false) => CreateClient(
@@ -231,7 +225,7 @@ public sealed class Task02SqlServerFactory : WebApplicationFactory<Program>, IAs
         }
     }
 
-    public static string BuildConnectionString(string database)
+    public string BuildConnectionString(string database)
     {
         string? configuredTemplate = Environment.GetEnvironmentVariable("TASK_SQLSERVER_CONNECTION_STRING_TEMPLATE")
                                      ?? _containerConnectionStringTemplate;

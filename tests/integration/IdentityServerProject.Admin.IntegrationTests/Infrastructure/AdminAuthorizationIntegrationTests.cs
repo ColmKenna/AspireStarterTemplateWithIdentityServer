@@ -1,8 +1,5 @@
 using System.Net;
-using System.Security.Claims;
-using IdentityServerProject.Data;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
@@ -20,7 +17,7 @@ public class AdminAuthorizationIntegrationTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task AnonymousRequest_ToAdminRoute_RedirectsToLogin()
+    public async Task Should_RedirectToLogin_When_AnonymousRequestToAdminRoute()
     {
         HttpClient client = _factory.CreateClient(new WebApplicationFactoryClientOptions
         {
@@ -35,7 +32,7 @@ public class AdminAuthorizationIntegrationTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task AuthenticatedNonAdmin_ToAdminRoute_IsRedirectedToAccessDenied()
+    public async Task Should_BeRedirectedToAccessDenied_When_AuthenticatedNonAdminToAdminRoute()
     {
         HttpClient client = _factory.CreateClient(new WebApplicationFactoryClientOptions
         {
@@ -50,7 +47,7 @@ public class AdminAuthorizationIntegrationTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task AccessDeniedPage_ExplainsTheMissingAdminPermission()
+    public async Task Should_ExplainTheMissingAdminPermission_When_AccessDeniedPage()
     {
         HttpClient client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-Auth", "non-admin");
@@ -63,7 +60,7 @@ public class AdminAuthorizationIntegrationTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task SysAdmin_ToAdminRoute_IsAllowed()
+    public async Task Should_BeAllowed_When_SysAdminToAdminRoute()
     {
         HttpClient client = _factory.CreateClient();
 
@@ -73,7 +70,7 @@ public class AdminAuthorizationIntegrationTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public void EveryAdminRazorPage_RequiresTheSysAdminOnlyPolicy()
+    public void Should_RequireTheSysAdminOnlyPolicy_When_EveryAdminRazorPage()
     {
         var adminPageEndpoints = _factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .Select(endpoint => new
@@ -90,42 +87,10 @@ public class AdminAuthorizationIntegrationTests : IClassFixture<AdminWebFactory>
             Assert.Contains(endpoint.Authorization, authorization => authorization.Policy == "SysAdminOnly"));
     }
 
-    [Fact]
-    public async Task SysAdmin_HasTheRoleClaimUsedByCookieSignIn()
-    {
-        using IServiceScope scope = _factory.Services.CreateScope();
-        UserManager<ApplicationUser> userManager =
-            scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        RoleManager<IdentityRole> roleManager =
-            scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
-        IUserClaimsPrincipalFactory<ApplicationUser> principalFactory =
-            scope.ServiceProvider.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>();
-
-        // Create role and user explicitly — the host no longer seeds admins on startup.
-        if (!await roleManager.RoleExistsAsync(Config.SysAdminRole))
-            await roleManager.CreateAsync(new IdentityRole(Config.SysAdminRole));
-
-        string adminEmail = "role-claim-test-admin@sales.local";
-        var admin = new ApplicationUser
-        {
-            UserName = adminEmail,
-            Email = adminEmail,
-            EmailConfirmed = true,
-            FullName = "Role Claim Test Admin"
-        };
-        await userManager.CreateAsync(admin, "Password123!");
-        await userManager.AddToRoleAsync(admin, Config.SysAdminRole);
-
-        Assert.True(await userManager.IsInRoleAsync(admin, Config.SysAdminRole));
-
-        ClaimsPrincipal principal = await principalFactory.CreateAsync(admin);
-        Assert.True(principal.IsInRole(Config.SysAdminRole));
-    }
-
     [Theory]
     [InlineData("non-admin")]
     [InlineData("anonymous")]
-    public async Task AccessDeniedPage_WithoutAReturnUrl_SendsLoginToTheConsoleRoot(string identity)
+    public async Task Should_SendLoginToTheConsoleRoot_When_AccessDeniedPageWithoutAReturnUrl(string identity)
     {
         HttpClient client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-Auth", identity);
@@ -140,7 +105,7 @@ public class AdminAuthorizationIntegrationTests : IClassFixture<AdminWebFactory>
     [Theory]
     [InlineData("non-admin")]
     [InlineData("anonymous")]
-    public async Task AccessDeniedPage_WithAReturnUrl_SendsLoginBackToTheRefusedPage(string identity)
+    public async Task Should_SendLoginBackToTheRefusedPage_When_AccessDeniedPageWithAReturnUrl(string identity)
     {
         HttpClient client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-Auth", identity);
@@ -156,7 +121,7 @@ public class AdminAuthorizationIntegrationTests : IClassFixture<AdminWebFactory>
     [Theory]
     [InlineData("non-admin")]
     [InlineData("anonymous")]
-    public async Task AccessDeniedPage_WithABlankReturnUrl_FallsBackToTheConsoleRoot(string identity)
+    public async Task Should_FallBackToTheConsoleRoot_When_AccessDeniedPageWithABlankReturnUrl(string identity)
     {
         HttpClient client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-Auth", identity);

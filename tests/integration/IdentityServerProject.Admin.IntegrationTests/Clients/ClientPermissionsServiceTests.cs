@@ -76,7 +76,7 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientPermissionsAsync_NonExistentClient_ReturnsNull()
+    public async Task Should_ReturnNull_When_GetClientPermissionsWithNonExistentClient()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -88,7 +88,7 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientPermissionsAsync_ExistingClient_ReturnsAllowedAndAvailableScopes()
+    public async Task Should_ReturnAllowedAndAvailableScopes_When_GetClientPermissionsWithExistingClient()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedScopesAsync(tag);
@@ -117,7 +117,7 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientPermissionsAsync_UsesAdditiveSplitQueries_When_ClientHasMultipleCollections()
+    public async Task Should_UseAdditiveSplitQueries_When_GetClientPermissionsWithClientHavingMultipleCollections()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedScopesAsync(tag);
@@ -131,7 +131,7 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
             AllowedScopes = new List<string> { "openid", $"{tag}.read" }
         });
 
-        _factory.ConfigurationCommands.Reset();
+        var capture = _factory.ConfigurationCommands.BeginCapture();
 
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -143,37 +143,11 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
             Assert.Equal(new[] { "openid", $"{tag}.read" }, result.AllowedScopes);
         });
 
-        Assert.Equal(5, _factory.ConfigurationCommands.ReadCount);
+        Assert.Equal(5, capture.ReadCount);
     }
 
     [Fact]
-    public async Task GetClientPermissionsAsync_M2MClient_SetsIsInteractiveToFalse()
-    {
-        string tag = Guid.NewGuid().ToString("N");
-        await SeedScopesAsync(tag);
-
-        string clientId = $"{tag}-m2m-permissions";
-        await SeedClientAsync(new ClientModel
-        {
-            ClientId = clientId,
-            ClientName = "M2M Client",
-            AllowedGrantTypes = new List<string> { "client_credentials" },
-            AllowedScopes = new List<string> { $"{tag}.read" }
-        });
-
-        await _factory.RunInScopeAsync(async sp =>
-        {
-            IClientPermissionsService service = sp.GetRequiredService<IClientPermissionsService>();
-            ClientPermissionsModel? result = await service.GetClientPermissionsAsync(ClientId.Create(clientId));
-
-            Assert.NotNull(result);
-            Assert.False(result!.IsInteractive);
-            Assert.Empty(result.AvailableIdentityScopes);
-        });
-    }
-
-    [Fact]
-    public async Task UpdateClientPermissionsAsync_InteractiveClient_EnforcesOpenIdEvenWhenOmitted()
+    public async Task Should_EnforceOpenIdEvenWhenOmitted_When_UpdateClientPermissionsInteractiveClient()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedScopesAsync(tag);
@@ -203,7 +177,7 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientPermissionsAsync_M2MClient_StripsIdentityScopesEvenIfSubmitted()
+    public async Task Should_StripIdentityScopesEvenIfSubmitted_When_UpdateClientPermissionsWithM2MClient()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedScopesAsync(tag);
@@ -233,7 +207,7 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientPermissionsAsync_AddsAndRemovesApiScopes()
+    public async Task Should_AddAndRemoveApiScopes_When_UpdateClientPermissions()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedScopesAsync(tag);
@@ -263,7 +237,7 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientPermissionsAsync_NonExistentClient_ReturnsFalse()
+    public async Task Should_ReturnNotFound_When_UpdateClientPermissionsWithNonExistentClient()
     {
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -275,7 +249,7 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientPermissionsAsync_UnknownScope_IsFieldKeyedAndDoesNotMutate()
+    public async Task Should_ReturnFieldErrorWithoutMutation_When_UpdateClientPermissionsWithUnknownScope()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedScopesAsync(tag);
@@ -308,7 +282,7 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task GetClientPermissionsAsync_M2MClient_SkipsIdentityResourcesQueryAndExecutesFourReadCommands()
+    public async Task Should_SkipIdentityResourcesQueryAndExecuteFourReadCommands_When_GetClientPermissionsWithM2MClient()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedScopesAsync(tag);
@@ -322,7 +296,7 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
             AllowedScopes = new List<string> { $"{tag}.read" }
         });
 
-        _factory.ConfigurationCommands.Reset();
+        var capture = _factory.ConfigurationCommands.BeginCapture();
 
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -335,14 +309,14 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
             Assert.Contains($"{tag}.read", result.AvailableApiScopes);
         });
 
-        Assert.Equal(4, _factory.ConfigurationCommands.ReadCount);
+        Assert.Equal(4, capture.ReadCount);
         Assert.DoesNotContain(
-            _factory.ConfigurationCommands.Commands,
+            capture.Commands,
             cmd => cmd.Contains("IdentityResources", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
-    public async Task UpdateClientPermissionsAsync_UsesTargetedSqlWhereInPredicates_ForIdentityAndApiScopes()
+    public async Task Should_UseTargetedSqlWhereInPredicatesForIdentityAndApiScopes_When_UpdateClientPermissions()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedScopesAsync(tag);
@@ -356,7 +330,7 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
             AllowedScopes = new List<string> { "openid" }
         });
 
-        _factory.ConfigurationCommands.Reset();
+        var capture = _factory.ConfigurationCommands.BeginCapture();
 
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -368,11 +342,11 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
             Assert.True(result.Succeeded, result.ErrorMessage);
         });
 
-        string[] identityQueries = _factory.ConfigurationCommands.Commands
+        string[] identityQueries = capture.Commands
             .Where(cmd => cmd.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
                           && cmd.Contains("IdentityResources", StringComparison.OrdinalIgnoreCase))
             .ToArray();
-        string[] apiScopeQueries = _factory.ConfigurationCommands.Commands
+        string[] apiScopeQueries = capture.Commands
             .Where(cmd => cmd.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
                           && cmd.Contains("ApiScopes", StringComparison.OrdinalIgnoreCase))
             .ToArray();
@@ -387,7 +361,7 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientPermissionsAsync_M2MWithEmptyScopes_SkipsAllScopeTableQueries()
+    public async Task Should_SkipAllScopeTableQueries_When_UpdateClientPermissionsWithM2MWithEmptyScopes()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedScopesAsync(tag);
@@ -401,7 +375,7 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
             AllowedScopes = new List<string> { $"{tag}.read" }
         });
 
-        _factory.ConfigurationCommands.Reset();
+        var capture = _factory.ConfigurationCommands.BeginCapture();
 
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -414,15 +388,15 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
         });
 
         Assert.DoesNotContain(
-            _factory.ConfigurationCommands.Commands,
+            capture.Commands,
             cmd => cmd.Contains("IdentityResources", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(
-            _factory.ConfigurationCommands.Commands,
+            capture.Commands,
             cmd => cmd.Contains("ApiScopes", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
-    public async Task UpdateClientPermissionsAsync_ScopeLookupIsOrdinalCaseSensitive()
+    public async Task Should_UseOrdinalCaseSensitiveScopeLookup_When_UpdateClientPermissions()
     {
         string tag = Guid.NewGuid().ToString("N");
         await SeedScopesAsync(tag);
@@ -452,7 +426,7 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task UpdateClientPermissionsAsync_InteractiveClientWithoutConfiguredOpenId_ReturnsExactError()
+    public async Task Should_ReturnExactError_When_UpdateClientPermissionsInteractiveClientWithoutConfiguredOpenId()
     {
         using var isolatedFactory = new AdminWebFactory();
         string tag = Guid.NewGuid().ToString("N");
