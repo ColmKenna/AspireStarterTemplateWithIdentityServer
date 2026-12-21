@@ -102,13 +102,13 @@ public sealed class EfRoleAdministrationStore(
         (RoleDeleteOutcome Status, string TargetName, IReadOnlyList<UserId> AffectedUserIds) outcome = (
             Status: RoleDeleteOutcome.RoleNotFound,
             TargetName: roleIdStr,
-            AffectedUserIds: Array.Empty<UserId>());
+            AffectedUserIds: []);
 
         IExecutionStrategy strategy = _dbContext.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () =>
         {
             _dbContext.ChangeTracker.Clear();
-            outcome = (RoleDeleteOutcome.RoleNotFound, roleIdStr, Array.Empty<UserId>());
+            outcome = (RoleDeleteOutcome.RoleNotFound, roleIdStr, []);
 
             IdentityRole? role = await _roleManager.FindByIdAsync(roleIdStr);
             if (role is null) return;
@@ -117,7 +117,7 @@ public sealed class EfRoleAdministrationStore(
 
             if (string.Equals(role.Name, protectedRoleName, StringComparison.OrdinalIgnoreCase))
             {
-                outcome = (RoleDeleteOutcome.ProtectedRoleBlocked, targetName, Array.Empty<UserId>());
+                outcome = (RoleDeleteOutcome.ProtectedRoleBlocked, targetName, []);
                 return;
             }
 
@@ -134,7 +134,7 @@ public sealed class EfRoleAdministrationStore(
             if (!result.Succeeded)
             {
                 await transaction.RollbackAsync(cancellationToken);
-                outcome = (RoleDeleteOutcome.ValidationFailed, targetName, Array.Empty<UserId>());
+                outcome = (RoleDeleteOutcome.ValidationFailed, targetName, []);
                 return;
             }
 
@@ -150,7 +150,7 @@ public sealed class EfRoleAdministrationStore(
                     if (!stampResult.Succeeded)
                     {
                         await transaction.RollbackAsync(cancellationToken);
-                        outcome = (RoleDeleteOutcome.ValidationFailed, targetName, Array.Empty<UserId>());
+                        outcome = (RoleDeleteOutcome.ValidationFailed, targetName, []);
                         return;
                     }
                 }
@@ -163,7 +163,7 @@ public sealed class EfRoleAdministrationStore(
                 await _securityStampCacheInvalidator.InvalidateUserAsync(affectedUserId, cancellationToken);
 
             IReadOnlyList<UserId> affectedUserIds = affectedUserIdStrings.Count == 0
-                ? Array.Empty<UserId>()
+                ? []
                 : affectedUserIdStrings.Select(UserId.Create).ToList();
 
             outcome = (RoleDeleteOutcome.Succeeded, targetName, affectedUserIds);

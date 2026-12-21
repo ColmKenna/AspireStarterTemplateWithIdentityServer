@@ -350,7 +350,7 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
             RequirePkce = true,
             AllowedGrantTypes = new[] { "authorization_code" },
             RedirectUris = new[] { "https://example.test/callback" },
-            ClientSecrets = Array.Empty<Secret>(),
+            ClientSecrets = [],
             AccessTokenLifetime = 3600,
             IdentityTokenLifetime = 300,
             RequireConsent = false,

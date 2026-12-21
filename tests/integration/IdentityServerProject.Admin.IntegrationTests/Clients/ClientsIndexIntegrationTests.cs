@@ -26,7 +26,7 @@ public class ClientsIndexIntegrationTests(AdminPageFactory<IClientListService> f
 
     private static ListResult<ClientListItem> EmptyResult(int pageNumber = 1, int pageSize = 10) => new()
     {
-        Items = Array.Empty<ClientListItem>(),
+        Items = [],
         TotalCount = 0,
         PageNumber = pageNumber,
         PageSize = pageSize

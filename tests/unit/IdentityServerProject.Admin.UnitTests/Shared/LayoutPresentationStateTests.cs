@@ -95,7 +95,7 @@ public class LayoutPresentationStateTests
     [Fact]
     public void Resolve_EmptyTrail_YieldsNothing()
     {
-        Assert.Empty(BreadcrumbTrail.Resolve(Array.Empty<Breadcrumb>()));
+        Assert.Empty(BreadcrumbTrail.Resolve([]));
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public class LayoutPresentationStateTests
     {
         Assert.Equal("Diagnostics - IdentityServer", BreadcrumbTrail.FormatPageTitle(null, title: "Diagnostics"));
         Assert.Equal("Admin Console - IdentityServer", BreadcrumbTrail.FormatPageTitle(null, title: null));
-        Assert.Equal("Admin Console - IdentityServer", BreadcrumbTrail.FormatPageTitle(Array.Empty<Breadcrumb>(), title: "   "));
+        Assert.Equal("Admin Console - IdentityServer", BreadcrumbTrail.FormatPageTitle([], title: "   "));
     }
 
     [Fact]
