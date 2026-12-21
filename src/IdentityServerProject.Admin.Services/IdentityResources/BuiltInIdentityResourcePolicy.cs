@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Duende.IdentityServer.EntityFramework.Entities;
 
 namespace IdentityServerProject.Services.IdentityResources;
@@ -46,11 +47,11 @@ public static class BuiltInIdentityResourcePolicy
     ///     Resource name to the user claims that resource cannot exist without. Keys of this map are
     ///     exactly the names protected by identity, so adding an entry protects a resource outright.
     /// </summary>
-    private static readonly Dictionary<string, string[]> InvariantClaimsByResource =
-        new(StringComparer.OrdinalIgnoreCase)
+    private static readonly FrozenDictionary<string, string[]> InvariantClaimsByResource =
+        new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
         {
             [OpenIdResourceName] = new[] { SubjectClaimType }
-        };
+        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     ///     True when a resource of this name is protocol-mandatory, regardless of whether a row for it

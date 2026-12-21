@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
@@ -61,7 +62,7 @@ public sealed class ReservedClaimTypePolicy
         "auth_time"
     };
 
-    private readonly HashSet<string> _reservedTypes;
+    private readonly FrozenSet<string> _reservedTypes;
 
     public ReservedClaimTypePolicy(IOptions<IdentityOptions> identityOptions)
     {
@@ -71,12 +72,14 @@ public sealed class ReservedClaimTypePolicy
         // EmailClaimType are deliberately excluded: Duende sets the former to "name", which
         // SeedData writes onto every user as an ordinary profile claim, and blocking display
         // claims buys no security while breaking an established convention.
-        _reservedTypes = new HashSet<string>(WellKnownReservedTypes, StringComparer.OrdinalIgnoreCase)
-        {
-            claimsIdentity.RoleClaimType,
-            claimsIdentity.UserIdClaimType,
-            claimsIdentity.SecurityStampClaimType
-        };
+        _reservedTypes = WellKnownReservedTypes
+            .Concat(
+            [
+                claimsIdentity.RoleClaimType,
+                claimsIdentity.UserIdClaimType,
+                claimsIdentity.SecurityStampClaimType
+            ])
+            .ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
         ReservedTypes = _reservedTypes.OrderBy(t => t, StringComparer.OrdinalIgnoreCase).ToList();
     }

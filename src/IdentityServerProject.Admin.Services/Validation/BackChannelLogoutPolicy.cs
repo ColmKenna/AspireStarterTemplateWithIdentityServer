@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+
 namespace IdentityServerProject.Services.Validation;
 
 /// <summary>
@@ -46,7 +48,7 @@ public sealed class BackChannelLogoutPolicy
         requestTimeout: DefaultRequestTimeout,
         connectTimeout: DefaultConnectTimeout);
 
-    private readonly HashSet<string> _allowedHosts;
+    private readonly FrozenSet<string> _allowedHosts;
 
     public BackChannelLogoutPolicy(
         bool requireHttps,
@@ -75,16 +77,12 @@ public sealed class BackChannelLogoutPolicy
             ? resolvedConnectTimeout
             : resolvedRequestTimeout;
 
-        _allowedHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (allowedHosts is not null)
-        {
-            foreach (string host in allowedHosts)
-            {
-                string normalized = NormalizeHost(host);
-                if (normalized.Length > 0)
-                    _allowedHosts.Add(normalized);
-            }
-        }
+        _allowedHosts = allowedHosts is null
+            ? FrozenSet<string>.Empty
+            : allowedHosts
+                .Select(NormalizeHost)
+                .Where(normalized => normalized.Length > 0)
+                .ToFrozenSet(StringComparer.OrdinalIgnoreCase);
     }
 
     public bool RequireHttps { get; }
