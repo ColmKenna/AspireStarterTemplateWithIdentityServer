@@ -1,7 +1,11 @@
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
+using Duende.IdentityServer.EntityFramework.Options;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Services.ApiScopes;
+using IdentityServerProject.Services.AuditLogs;
+using IdentityServerProject.Services.Caching;
+using IdentityServerProject.Services.Scopes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -291,6 +295,77 @@ public class ApiScopeListServiceTests : IClassFixture<AdminWebFactory>
             ApiScopeDeleteResult result = await service.DeleteApiScopeAsync($"missing-scope-{Guid.NewGuid():N}");
 
             Assert.Equal(ApiScopeDeleteResult.NotFound, result);
+        });
+    }
+
+    [Fact]
+    public async Task Should_MatchPrefixOnNameAndDisplayNameAndExcludeMidString_When_GetApiScopesWithFilter()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        ApiScope nameMatch = MakeApiScope(tag, "name-only");
+        nameMatch.Name = $"{tag}-prefix-scope";
+        nameMatch.DisplayName = "Unrelated Scope";
+
+        ApiScope displayMatch = MakeApiScope(tag, "display-only");
+        displayMatch.Name = $"unrelated-{tag}-mid";
+        displayMatch.DisplayName = $"{tag} Prefix Display";
+
+        ApiScope midStringOnly = MakeApiScope(tag, "mid-only");
+        midStringOnly.Name = $"other-{tag}-suffix";
+        midStringOnly.DisplayName = $"Other {tag} Suffix";
+
+        await SeedAsync(new[] { nameMatch, displayMatch, midStringOnly });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiScopeListService service = sp.GetRequiredService<IApiScopeListService>();
+
+            ListResult<ApiScopeListItem> nameResult =
+                await service.GetApiScopesAsync(new ListQuery($"  {tag.ToUpperInvariant()}-PREFIX  ", Pagination.From(1, 10)));
+            Assert.Equal(nameMatch.Name, Assert.Single(nameResult.Items).Name);
+
+            ListResult<ApiScopeListItem> displayResult =
+                await service.GetApiScopesAsync(new ListQuery($"  {tag.ToUpperInvariant()} PREFIX  ", Pagination.From(1, 10)));
+            Assert.Equal(displayMatch.Name, Assert.Single(displayResult.Items).Name);
+
+            ListResult<ApiScopeListItem> midResult =
+                await service.GetApiScopesAsync(new ListQuery(tag, Pagination.From(1, 10)));
+            Assert.Equal(2, midResult.TotalCount);
+            Assert.DoesNotContain(midResult.Items, item => item.Name == midStringOnly.Name);
+        });
+    }
+
+    [Fact]
+    public async Task Should_EmitPrefixLikeWithoutLeadingWildcardAndEscapeWildcards_When_GetApiScopesWithFilter()
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext db = sp.GetRequiredService<ConfigurationDbContext>();
+            await using var connection = SqlitePlanDatabase.Snapshot(db.Database.GetDbConnection());
+            using ServiceProvider storeProvider = new ServiceCollection()
+                .AddSingleton(new ConfigurationStoreOptions())
+                .BuildServiceProvider();
+
+            var capture = new ListQuerySqlCaptureInterceptor();
+            DbContextOptions<ConfigurationDbContext> options = new DbContextOptionsBuilder<ConfigurationDbContext>()
+                .UseApplicationServiceProvider(storeProvider)
+                .UseSqlite(connection)
+                .AddInterceptors(capture)
+                .Options;
+
+            await using var interceptedDb = new ConfigurationDbContext(options);
+            var service = new ApiScopeListService(
+                interceptedDb,
+                sp.GetRequiredService<IScopeUsageService>(),
+                sp.GetRequiredService<IAuditWriter>(),
+                sp.GetRequiredService<IConfigurationStoreCacheInvalidator>());
+
+            await service.GetApiScopesAsync(new ListQuery("  scope%_[]  ", Pagination.From(1, 20)));
+
+            Assert.Equal(2, capture.Commands.Count);
+            ListQuerySqlCaptureInterceptor.AssertAllLikePatternsArePrefixOnly(
+                capture.Commands,
+                expectedPattern: "scope[%][_][[][]]%");
         });
     }
 }

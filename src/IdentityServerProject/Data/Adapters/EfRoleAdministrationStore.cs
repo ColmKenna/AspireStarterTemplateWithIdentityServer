@@ -152,7 +152,7 @@ public sealed class EfRoleAdministrationStore(
         if (string.IsNullOrWhiteSpace(filter)) return query;
 
         string? escaped = LikeExtensions.EscapeLikePattern(filter.Trim().ToUpperInvariant());
-        string pattern = $"%{escaped}%";
+        string pattern = $"{escaped}%";
 
         return query.Where(r => r.NormalizedName != null && EF.Functions.Like(r.NormalizedName, pattern));
     }

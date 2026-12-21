@@ -28,7 +28,7 @@
 
 <div class="panel">
     <div class="panel-toolbar">
-        <partial name="_ListFilter" model='new ListFilterModel("role-filter", "Filter roles", "Search roles...", Model.Filter)' />
+        <partial name="_ListFilter" model='new ListFilterModel("role-filter", "Filter roles", "Starts with role name…", Model.Filter)' />
     </div>
 
     @if (Model.Roles.Items.Count == 0)
