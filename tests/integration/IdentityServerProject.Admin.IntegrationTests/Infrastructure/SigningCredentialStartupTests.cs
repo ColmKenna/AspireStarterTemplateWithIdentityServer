@@ -125,6 +125,19 @@ public sealed class SigningCredentialStartupTests : IDisposable
     }
 
     [Theory]
+    [InlineData("ConnectionStrings:IdentityConfigDb")]
+    [InlineData("ConnectionStrings:IdentityOperationalDb")]
+    public void Should_StopStartupAndNameTheKey_When_IdentityServerStoreConnectionStringMissing(string key)
+    {
+        using var root = new AdminWebFactory();
+        using WebApplicationFactory<Program> factory =
+            root.WithWebHostBuilder(builder => builder.UseSetting(key, ""));
+
+        var error = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+        Assert.Contains(key, error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("IdentityServer:Caching:ClientStoreExpirationSeconds", "0", "IdentityServer:Caching")]
     [InlineData("IdentityServer:BackChannelLogout:TimeoutSeconds", "0", "IdentityServer:BackChannelLogout")]
     [InlineData("IdentityServer:BackChannelLogout:MaxConcurrency", "0", "IdentityServer:BackChannelLogout")]

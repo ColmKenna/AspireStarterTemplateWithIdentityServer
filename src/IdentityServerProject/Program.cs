@@ -134,6 +134,12 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.SlidingExpiration = true;
 });
 
+// Read eagerly so a missing value stops the host here, naming the key, rather than surfacing
+// later as a connection failure against some other server. EF tooling does not need these:
+// the design-time factories under Data/Factories supply their own connection strings.
+string configurationStoreConnectionString = builder.Configuration.Required("ConnectionStrings:IdentityConfigDb");
+string operationalStoreConnectionString = builder.Configuration.Required("ConnectionStrings:IdentityOperationalDb");
+
 string? configuredIssuerUri = builder.Configuration[HostSecurityConfiguration.IssuerUriKey];
 string? issuerUri = HostSecurityConfiguration.ValidateIssuerUri(configuredIssuerUri, requireHttps: false);
 
@@ -159,8 +165,7 @@ IIdentityServerBuilder isBuilder = builder.Services
     .AddConfigurationStore(options =>
     {
         options.ConfigureDbContext = db => db.UseSqlServer(
-            builder.Configuration.GetConnectionString("IdentityConfigDb") ??
-            "Server=(localdb)\\mssqllocaldb;Database=IdentityConfigDb_DesignTime;Trusted_Connection=True;MultipleActiveResultSets=true",
+            configurationStoreConnectionString,
             sql => sql
                 .MigrationsAssembly(typeof(Program).Assembly.FullName)
                 .EnableRetryOnFailure());
@@ -169,8 +174,7 @@ IIdentityServerBuilder isBuilder = builder.Services
     .AddOperationalStore(options =>
     {
         options.ConfigureDbContext = db => db.UseSqlServer(
-            builder.Configuration.GetConnectionString("IdentityOperationalDb") ??
-            "Server=(localdb)\\mssqllocaldb;Database=IdentityOperationalDb_DesignTime;Trusted_Connection=True;MultipleActiveResultSets=true",
+            operationalStoreConnectionString,
             sql => sql
                 .MigrationsAssembly(typeof(Program).Assembly.FullName)
                 .EnableRetryOnFailure());
