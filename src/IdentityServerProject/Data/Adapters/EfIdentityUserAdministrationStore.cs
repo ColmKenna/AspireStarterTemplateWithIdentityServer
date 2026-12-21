@@ -191,22 +191,42 @@ public sealed class EfIdentityUserAdministrationStore(
             () => new RoleAdditionOutcome(RoleAdditionStatus.UserNotFound, userIdValue, null),
             async (user, targetName) =>
             {
-                if (!await _roleManager.RoleExistsAsync(role))
+                IdentityRole? roleEntity = await _roleManager.FindByNameAsync(role);
+                if (roleEntity is null)
                     return new RoleAdditionOutcome(RoleAdditionStatus.RoleNotFound, targetName, null);
 
-                if (await _userManager.IsInRoleAsync(user, role))
+                bool isMember = await _dbContext.UserRoles.AnyAsync(
+                    ur => ur.UserId == user.Id && ur.RoleId == roleEntity.Id, cancellationToken);
+                if (isMember)
                     return new RoleAdditionOutcome(RoleAdditionStatus.AlreadyMember, targetName, null);
 
-                return await ExecuteIdentityTransactionAsync(
-                    async () =>
-                    {
-                        IdentityResult result = await _userManager.AddToRoleAsync(user, role);
-                        return result.Succeeded ? await _userManager.UpdateSecurityStampAsync(user) : result;
-                    },
-                    () => new RoleAdditionOutcome(RoleAdditionStatus.Added, targetName, null),
-                    error => new RoleAdditionOutcome(RoleAdditionStatus.ValidationFailed, targetName, error),
-                    cancellationToken,
-                    onCommitted: () => _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken));
+                try
+                {
+                    return await ExecuteIdentityTransactionAsync(
+                        () =>
+                        {
+                            _dbContext.UserRoles.Add(new IdentityUserRole<string>
+                            {
+                                UserId = user.Id,
+                                RoleId = roleEntity.Id
+                            });
+                            return _userManager.UpdateSecurityStampAsync(user);
+                        },
+                        () => new RoleAdditionOutcome(RoleAdditionStatus.Added, targetName, null),
+                        error => new RoleAdditionOutcome(RoleAdditionStatus.ValidationFailed, targetName, error),
+                        cancellationToken,
+                        onCommitted: () => _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken));
+                }
+                catch (DbUpdateException)
+                {
+                    _dbContext.ChangeTracker.Clear();
+                    bool alreadyMember = await _dbContext.UserRoles.AsNoTracking().AnyAsync(
+                        ur => ur.UserId == user.Id && ur.RoleId == roleEntity.Id, cancellationToken);
+                    if (alreadyMember)
+                        return new RoleAdditionOutcome(RoleAdditionStatus.AlreadyMember, targetName, null);
+
+                    throw;
+                }
             });
     }
 
@@ -222,49 +242,58 @@ public sealed class EfIdentityUserAdministrationStore(
 
         return ExecuteWithRetryAsync(async () =>
         {
-            await using IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable, cancellationToken);
-
             ApplicationUser? user = await _userManager.FindByIdAsync(userIdValue);
             if (user is null)
-            {
-                await transaction.RollbackAsync(cancellationToken);
                 return new RoleRemovalOutcome(RoleRemovalStatus.UserNotFound, userIdValue, false, null);
-            }
 
             string targetName = user.UserName ?? user.Id;
             IdentityRole? roleEntity = await _roleManager.FindByNameAsync(role);
             if (roleEntity is null)
-            {
-                await transaction.RollbackAsync(cancellationToken);
                 return new RoleRemovalOutcome(RoleRemovalStatus.RoleNotFound, targetName, false, null);
+
+            bool isProtectedRole = string.Equals(roleEntity.Name, protectedRoleName, StringComparison.OrdinalIgnoreCase);
+            if (!isProtectedRole)
+            {
+                bool isMember = await _dbContext.UserRoles.AnyAsync(
+                    ur => ur.UserId == user.Id && ur.RoleId == roleEntity.Id, cancellationToken);
+                if (!isMember)
+                    return new RoleRemovalOutcome(RoleRemovalStatus.Succeeded, targetName, false, null);
             }
 
-            bool isMember = await _dbContext.UserRoles.AnyAsync(
-                ur => ur.UserId == user.Id && ur.RoleId == roleEntity.Id, cancellationToken);
-            if (!isMember)
-            {
-                await transaction.CommitAsync(cancellationToken);
-                return new RoleRemovalOutcome(RoleRemovalStatus.Succeeded, targetName, false, null);
-            }
+            await using IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(
+                isProtectedRole ? IsolationLevel.Serializable : IsolationLevel.ReadCommitted,
+                cancellationToken);
 
-            RoleRemovalStatus? blockedStatus = await FindProtectedRoleRemovalBlockAsync(
-                user, roleEntity, protectedRoleName, actingUserIdValue, cancellationToken);
-            if (blockedStatus is not null)
+            if (isProtectedRole)
             {
-                await transaction.RollbackAsync(cancellationToken);
-                return new RoleRemovalOutcome(blockedStatus.Value, targetName, false, null);
+                bool isMember = await _dbContext.UserRoles.AnyAsync(
+                    ur => ur.UserId == user.Id && ur.RoleId == roleEntity.Id, cancellationToken);
+                if (!isMember)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return new RoleRemovalOutcome(RoleRemovalStatus.Succeeded, targetName, false, null);
+                }
+
+                RoleRemovalStatus? blockedStatus = await FindProtectedRoleRemovalBlockAsync(
+                    user, roleEntity, protectedRoleName, actingUserIdValue, cancellationToken);
+                if (blockedStatus is not null)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return new RoleRemovalOutcome(blockedStatus.Value, targetName, false, null);
+                }
             }
 
             IdentityResult result = await _userManager.RemoveFromRoleAsync(user, roleEntity.Name!);
             if (!result.Succeeded)
             {
                 await transaction.RollbackAsync(cancellationToken);
+                _dbContext.ChangeTracker.Clear();
                 return new RoleRemovalOutcome(RoleRemovalStatus.ValidationFailed, targetName, false,
                     FormatIdentityErrors(result));
             }
 
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            if (_dbContext.ChangeTracker.HasChanges())
+                await _dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             await _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken);
             return new RoleRemovalOutcome(RoleRemovalStatus.Succeeded, targetName, true, null);
@@ -499,10 +528,12 @@ public sealed class EfIdentityUserAdministrationStore(
         if (!result.Succeeded)
         {
             await transaction.RollbackAsync(cancellationToken);
+            _dbContext.ChangeTracker.Clear();
             return onFailure(FormatIdentityErrors(result));
         }
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        if (_dbContext.ChangeTracker.HasChanges())
+            await _dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         if (onCommitted is not null)
             await onCommitted();
