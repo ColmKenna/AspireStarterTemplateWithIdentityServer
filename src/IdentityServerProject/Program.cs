@@ -312,7 +312,7 @@ await DevelopmentSeeder.SeedIfDevelopmentAsync(app.Environment, async () =>
     string sysAdminPassword = app.Configuration.Required("Seed:SysAdminPassword");
     string testUserPassword = app.Configuration.Required("Seed:TestUserPassword");
 
-    var seedClients = new List<SeedClientSpec>();
+    List<SeedClientSpec> seedClients = [];
 
     void TryAddSeedClient(string clientId, string displayName, string uriKey, string secretKey)
     {

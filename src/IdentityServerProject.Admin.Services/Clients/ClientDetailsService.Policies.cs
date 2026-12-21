@@ -21,23 +21,23 @@ public sealed partial class ClientDetailsService
         if (string.IsNullOrWhiteSpace(preset))
             return (false, null);
 
-        (bool expectedPkce, bool expectedSecret, string[] expectedGrantTypes) = preset switch
+        (bool Pkce, bool Secret, string[] GrantTypes) expected = preset switch
         {
-            ClientPresetIds.MachineToMachine => (false, true, new[] { GrantTypeClientCredentials }),
-            ClientPresetIds.SpaNoBff => (true, false, new[] { GrantTypeAuthorizationCode }),
-            _ => (true, true, new[] { GrantTypeAuthorizationCode })
+            ClientPresetIds.MachineToMachine => (false, true, [GrantTypeClientCredentials]),
+            ClientPresetIds.SpaNoBff => (true, false, [GrantTypeAuthorizationCode]),
+            _ => (true, true, [GrantTypeAuthorizationCode])
         };
 
-        var mismatches = new List<string>();
-        if (entity.RequirePkce != expectedPkce)
+        List<string> mismatches = [];
+        if (entity.RequirePkce != expected.Pkce)
             mismatches.Add(
-                $"PKCE is {(entity.RequirePkce ? "required" : "optional")}, preset '{preset}' expects {(expectedPkce ? "required" : "optional")}");
+                $"PKCE is {(entity.RequirePkce ? "required" : "optional")}, preset '{preset}' expects {(expected.Pkce ? "required" : "optional")}");
 
-        if (entity.RequireClientSecret != expectedSecret)
+        if (entity.RequireClientSecret != expected.Secret)
             mismatches.Add(
-                $"Client secret is {(entity.RequireClientSecret ? "required" : "not required")}, preset '{preset}' expects {(expectedSecret ? "required" : "not required")}");
+                $"Client secret is {(entity.RequireClientSecret ? "required" : "not required")}, preset '{preset}' expects {(expected.Secret ? "required" : "not required")}");
 
-        var expectedSorted = expectedGrantTypes.OrderBy(g => g, StringComparer.Ordinal).ToList();
+        var expectedSorted = expected.GrantTypes.OrderBy(g => g, StringComparer.Ordinal).ToList();
         if (!currentGrantTypes.SequenceEqual(expectedSorted, StringComparer.Ordinal))
             mismatches.Add(
                 $"Grant types are [{string.Join(", ", currentGrantTypes)}], preset '{preset}' expects [{string.Join(", ", expectedSorted)}]");

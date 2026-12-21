@@ -37,7 +37,7 @@ public sealed class IndexModel(IDiagnosticsService diagnosticsService) : PageMod
     {
         DiagnosticsModel diagnostics = await _diagnosticsService.GetDashboardDiagnosticsAsync(cancellationToken);
 
-        var issues = new List<string>();
+        List<string> issues = [];
 
         foreach (StoreHealthStatus store in diagnostics.StoreHealth.Where(s => !s.IsHealthy))
             issues.Add($"{store.Name} store is degraded: {store.Detail ?? "connection unhealthy"}.");

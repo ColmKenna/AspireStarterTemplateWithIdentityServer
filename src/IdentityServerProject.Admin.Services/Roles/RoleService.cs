@@ -142,7 +142,7 @@ public sealed class RoleService(
                 {
                     if (!clientIdsBySubject.TryGetValue(pair.SubjectId!, out List<string>? clients))
                     {
-                        clients = new List<string>();
+                        clients = [];
                         clientIdsBySubject[pair.SubjectId!] = clients;
                     }
 

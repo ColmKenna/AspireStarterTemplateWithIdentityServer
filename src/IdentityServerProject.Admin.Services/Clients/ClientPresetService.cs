@@ -2,8 +2,8 @@ namespace IdentityServerProject.Services.Clients;
 
 public sealed class ClientPresetService : IClientPresetService
 {
-    private static readonly List<ClientPreset> Presets = new()
-    {
+    private static readonly List<ClientPreset> Presets =
+    [
         new ClientPreset(
             ClientPresetIds.Web,
             "Web Application",
@@ -43,7 +43,7 @@ public sealed class ClientPresetService : IClientPresetService
             true,
             ["client_credentials"],
             [])
-    };
+    ];
 
     public IReadOnlyList<ClientPreset> GetAvailablePresets() => Presets;
 
