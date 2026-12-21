@@ -8,26 +8,12 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace IdentityServerProject.Pages.Admin.Apis;
 
-public sealed class EditorModel : PageModel
+public sealed class EditorModel(
+    IApiResourceEditorService apiResourceEditorService,
+    ISecretRevealService secretRevealService) : PageModel
 {
-    private readonly IApiResourceEditorService _apiResourceEditorService;
-    private readonly ISecretRevealService _secretRevealService;
-
-    // Retained for direct handler tests; runtime activation is pinned to the DI constructor
-    // below so a deployed app can never silently omit the reveal service.
-    public EditorModel(IApiResourceEditorService apiResourceEditorService)
-        : this(apiResourceEditorService, UnconfiguredSecretRevealService.Instance)
-    {
-    }
-
-    [ActivatorUtilitiesConstructor]
-    public EditorModel(
-        IApiResourceEditorService apiResourceEditorService,
-        ISecretRevealService secretRevealService)
-    {
-        _apiResourceEditorService = apiResourceEditorService;
-        _secretRevealService = secretRevealService;
-    }
+    private readonly IApiResourceEditorService _apiResourceEditorService = apiResourceEditorService;
+    private readonly ISecretRevealService _secretRevealService = secretRevealService;
 
     [BindProperty(SupportsGet = true)] public string? Name { get; set; }
 
@@ -399,22 +385,5 @@ public sealed class EditorModel : PageModel
     {
         [StringLength(ValidationConstants.MaxClaimTypeLength)]
         public string ClaimType { get; set; } = string.Empty;
-    }
-
-    private sealed class UnconfiguredSecretRevealService : ISecretRevealService
-    {
-        public static UnconfiguredSecretRevealService Instance { get; } = new();
-
-        public Task<SecretRevealTicket> IssueAsync(
-            SecretRevealTarget target,
-            string plaintext,
-            CancellationToken cancellationToken = default) =>
-            throw new InvalidOperationException("The secret reveal service is not configured.");
-
-        public Task<SecretRevealConsumeResult> ConsumeAsync(
-            SecretRevealTarget target,
-            SecretRevealHandle handle,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(SecretRevealConsumeResult.Unavailable());
     }
 }

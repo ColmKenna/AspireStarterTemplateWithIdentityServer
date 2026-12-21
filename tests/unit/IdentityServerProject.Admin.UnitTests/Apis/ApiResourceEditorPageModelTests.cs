@@ -27,13 +27,20 @@ public class ApiResourceEditorPageModelTests
         Claims = new List<string>()
     };
 
+    private static EditorModel CreateModel(
+        IApiResourceEditorService apiResourceEditorService,
+        ISecretRevealService? secretRevealService = null) =>
+        new(apiResourceEditorService, secretRevealService ?? Mock.Of<ISecretRevealService>());
+
     // ---------- OnGetAsync ----------
 
     [Fact]
     public async Task Should_ReturnEmptyCreateModeEditorOnBasicsTab_When_OnGetWithNoName()
     {
         var mock = new Mock<IApiResourceEditorService>();
-        var model = new EditorModel(mock.Object) { Name = null, Tab = "secrets" };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = null;
+        model.Tab = "secrets";
 
         IActionResult result = await model.OnGetAsync(CancellationToken.None);
 
@@ -51,7 +58,8 @@ public class ApiResourceEditorPageModelTests
         mock.Setup(s => s.GetForEditAsync(ScopeName.Create("sales.api"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(editor);
 
-        var model = new EditorModel(mock.Object) { Name = "sales.api" };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "sales.api";
 
         IActionResult result = await model.OnGetAsync(CancellationToken.None);
 
@@ -67,7 +75,8 @@ public class ApiResourceEditorPageModelTests
         mock.Setup(s => s.GetForEditAsync(ScopeName.Create("missing"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(default(ApiResourceEditorModel));
 
-        var model = new EditorModel(mock.Object) { Name = "missing" };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "missing";
 
         IActionResult result = await model.OnGetAsync(CancellationToken.None);
 
@@ -88,7 +97,9 @@ public class ApiResourceEditorPageModelTests
             .ReturnsAsync(editor);
         mock.Setup(s => s.GetAllApiScopeNamesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<string>());
 
-        var model = new EditorModel(mock.Object) { Name = "sales.api", Tab = requestedTab! };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "sales.api";
+        model.Tab = requestedTab!;
 
         await model.OnGetAsync(CancellationToken.None);
 
@@ -104,11 +115,9 @@ public class ApiResourceEditorPageModelTests
         mock.Setup(s => s.SaveBasicsAsync(It.IsAny<SaveApiResourceBasicsCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(SaveApiResourceBasicsResult.SucceededResult());
 
-        var model = new EditorModel(mock.Object)
-        {
-            Name = null,
-            Basics = new EditorModel.BasicsInputModel { Name = "new.api" }
-        };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = null;
+        model.Basics = new EditorModel.BasicsInputModel { Name = "new.api" };
 
         IActionResult result = await model.OnPostSaveBasicsAsync(CancellationToken.None);
 
@@ -128,11 +137,9 @@ public class ApiResourceEditorPageModelTests
             .ReturnsAsync(SaveApiResourceBasicsResult.ConflictResult("Basics.Name",
                 "An API resource named 'taken.api' already exists."));
 
-        var model = new EditorModel(mock.Object)
-        {
-            Name = "original.api",
-            Basics = new EditorModel.BasicsInputModel { Name = "taken.api" }
-        };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "original.api";
+        model.Basics = new EditorModel.BasicsInputModel { Name = "taken.api" };
 
         IActionResult result = await model.OnPostSaveBasicsAsync(CancellationToken.None);
 
@@ -148,11 +155,9 @@ public class ApiResourceEditorPageModelTests
         mock.Setup(s => s.SaveBasicsAsync(It.IsAny<SaveApiResourceBasicsCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(SaveApiResourceBasicsResult.NotFoundResult());
 
-        var model = new EditorModel(mock.Object)
-        {
-            Name = "gone.api",
-            Basics = new EditorModel.BasicsInputModel { Name = "gone.api" }
-        };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "gone.api";
+        model.Basics = new EditorModel.BasicsInputModel { Name = "gone.api" };
 
         IActionResult result = await model.OnPostSaveBasicsAsync(CancellationToken.None);
 
@@ -176,11 +181,9 @@ public class ApiResourceEditorPageModelTests
             .ReturnsAsync(new SecretRevealTicket(SecretRevealHandle.Create("opaque-handle"),
                 DateTimeOffset.UtcNow.AddMinutes(5)));
 
-        var model = new EditorModel(mock.Object, reveals.Object)
-        {
-            Name = "sales.api",
-            Secret = new EditorModel.SecretInputModel { Description = "desc" }
-        };
+        EditorModel model = CreateModel(mock.Object, reveals.Object);
+        model.Name = "sales.api";
+        model.Secret = new EditorModel.SecretInputModel { Description = "desc" };
 
         IActionResult result = await model.OnPostAddSecretAsync(CancellationToken.None);
 
@@ -197,7 +200,8 @@ public class ApiResourceEditorPageModelTests
         mock.Setup(s => s.AddSecretAsync(It.IsAny<AddApiResourceSecretCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ApiResourceAddSecretResult.NotFound);
 
-        var model = new EditorModel(mock.Object) { Name = "missing" };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "missing";
 
         IActionResult result = await model.OnPostAddSecretAsync(CancellationToken.None);
 
@@ -213,7 +217,8 @@ public class ApiResourceEditorPageModelTests
         mock.Setup(s => s.DeleteAsync(ScopeName.Create("sales.api"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(AdminMutationResult.Success());
 
-        var model = new EditorModel(mock.Object) { Name = "sales.api" };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "sales.api";
 
         IActionResult result = await model.OnPostDeleteAsync("DELETE", CancellationToken.None);
 
@@ -228,7 +233,8 @@ public class ApiResourceEditorPageModelTests
         mock.Setup(s => s.DeleteAsync(ScopeName.Create("missing"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(AdminMutationResult.NotFoundResult());
 
-        var model = new EditorModel(mock.Object) { Name = "missing" };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "missing";
 
         IActionResult result = await model.OnPostDeleteAsync("DELETE", CancellationToken.None);
 
@@ -244,7 +250,8 @@ public class ApiResourceEditorPageModelTests
         mock.Setup(s => s.SetEnabledAsync(ScopeName.Create("sales.api"), false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(AdminMutationResult.Success());
 
-        var model = new EditorModel(mock.Object) { Name = "sales.api" };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "sales.api";
 
         IActionResult result = await model.OnPostDisableAsync("DISABLE", CancellationToken.None);
 
@@ -256,7 +263,8 @@ public class ApiResourceEditorPageModelTests
     public async Task Should_RedirectWithoutDeleting_When_OnPostDeleteInvalidConfirmation()
     {
         var mock = new Mock<IApiResourceEditorService>();
-        var model = new EditorModel(mock.Object) { Name = "sales.api" };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "sales.api";
 
         IActionResult result = await model.OnPostDeleteAsync("delete", CancellationToken.None);
 
@@ -273,7 +281,8 @@ public class ApiResourceEditorPageModelTests
         mock.Setup(s => s.SetEnabledAsync(ScopeName.Create("missing"), true, It.IsAny<CancellationToken>()))
             .ReturnsAsync(AdminMutationResult.NotFoundResult());
 
-        var model = new EditorModel(mock.Object) { Name = "missing" };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "missing";
 
         IActionResult result = await model.OnPostEnableAsync(CancellationToken.None);
 
@@ -290,11 +299,9 @@ public class ApiResourceEditorPageModelTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(AdminMutationResult.Success());
 
-        var model = new EditorModel(mock.Object)
-        {
-            Name = "sales.api",
-            AttachScope = new EditorModel.AttachScopeInputModel { ScopeName = "sales.read" }
-        };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "sales.api";
+        model.AttachScope = new EditorModel.AttachScopeInputModel { ScopeName = "sales.read" };
 
         IActionResult result = await model.OnPostAttachScopeAsync(CancellationToken.None);
 
@@ -310,7 +317,8 @@ public class ApiResourceEditorPageModelTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(AdminMutationResult.NotFoundResult());
 
-        var model = new EditorModel(mock.Object) { Name = "sales.api" };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "sales.api";
 
         IActionResult result = await model.OnPostDetachScopeAsync("sales.read", CancellationToken.None);
 
@@ -324,11 +332,9 @@ public class ApiResourceEditorPageModelTests
         mock.Setup(s => s.AddClaimAsync(It.IsAny<AddApiResourceClaimCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(AdminMutationResult.Success());
 
-        var model = new EditorModel(mock.Object)
-        {
-            Name = "sales.api",
-            Claim = new EditorModel.ClaimInputModel { ClaimType = "department" }
-        };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "sales.api";
+        model.Claim = new EditorModel.ClaimInputModel { ClaimType = "department" };
 
         IActionResult result = await model.OnPostAddClaimAsync(CancellationToken.None);
 
@@ -349,7 +355,9 @@ public class ApiResourceEditorPageModelTests
             .ReturnsAsync(editor);
         mock.Setup(s => s.GetAllApiScopeNamesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<string>());
 
-        var model = new EditorModel(mock.Object) { Name = "sales.api", Tab = "basics" };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "sales.api";
+        model.Tab = "basics";
 
         IActionResult result = await model.OnPostRemoveClaimAsync("sub", CancellationToken.None);
 
@@ -371,7 +379,8 @@ public class ApiResourceEditorPageModelTests
             .ReturnsAsync(editor);
         mock.Setup(s => s.GetAllApiScopeNamesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<string>());
 
-        var model = new EditorModel(mock.Object) { Name = "sales.api" };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "sales.api";
 
         IActionResult result = await model.OnPostRevokeSecretAsync(17, "REVOKE", CancellationToken.None);
 
@@ -388,7 +397,9 @@ public class ApiResourceEditorPageModelTests
         var service = new Mock<IApiResourceEditorService>();
         service.Setup(s => s.GetForEditAsync(ScopeName.Create("sales.api"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(editor);
-        var model = new EditorModel(service.Object) { Name = "sales.api", Tab = "secrets" };
+        EditorModel model = CreateModel(service.Object);
+        model.Name = "sales.api";
+        model.Tab = "secrets";
         model.ModelState.AddModelError("Basics.Name", "Invalid name");
 
         Assert.IsType<PageResult>(await model.OnPostSaveBasicsAsync());
@@ -409,12 +420,10 @@ public class ApiResourceEditorPageModelTests
         mock.Setup(s => s.SaveBasicsAsync(It.IsAny<SaveApiResourceBasicsCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(SaveApiResourceBasicsResult.ValidationFailure("Basics.Name", "The Name field is required."));
 
-        var model = new EditorModel(mock.Object)
-        {
-            Name = "sales.api",
-            Tab = "secrets",
-            Basics = new EditorModel.BasicsInputModel { Name = string.Empty }
-        };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "sales.api";
+        model.Tab = "secrets";
+        model.Basics = new EditorModel.BasicsInputModel { Name = string.Empty };
 
         IActionResult result = await model.OnPostSaveBasicsAsync(CancellationToken.None);
 
@@ -439,11 +448,9 @@ public class ApiResourceEditorPageModelTests
         mock.Setup(s => s.SaveBasicsAsync(It.IsAny<SaveApiResourceBasicsCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(SaveApiResourceBasicsResult.ValidationFailure(validationErrors));
 
-        var model = new EditorModel(mock.Object)
-        {
-            Name = "sales.api",
-            Basics = new EditorModel.BasicsInputModel { Name = string.Empty }
-        };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "sales.api";
+        model.Basics = new EditorModel.BasicsInputModel { Name = string.Empty };
 
         IActionResult result = await model.OnPostSaveBasicsAsync(CancellationToken.None);
 
@@ -468,11 +475,9 @@ public class ApiResourceEditorPageModelTests
             .ReturnsAsync(AdminMutationResult.ConflictResult("CreateScope.ScopeName",
                 "A scope named 'taken.scope' already exists."));
 
-        var model = new EditorModel(mock.Object)
-        {
-            Name = "sales.api",
-            CreateScope = new EditorModel.CreateScopeInputModel { ScopeName = "taken.scope" }
-        };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "sales.api";
+        model.CreateScope = new EditorModel.CreateScopeInputModel { ScopeName = "taken.scope" };
 
         IActionResult result = await model.OnPostCreateScopeAsync(CancellationToken.None);
 
@@ -488,11 +493,9 @@ public class ApiResourceEditorPageModelTests
         mock.Setup(s => s.CreateScopeAsync(It.IsAny<CreateApiResourceScopeCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(AdminMutationResult.NotFoundResult());
 
-        var model = new EditorModel(mock.Object)
-        {
-            Name = "missing",
-            CreateScope = new EditorModel.CreateScopeInputModel { ScopeName = "new.scope" }
-        };
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "missing";
+        model.CreateScope = new EditorModel.CreateScopeInputModel { ScopeName = "new.scope" };
 
         IActionResult result = await model.OnPostCreateScopeAsync(CancellationToken.None);
 
@@ -508,7 +511,7 @@ public class ApiResourceEditorPageModelTests
     public async Task Should_RejectMissingNameBeforeCallingService_When_ExistingResourceActions(string action)
     {
         var service = new Mock<IApiResourceEditorService>(MockBehavior.Strict);
-        var model = new EditorModel(service.Object);
+        EditorModel model = CreateModel(service.Object);
         var result = action switch
         {
             "add" => await model.OnPostAddSecretAsync(),
@@ -528,7 +531,8 @@ public class ApiResourceEditorPageModelTests
     public async Task Should_RejectIncorrectConfirmation_When_DestructiveActions(string action, string expected, string tab)
     {
         var service = new Mock<IApiResourceEditorService>(MockBehavior.Strict);
-        var model = new EditorModel(service.Object) { Name = "sales.api" };
+        EditorModel model = CreateModel(service.Object);
+        model.Name = "sales.api";
         var result = action == "disable" ? await model.OnPostDisableAsync(action)
             : await model.OnPostRevokeSecretAsync(1, action);
         Assert.Equal(tab, Assert.IsType<RedirectToPageResult>(result).RouteValues!["tab"]);
@@ -544,7 +548,8 @@ public class ApiResourceEditorPageModelTests
         var service = new Mock<IApiResourceEditorService>(MockBehavior.Strict);
         service.Setup(s => s.SetEnabledAsync(ScopeName.Create("removed"), enable, default))
             .ReturnsAsync(AdminMutationResult.NotFoundResult());
-        var model = new EditorModel(service.Object) { Name = "removed" };
+        EditorModel model = CreateModel(service.Object);
+        model.Name = "removed";
         var result = enable ? await model.OnPostEnableAsync() : await model.OnPostDisableAsync("DISABLE");
         Assert.IsType<NotFoundResult>(result);
     }
@@ -557,7 +562,8 @@ public class ApiResourceEditorPageModelTests
         var service = new Mock<IApiResourceEditorService>(MockBehavior.Strict);
         service.Setup(s => s.RevokeSecretAsync(ScopeName.Create("sales.api"), 42, default))
             .ReturnsAsync(exists ? AdminMutationResult.Success() : AdminMutationResult.NotFoundResult());
-        var model = new EditorModel(service.Object) { Name = "sales.api" };
+        EditorModel model = CreateModel(service.Object);
+        model.Name = "sales.api";
         var result = await model.OnPostRevokeSecretAsync(42, "REVOKE");
         if (exists) Assert.Equal("secrets", Assert.IsType<RedirectToPageResult>(result).RouteValues!["tab"]);
         else Assert.IsType<NotFoundResult>(result);
