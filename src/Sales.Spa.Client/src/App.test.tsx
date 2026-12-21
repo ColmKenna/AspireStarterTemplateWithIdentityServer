@@ -1,13 +1,16 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import {
+  ApiError,
   type BffUser,
   type CatalogItem,
   type OrderSummary,
+  createOrder,
   fetchBffUser,
   getCatalogItems,
-  getOrders
+  getOrders,
+  parseApiError
 } from './api/bffClient';
 
 function createDeferred<T>() {
@@ -205,9 +208,16 @@ describe('App startup loading', () => {
 
     render(<App />);
 
+    const persistentAlert = screen.getByRole('alert');
+    expect(persistentAlert.className).toBe('visually-hidden');
+    expect(persistentAlert.getAttribute('aria-atomic')).toBe('true');
+
     await screen.findByText('$59.98');
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('/api/v1/catalog/items');
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('/api/v1/catalog/items');
+    });
+    expect(screen.getByRole('alert')).toBe(persistentAlert);
+    expect(persistentAlert.className).toBe('alert-error');
   });
 
   it('renders catalog and error alert when orders request fails', async () => {
@@ -222,8 +232,9 @@ describe('App startup loading', () => {
     render(<App />);
 
     await screen.findByText('SKU-100');
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('/api/v1/orders');
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('/api/v1/orders');
+    });
   });
 
   it('aborts in-flight startup requests on unmount without surfacing an error', async () => {
@@ -295,5 +306,230 @@ describe('bffClient request contracts', () => {
     const ordersInit = fetchMock.mock.calls[2]?.[1];
     expect(ordersInit?.signal).toBe(controller.signal);
     expect(new Headers(ordersInit?.headers).get('X-CSRF')).toBe('1');
+  });
+
+  it('parses RFC 9457 Problem Details and normalizes field error keys case-insensitively', async () => {
+    const response = jsonResponse(
+      {
+        type: 'https://tools.ietf.org/html/rfc9110#section-15.5.1',
+        title: 'One or more validation errors occurred.',
+        status: 400,
+        errors: {
+          CatalogItemId: ["Catalog item 'missing' was not found."],
+          Quantity: ['Quantity must be between 1 and 1000.']
+        }
+      },
+      400
+    );
+
+    const apiError = await parseApiError(response, '/api/v1/orders');
+
+    expect(apiError).toBeInstanceOf(ApiError);
+    expect(apiError.status).toBe(400);
+    expect(apiError.title).toBe('One or more validation errors occurred.');
+    expect(apiError.detail).toBeNull();
+    expect(apiError.message).toBe('One or more validation errors occurred.');
+    expect(apiError.fieldErrors).toEqual({
+      catalogItemId: ["Catalog item 'missing' was not found."],
+      quantity: ['Quantity must be between 1 and 1000.']
+    });
+  });
+
+  it('falls back to HTTP status message for non-JSON and non-Problem-Details error bodies', async () => {
+    const htmlResponse = new Response('<html><body>502 Bad Gateway</body></html>', {
+      status: 502,
+      headers: { 'Content-Type': 'text/html' }
+    });
+    const htmlError = await parseApiError(htmlResponse, '/api/v1/orders');
+    expect(htmlError).toBeInstanceOf(ApiError);
+    expect(htmlError.status).toBe(502);
+    expect(htmlError.message).toBe('API request to /api/v1/orders failed (HTTP 502).');
+    expect(htmlError.fieldErrors).toEqual({});
+
+    const plainJsonResponse = jsonResponse({ error: 'boom' }, 500);
+    const plainJsonError = await parseApiError(plainJsonResponse, '/api/v1/orders');
+    expect(plainJsonError.message).toBe('API request to /api/v1/orders failed (HTTP 500).');
+    expect(plainJsonError.fieldErrors).toEqual({});
+  });
+
+  it('throws ApiError from createOrder on HTTP 400 validation problem', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        {
+          title: 'One or more validation errors occurred.',
+          detail: 'Please check your order input.',
+          errors: {
+            QUANTITY: ['Quantity must be between 1 and 1000.']
+          }
+        },
+        400
+      )
+    );
+
+    await expect(createOrder('item-1', 0)).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 400,
+      title: 'One or more validation errors occurred.',
+      detail: 'Please check your order input.',
+      message: 'Please check your order input.',
+      fieldErrors: {
+        quantity: ['Quantity must be between 1 and 1000.']
+      }
+    });
+  });
+});
+
+describe('Order form validation and alerts', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  async function renderSignedInApp(options?: {
+    catalog?: CatalogItem[];
+    onCreateOrder?: () => Promise<Response> | Response;
+  }) {
+    const catalog = options?.catalog ?? sampleCatalog;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/bff/user') return jsonResponse(authenticatedUser);
+      if (url === '/api/v1/catalog/items') return jsonResponse(catalog);
+      if (url === '/api/v1/orders?limit=50') return jsonResponse(sampleOrders);
+      if (url === '/api/v1/orders' && init?.method === 'POST') {
+        if (options?.onCreateOrder) {
+          return options.onCreateOrder();
+        }
+        return jsonResponse(sampleOrders[0], 201);
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    render(<App />);
+    await screen.findByLabelText('Catalog Item');
+    if (catalog.length > 0) {
+      await screen.findByText('SKU-100');
+    } else {
+      await screen.findByText('No catalog items available.');
+    }
+  }
+
+  it('validates empty catalog selection, sets ARIA error attributes, moves focus, and clears on change', async () => {
+    await renderSignedInApp({ catalog: sampleCatalog });
+
+    const select = screen.getByLabelText('Catalog Item') as HTMLSelectElement;
+    expect(select.required).toBe(true);
+    expect(select.getAttribute('aria-required')).toBe('true');
+
+    fireEvent.change(select, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Order' }));
+
+    const inlineError = document.getElementById('catalog-select-error');
+    expect(inlineError?.textContent).toContain('Select a catalog item');
+    expect(select.getAttribute('aria-invalid')).toBe('true');
+    expect(select.getAttribute('aria-describedby')).toBe('catalog-select-error');
+    expect(document.activeElement).toBe(select);
+
+    // Did not POST to /api/v1/orders
+    expect(
+      fetchMock.mock.calls.some(([url, init]) => String(url) === '/api/v1/orders' && init?.method === 'POST')
+    ).toBe(false);
+
+    // Clearing the error on edit
+    fireEvent.change(select, { target: { value: 'item-2' } });
+    expect(document.getElementById('catalog-select-error')).toBeNull();
+    expect(select.getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('keeps cleared quantity empty and validates cleared or out-of-range quantities', async () => {
+    await renderSignedInApp({ catalog: sampleCatalog });
+
+    const qtyInput = screen.getByLabelText('Quantity') as HTMLInputElement;
+    expect(qtyInput.required).toBe(true);
+    expect(qtyInput.getAttribute('aria-required')).toBe('true');
+
+    // Clearing input stays empty instead of coercing to 0
+    fireEvent.change(qtyInput, { target: { value: '' } });
+    expect(qtyInput.value).toBe('');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create Order' }));
+
+    const clearedError = document.getElementById('qty-input-error');
+    expect(clearedError?.textContent).toContain('Enter a quantity between 1 and 1000');
+    expect(qtyInput.getAttribute('aria-invalid')).toBe('true');
+    expect(qtyInput.getAttribute('aria-describedby')).toBe('qty-input-error');
+    expect(document.activeElement).toBe(qtyInput);
+
+    // Out-of-range value
+    fireEvent.change(qtyInput, { target: { value: '1001' } });
+    expect(document.getElementById('qty-input-error')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create Order' }));
+    const rangeError = document.getElementById('qty-input-error');
+    expect(rangeError?.textContent).toContain('Quantity must be a whole number between 1 and 1000');
+    expect(document.activeElement).toBe(qtyInput);
+
+    // Fractional value
+    fireEvent.change(qtyInput, { target: { value: '2.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Order' }));
+    expect(document.getElementById('qty-input-error')?.textContent).toContain('whole number');
+  });
+
+  it('maps HTTP 400 Problem Details field errors to inline field errors and focuses first invalid field', async () => {
+    await renderSignedInApp({
+      catalog: sampleCatalog,
+      onCreateOrder: () =>
+        jsonResponse(
+          {
+            title: 'One or more validation errors occurred.',
+            status: 400,
+            errors: {
+              CatalogItemId: ["Catalog item 'item-1' was not found."]
+            }
+          },
+          400
+        )
+    });
+
+    const select = screen.getByLabelText('Catalog Item') as HTMLSelectElement;
+    fireEvent.click(screen.getByRole('button', { name: 'Create Order' }));
+
+    await waitFor(() => {
+      expect(document.getElementById('catalog-select-error')?.textContent).toBe(
+        "Catalog item 'item-1' was not found."
+      );
+    });
+
+    expect(select.getAttribute('aria-invalid')).toBe('true');
+    expect(select.getAttribute('aria-describedby')).toBe('catalog-select-error');
+    expect(document.activeElement).toBe(select);
+    expect(screen.getByText('One or more validation errors occurred.')).toBeTruthy();
+  });
+
+  it('shows fallback message in order error summary and focuses summary for non-Problem-Details failures', async () => {
+    await renderSignedInApp({
+      catalog: sampleCatalog,
+      onCreateOrder: () =>
+        new Response('<html><body>Bad Gateway</body></html>', {
+          status: 502,
+          headers: { 'Content-Type': 'text/html' }
+        })
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create Order' }));
+
+    const summaryText = await screen.findByText(
+      'API request to /api/v1/orders failed (HTTP 502).'
+    );
+    const summaryContainer = summaryText.closest('.order-error-summary') as HTMLElement;
+    expect(summaryContainer).toBeTruthy();
+    expect(summaryContainer.getAttribute('tabindex')).toBe('-1');
+    expect(document.activeElement).toBe(summaryContainer);
   });
 });

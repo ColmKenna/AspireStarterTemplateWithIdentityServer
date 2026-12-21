@@ -47,6 +47,103 @@ export async function fetchBffUser(signal?: AbortSignal): Promise<BffUser> {
   return (await response.json()) as BffUser;
 }
 
+export type ApiFieldErrors = Record<string, string[]>;
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly title: string | null;
+  readonly detail: string | null;
+  readonly fieldErrors: ApiFieldErrors;
+
+  constructor(
+    message: string,
+    status: number,
+    title: string | null = null,
+    detail: string | null = null,
+    fieldErrors: ApiFieldErrors = {}
+  ) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.title = title;
+    this.detail = detail;
+    this.fieldErrors = fieldErrors;
+  }
+}
+
+function normalizeFieldErrorKey(key: string): string {
+  const trimmed = key.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === 'catalogitemid') return 'catalogItemId';
+  if (lower === 'quantity') return 'quantity';
+  return trimmed;
+}
+
+function readNonEmptyString(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+export async function parseApiError(response: Response, path: string): Promise<ApiError> {
+  const fallbackMessage = `API request to ${path} failed (HTTP ${response.status}).`;
+
+  let text = '';
+  try {
+    text = await response.text();
+  } catch {
+    return new ApiError(fallbackMessage, response.status);
+  }
+
+  if (!text.trim()) {
+    return new ApiError(fallbackMessage, response.status);
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return new ApiError(fallbackMessage, response.status);
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return new ApiError(fallbackMessage, response.status);
+  }
+
+  const body = parsed as Record<string, unknown>;
+  const title = readNonEmptyString(body.title);
+  const detail = readNonEmptyString(body.detail);
+  const fieldErrors: ApiFieldErrors = {};
+
+  if (body.errors && typeof body.errors === 'object' && !Array.isArray(body.errors)) {
+    for (const [rawKey, rawValue] of Object.entries(body.errors as Record<string, unknown>)) {
+      const normalizedKey = normalizeFieldErrorKey(rawKey);
+      if (!normalizedKey) continue;
+
+      const messages: string[] = [];
+      if (Array.isArray(rawValue)) {
+        for (const entry of rawValue) {
+          const msg = readNonEmptyString(entry);
+          if (msg) messages.push(msg);
+        }
+      } else {
+        const msg = readNonEmptyString(rawValue);
+        if (msg) messages.push(msg);
+      }
+
+      if (messages.length > 0) {
+        const existing = fieldErrors[normalizedKey] ?? [];
+        fieldErrors[normalizedKey] = [...existing, ...messages];
+      }
+    }
+  }
+
+  const firstFieldMessage = Object.values(fieldErrors).flat()[0] ?? null;
+  const message = detail ?? title ?? firstFieldMessage ?? fallbackMessage;
+
+  return new ApiError(message, response.status, title, detail, fieldErrors);
+}
+
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   headers.set('X-CSRF', '1');
@@ -61,7 +158,7 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   });
 
   if (!response.ok) {
-    throw new Error(`API request to ${path} failed (HTTP ${response.status}).`);
+    throw await parseApiError(response, path);
   }
 
   return (await response.json()) as T;
@@ -106,7 +203,7 @@ export async function getOrdersPage(options?: OrdersPageOptions): Promise<Orders
   });
 
   if (!response.ok) {
-    throw new Error(`API request to ${path} failed (HTTP ${response.status}).`);
+    throw await parseApiError(response, path);
   }
 
   const items = (await response.json()) as OrderSummary[];
