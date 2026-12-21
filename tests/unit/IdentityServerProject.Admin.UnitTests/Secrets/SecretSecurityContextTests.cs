@@ -1,5 +1,3 @@
-using IdentityServerProject.Services.Apis;
-using IdentityServerProject.Services.Scopes;
 using IdentityServerProject.Services.SecretReveals;
 using IdentityServerProject.Services.Users;
 
@@ -44,18 +42,5 @@ public sealed class SecretSecurityContextTests
                 invalidTargetId));
 
         Assert.Equal("targetId", ex.ParamName);
-    }
-
-    [Fact]
-    public void Should_MapProperties_When_AddApiResourceSecretCommandToCreateSecretCommand()
-    {
-        DateTime expiration = new DateTime(2026, 12, 27, 0, 0, 0, DateTimeKind.Utc);
-        var apiSecretCmd = new AddApiResourceSecretCommand(ScopeName.Create("api-1"), "Api Secret", expiration);
-
-        var unifiedCmd = apiSecretCmd.ToCreateSecretCommand();
-
-        Assert.Equal("api-1", unifiedCmd.TargetId);
-        Assert.Equal("Api Secret", unifiedCmd.Description);
-        Assert.Equal(expiration, unifiedCmd.ExpirationUtc);
     }
 }

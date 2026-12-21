@@ -11,20 +11,17 @@ namespace IdentityServerProject.Services.Apis;
 public sealed partial class ApiResourceEditorService
 {
     public Task<ApiResourceAddSecretResult> AddSecretAsync(
-        CreateSecretCommand command,
-        CancellationToken cancellationToken = default) =>
-        _audit.ExecuteAuditedAsync(
-            AuditAction.GenerateSecret,
-            command?.TargetId ?? string.Empty,
-            command?.TargetId ?? string.Empty,
-            () => AddSecretCoreAsync(command?.TargetId ?? string.Empty, command?.Description, command?.ExpirationUtc,
-                cancellationToken),
-            cancellationToken);
-
-    public Task<ApiResourceAddSecretResult> AddSecretAsync(
         AddApiResourceSecretCommand command,
-        CancellationToken cancellationToken = default) =>
-        AddSecretAsync(command?.ToCreateSecretCommand()!, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        string resourceName = command?.ResourceName.Value ?? string.Empty;
+        return _audit.ExecuteAuditedAsync(
+            AuditAction.GenerateSecret,
+            resourceName,
+            resourceName,
+            () => AddSecretCoreAsync(resourceName, command?.Description, command?.ExpirationUtc, cancellationToken),
+            cancellationToken);
+    }
 
     private async Task<ApiResourceAddSecretResult> AddSecretCoreAsync(
         string name,
