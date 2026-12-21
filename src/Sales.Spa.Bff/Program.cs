@@ -36,70 +36,31 @@ builder.Services.Configure<BrotliCompressionProviderOptions>(options =>
 builder.Services.Configure<GzipCompressionProviderOptions>(options =>
     options.Level = CompressionLevel.Optimal);
 
-string authority = builder.Configuration["Auth:Authority"] ?? "https://localhost:7201";
-string clientId = builder.Configuration["Auth:ClientId"] ?? "sales-spa-bff";
-string clientSecret = builder.Configuration["Auth:ClientSecret"] ?? string.Empty;
-
-builder.Services
-    .AddAuthentication(options =>
+builder.AddOidcClientAuthentication("sales-spa-bff", "Sales.Spa.Bff.Auth", options =>
+{
+    options.Events.OnRedirectToLogin = context =>
     {
-        options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
-        options.DefaultChallengeScheme = OpenIdConnectDefaults.AuthenticationScheme;
-    })
-    .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme, options =>
-    {
-        options.Cookie.Name = "Sales.Spa.Bff.Auth";
-        options.Cookie.HttpOnly = true;
-        options.Cookie.SameSite = SameSiteMode.Lax;
-        options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
-        options.Events.OnRedirectToLogin = context =>
+        if (IsApiOrBffRequest(context.Request.Path))
         {
-            if (IsApiOrBffRequest(context.Request.Path))
-            {
-                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                return Task.CompletedTask;
-            }
-
-            context.Response.Redirect(context.RedirectUri);
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             return Task.CompletedTask;
-        };
-        options.Events.OnRedirectToAccessDenied = context =>
-        {
-            if (IsApiOrBffRequest(context.Request.Path))
-            {
-                context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                return Task.CompletedTask;
-            }
+        }
 
-            context.Response.Redirect(context.RedirectUri);
-            return Task.CompletedTask;
-        };
-    })
-    .AddOpenIdConnect(OpenIdConnectDefaults.AuthenticationScheme, options =>
+        context.Response.Redirect(context.RedirectUri);
+        return Task.CompletedTask;
+    };
+    options.Events.OnRedirectToAccessDenied = context =>
     {
-        options.Authority = authority;
-        options.ClientId = clientId;
-        options.ClientSecret = clientSecret;
-        options.ResponseType = "code";
-        options.UsePkce = true;
-        options.SaveTokens = true;
-        options.GetClaimsFromUserInfoEndpoint = true;
-        options.MapInboundClaims = false;
-        options.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        if (IsApiOrBffRequest(context.Request.Path))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        }
 
-        options.Scope.Clear();
-        options.Scope.Add("openid");
-        options.Scope.Add("profile");
-        options.Scope.Add("email");
-        options.Scope.Add("roles");
-        options.Scope.Add("api");
-        options.Scope.Add("offline_access");
-
-        options.TokenValidationParameters.NameClaimType = "name";
-        options.TokenValidationParameters.RoleClaimType = "role";
-    });
-
-builder.Services.AddOpenIdConnectAccessTokenManagement();
+        context.Response.Redirect(context.RedirectUri);
+        return Task.CompletedTask;
+    };
+});
 
 bool proxySpaDevServer = builder.Environment.IsDevelopment() &&
                          builder.Configuration.GetValue("SpaDevServer:Enabled", true);
