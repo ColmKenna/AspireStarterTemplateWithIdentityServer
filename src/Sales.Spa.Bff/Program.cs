@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using Duende.AccessTokenManagement;
@@ -7,7 +6,6 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
-using Microsoft.AspNetCore.ResponseCompression;
 using Sales.Spa.Bff;
 using Yarp.ReverseProxy.Configuration;
 using Yarp.ReverseProxy.Transforms;
@@ -15,26 +13,13 @@ using Yarp.ReverseProxy.Transforms;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
+builder.AddStaticAssetCompression();
 
 builder.Services.AddAntiforgery(options =>
 {
     options.HeaderName = "X-CSRF-TOKEN";
     options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
 });
-
-builder.Services.AddResponseCompression(options =>
-{
-    options.EnableForHttps = true;
-    options.Providers.Add<BrotliCompressionProvider>();
-    options.Providers.Add<GzipCompressionProvider>();
-    options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(["text/javascript", "image/svg+xml"]);
-});
-
-builder.Services.Configure<BrotliCompressionProviderOptions>(options =>
-    options.Level = CompressionLevel.Optimal);
-
-builder.Services.Configure<GzipCompressionProviderOptions>(options =>
-    options.Level = CompressionLevel.Optimal);
 
 builder.AddOidcClientAuthentication("sales-spa-bff", "Sales.Spa.Bff.Auth", options =>
 {

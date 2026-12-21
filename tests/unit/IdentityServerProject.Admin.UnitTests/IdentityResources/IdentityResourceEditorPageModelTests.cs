@@ -1,3 +1,4 @@
+using IdentityServerProject.Pages.Admin;
 using IdentityServerProject.Pages.Admin.IdentityResources;
 using IdentityServerProject.Pages.Shared;
 using IdentityServerProject.Services.IdentityResources;
@@ -144,7 +145,7 @@ public class IdentityResourceEditorPageModelTests
         var model = new EditModel(service.Object)
         {
             Name = "profile",
-            Claim = new EditModel.ClaimInputModel { ClaimType = claimType }
+            Claim = new ClaimInputModel { ClaimType = claimType }
         };
 
         IActionResult result = await model.OnPostAddClaimAsync(CancellationToken.None);
@@ -169,7 +170,7 @@ public class IdentityResourceEditorPageModelTests
         var model = new EditModel(service.Object)
         {
             Name = "profile",
-            Claim = new EditModel.ClaimInputModel { ClaimType = new string('c', ValidationConstants.MaxClaimTypeLength + 1) }
+            Claim = new ClaimInputModel { ClaimType = new string('c', ValidationConstants.MaxClaimTypeLength + 1) }
         };
 
         IActionResult result = await model.OnPostAddClaimAsync(CancellationToken.None);
@@ -192,7 +193,7 @@ public class IdentityResourceEditorPageModelTests
         var model = new EditModel(service.Object)
         {
             Name = "profile",
-            Claim = new EditModel.ClaimInputModel { ClaimType = "email" }
+            Claim = new ClaimInputModel { ClaimType = "email" }
         };
 
         IActionResult result = await model.OnPostAddClaimAsync(CancellationToken.None);

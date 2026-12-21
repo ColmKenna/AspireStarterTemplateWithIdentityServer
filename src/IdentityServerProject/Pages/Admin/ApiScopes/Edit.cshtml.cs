@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using IdentityServerProject.Services.ApiScopes;
 using IdentityServerProject.Services.Scopes;
 using IdentityServerProject.Services.Validation;
@@ -6,24 +5,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace IdentityServerProject.Pages.Admin.ApiScopes;
-
-public sealed class EditInputModel
-{
-    [StringLength(200)]
-    [Display(Name = "Display Name")]
-    public string? DisplayName { get; set; }
-
-    [StringLength(1000)] public string? Description { get; set; }
-
-    public bool Enabled { get; set; } = true;
-
-    public bool Required { get; set; }
-
-    public bool Emphasize { get; set; }
-
-    [Display(Name = "Show in Discovery Document")]
-    public bool ShowInDiscoveryDocument { get; set; } = true;
-}
 
 public sealed class EditModel(IApiScopeEditorService apiScopeEditorService) : PageModel
 {
@@ -33,7 +14,7 @@ public sealed class EditModel(IApiScopeEditorService apiScopeEditorService) : Pa
     // field can never redirect a save/claim edit onto a different scope's row.
     [FromQuery] public string Name { get; set; } = string.Empty;
 
-    [BindProperty] public EditInputModel Input { get; set; } = new();
+    [BindProperty] public ResourceEditInputModel Input { get; set; } = new();
 
     [BindProperty] public ClaimInputModel Claim { get; set; } = new();
 
@@ -56,15 +37,7 @@ public sealed class EditModel(IApiScopeEditorService apiScopeEditorService) : Pa
             return NotFound();
 
         Editor = editor;
-        Input = new EditInputModel
-        {
-            DisplayName = editor.DisplayName,
-            Description = editor.Description,
-            Enabled = editor.Enabled,
-            Required = editor.Required,
-            Emphasize = editor.Emphasize,
-            ShowInDiscoveryDocument = editor.ShowInDiscoveryDocument
-        };
+        Input = CreateInputModel(editor);
 
         return Page();
     }
@@ -105,17 +78,8 @@ public sealed class EditModel(IApiScopeEditorService apiScopeEditorService) : Pa
         if (string.IsNullOrWhiteSpace(Name))
             return NotFound();
 
-        ClaimType claimType = ClaimType.Create(Claim.ClaimType);
-        if (!claimType.IsValid)
+        if (!ModelState.TryValidateClaimType(Claim.ClaimType, out ClaimType claimType))
         {
-            if (ModelState["Claim.ClaimType"]?.Errors.Count is null or 0)
-            {
-                ModelState.AddModelError("Claim.ClaimType",
-                    claimType.IsEmpty
-                        ? "Claim type is required."
-                        : $"Claim type cannot exceed {ValidationConstants.MaxClaimTypeLength} characters.");
-            }
-
             ApiScopeEditorModel? editor =
                 await _apiScopeEditorService.GetForEditAsync(ScopeName.Create(Name), cancellationToken);
             if (editor is null)
@@ -145,7 +109,7 @@ public sealed class EditModel(IApiScopeEditorService apiScopeEditorService) : Pa
         return RedirectToPage(new { name });
     }
 
-    private static EditInputModel CreateInputModel(ApiScopeEditorModel editor) => new()
+    private static ResourceEditInputModel CreateInputModel(ApiScopeEditorModel editor) => new()
     {
         DisplayName = editor.DisplayName,
         Description = editor.Description,
@@ -154,10 +118,4 @@ public sealed class EditModel(IApiScopeEditorService apiScopeEditorService) : Pa
         Emphasize = editor.Emphasize,
         ShowInDiscoveryDocument = editor.ShowInDiscoveryDocument
     };
-
-    public sealed class ClaimInputModel
-    {
-        [StringLength(ValidationConstants.MaxClaimTypeLength)]
-        public string? ClaimType { get; set; }
-    }
 }

@@ -1,4 +1,3 @@
-using IdentityServerProject.Services.Clients;
 using IdentityServerProject.Services.Validation;
 
 namespace IdentityServerProject.Admin.UnitTests.Clients;
@@ -25,27 +24,5 @@ public class ClientEndpointsTests
         }
         else
             Assert.NotNull(error);
-    }
-
-    [Fact]
-    public void ClientEndpoints_Normalize_TrimsAndDeduplicates()
-    {
-        var endpoints = new ClientEndpoints(
-            new List<string> { " https://example.com/a ", "https://example.com/a", "" },
-            new List<string> { " https://example.com/out ", "https://example.com/out" },
-            new List<string> { "https://example.com:443/", "https://example.com" },
-            " https://example.com/front ",
-            true,
-            " https://example.com/back ");
-
-        ClientEndpoints normalized = endpoints.Normalize();
-
-        Assert.Equal(new[] { "https://example.com/a" }, normalized.RedirectUris);
-        Assert.Equal(new[] { "https://example.com/out" }, normalized.PostLogoutRedirectUris);
-        Assert.Equal(new[] { "https://example.com" }, normalized.AllowedCorsOrigins);
-        Assert.Equal("https://example.com/front", normalized.FrontChannelLogoutUri);
-        Assert.True(normalized.FrontChannelLogoutSessionRequired);
-        Assert.Equal("https://example.com/back", normalized.BackChannelLogoutUri);
-        Assert.False(normalized.BackChannelLogoutSessionRequired);
     }
 }

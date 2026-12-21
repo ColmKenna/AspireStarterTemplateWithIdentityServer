@@ -99,7 +99,8 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
 
             IdentityResourceEditResult result = operation switch
             {
-                "basics" => await service.UpdateBasicsAsync(missing, "x", null, true, false, false, true),
+                "basics" => await service.UpdateBasicsAsync(new UpdateIdentityResourceBasicsCommand(
+                    ScopeName.Create(missing), "x", null, true, false, false, true)),
                 "add" => await service.AddClaimAsync(ScopeName.Create(missing), ClaimType.Create("email")),
                 _ => await service.RemoveClaimAsync(ScopeName.Create(missing), ClaimType.Create("email"))
             };
@@ -118,15 +119,15 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
         await _factory.RunInScopeAsync(async sp =>
         {
             IIdentityResourceEditorService service = sp.GetRequiredService<IIdentityResourceEditorService>();
-            AdminMutationResult result = await service.CreateAsync(
-                name,
+            AdminMutationResult result = await service.CreateAsync(new CreateIdentityResourceCommand(
+                ScopeName.Create(name),
                 "Resource display",
                 "Resource description",
                 false,
                 true,
                 true,
                 false,
-                new List<string> { "email", "name" });
+                new List<string> { "email", "name" }));
 
             Assert.True(result.Succeeded, result.ErrorMessage);
             IdentityResourceEditorModel? editor = await service.GetForEditAsync(ScopeName.Create(name));
@@ -150,15 +151,15 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
         {
             IIdentityResourceEditorService service = sp.GetRequiredService<IIdentityResourceEditorService>();
 
-            await Assert.ThrowsAsync<DbUpdateException>(() => service.CreateAsync(
-                name,
+            await Assert.ThrowsAsync<DbUpdateException>(() => service.CreateAsync(new CreateIdentityResourceCommand(
+                ScopeName.Create(name),
                 "Resource display",
                 null,
                 true,
                 false,
                 false,
                 true,
-                new List<string> { "email", "email" }));
+                new List<string> { "email", "email" })));
         });
     }
 
@@ -174,8 +175,8 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
             await db.SaveChangesAsync();
 
             IIdentityResourceEditorService service = sp.GetRequiredService<IIdentityResourceEditorService>();
-            AdminMutationResult result = await service.CreateAsync(name, "Resource display", null, true, false, false,
-                true, new List<string>());
+            AdminMutationResult result = await service.CreateAsync(new CreateIdentityResourceCommand(
+                ScopeName.Create(name), "Resource display", null, true, false, false, true, new List<string>()));
 
             Assert.False(result.Succeeded);
             Assert.Equal("An API scope with this name already exists.", result.ErrorMessage);
@@ -207,14 +208,14 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
         {
             IIdentityResourceEditorService service = sp.GetRequiredService<IIdentityResourceEditorService>();
 
-            IdentityResourceEditResult result = await service.UpdateBasicsAsync(
-                "openid",
+            IdentityResourceEditResult result = await service.UpdateBasicsAsync(new UpdateIdentityResourceBasicsCommand(
+                ScopeName.Create("openid"),
                 "Hijacked",
                 "Hijacked",
                 false,
                 false,
                 false,
-                false);
+                false));
 
             Assert.Equal(IdentityResourceEditOutcome.Protected, result.Outcome);
             Assert.False(result.Success);
@@ -237,8 +238,8 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
         await _factory.RunInScopeAsync(async sp =>
         {
             IIdentityResourceEditorService service = sp.GetRequiredService<IIdentityResourceEditorService>();
-            IdentityResourceEditResult result = await service.UpdateBasicsAsync(
-                "openid", "OpenId", null, false, true, false, true);
+            IdentityResourceEditResult result = await service.UpdateBasicsAsync(new UpdateIdentityResourceBasicsCommand(
+                ScopeName.Create("openid"), "OpenId", null, false, true, false, true));
 
             Assert.Equal(IdentityResourceEditOutcome.Protected, result.Outcome);
         });
@@ -320,7 +321,8 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
 
             IdentityResourceEditOutcome[] outcomes = new[]
             {
-                (await service.UpdateBasicsAsync(name, "x", "x", true, false, false, true)).Outcome,
+                (await service.UpdateBasicsAsync(new UpdateIdentityResourceBasicsCommand(
+                    ScopeName.Create(name), "x", "x", true, false, false, true))).Outcome,
                 (await service.AddClaimAsync(ScopeName.Create(name), ClaimType.Create("phone_number"))).Outcome,
                 (await service.RemoveClaimAsync(ScopeName.Create(name), ClaimType.Create("email"))).Outcome
             };
@@ -360,8 +362,8 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
         await _factory.RunInScopeAsync(async sp =>
         {
             IIdentityResourceEditorService service = sp.GetRequiredService<IIdentityResourceEditorService>();
-            IdentityResourceEditResult result = await service.UpdateBasicsAsync(
-                name, "Renamed", "New description", false, true, true, false);
+            IdentityResourceEditResult result = await service.UpdateBasicsAsync(new UpdateIdentityResourceBasicsCommand(
+                ScopeName.Create(name), "Renamed", "New description", false, true, true, false));
 
             Assert.Equal(IdentityResourceEditOutcome.Success, result.Outcome);
             Assert.Null(result.ErrorMessage);
@@ -421,7 +423,8 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
             var service = sp.GetRequiredService<IIdentityResourceEditorService>();
             var db = sp.GetRequiredService<ConfigurationDbContext>();
             int before = await db.IdentityResources.CountAsync();
-            var result = await service.CreateAsync(name, null, null, true, false, false, true, []);
+            var result = await service.CreateAsync(new CreateIdentityResourceCommand(
+                ScopeName.Create(name), null, null, true, false, false, true, []));
             Assert.False(result.Succeeded);
             Assert.Contains(expected, result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(before, await db.IdentityResources.CountAsync());
@@ -434,7 +437,8 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
         await _factory.RunInScopeAsync(async sp =>
         {
             var service = sp.GetRequiredService<IIdentityResourceEditorService>();
-            var result = await service.CreateAsync(name, null, null, true, false, false, true, []);
+            var result = await service.CreateAsync(new CreateIdentityResourceCommand(
+                ScopeName.Create(name), null, null, true, false, false, true, []));
             Assert.False(result.Succeeded);
             Assert.Equal("An identity resource with this name already exists.", result.ErrorMessage);
         });

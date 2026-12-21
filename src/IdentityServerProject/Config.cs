@@ -49,32 +49,29 @@ public static class Config
     public const string SysAdminRole = ProtectedAdminRoles.SysAdmin;
 
     public static IEnumerable<IdentityResource> IdentityResources =>
-        new[]
-        {
-            new IdentityResources.OpenId(),
-            new IdentityResources.Profile(),
-            new IdentityResources.Email(),
-            new IdentityResource(
-                "roles",
-                "Roles",
-                new[] { "role" })
-        };
+    [
+        new IdentityResources.OpenId(),
+        new IdentityResources.Profile(),
+        new IdentityResources.Email(),
+        new IdentityResource(
+            "roles",
+            "Roles",
+            ["role"])
+    ];
 
     public static IEnumerable<ApiScope> ApiScopes =>
-        new[]
-        {
-            new ApiScope(ApiScopeName, "Default API Scope")
-        };
+    [
+        new ApiScope(ApiScopeName, "Default API Scope")
+    ];
 
     public static IEnumerable<ApiResource> ApiResources =>
-        new[]
+    [
+        new ApiResource("api-resource", "Default Protected Resource")
         {
-            new ApiResource("api-resource", "Default Protected Resource")
-            {
-                Scopes = { ApiScopeName },
-                UserClaims = { "role" }
-            }
-        };
+            Scopes = { ApiScopeName },
+            UserClaims = { "role" }
+        }
+    ];
 
     public static IEnumerable<Client> Clients(IReadOnlyList<SeedClientSpec> clients, TokenLifetimes tokenLifetimes) =>
         clients.Select(spec => new Client

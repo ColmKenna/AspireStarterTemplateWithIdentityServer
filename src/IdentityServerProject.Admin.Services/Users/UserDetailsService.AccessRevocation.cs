@@ -23,7 +23,7 @@ public sealed partial class UserDetailsService
 
         string targetName = userId.Value;
         int revokedCount = 0;
-        var clientIds = new List<string>();
+        List<string> clientIds = [];
 
         try
         {
@@ -74,7 +74,7 @@ public sealed partial class UserDetailsService
         CancellationToken cancellationToken)
     {
         int revokedCount = 0;
-        var clientIds = new List<string>();
+        List<string> clientIds = [];
 
         await _persistedGrantDbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
         {

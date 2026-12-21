@@ -85,7 +85,7 @@ public sealed class ApiScopeListService(
                 targetName = scope.DisplayName ?? name;
 
                 ScopeUsageCounts referenceCounts = await _scopeUsageService.GetClientReferenceCountsAsync(
-                    ScopeSet.FromStrings(new[] { name }), ct);
+                    ScopeSet.FromStrings([name]), ct);
                 if (referenceCounts[ScopeName.Create(name)] > 0)
                     return TransactionOutcome.Rollback(new DeleteApiScopeAttempt(
                         ApiScopeDeleteResult.Blocked, AuditReasonCode.ReferencedResource,

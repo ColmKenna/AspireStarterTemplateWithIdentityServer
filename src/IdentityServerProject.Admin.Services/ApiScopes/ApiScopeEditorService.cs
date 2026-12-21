@@ -17,16 +17,6 @@ public sealed class ApiScopeEditorService(
     private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator = cacheInvalidator;
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
 
-    public Task<AdminMutationResult> CreateAsync(CreateApiScopeCommand command,
-        CancellationToken cancellationToken = default) =>
-        CreateAsync(command.Name.Value, command.DisplayName, command.Description, cancellationToken);
-
-    public Task<bool> UpdateBasicsAsync(UpdateApiScopeBasicsCommand command,
-        CancellationToken cancellationToken = default) =>
-        UpdateBasicsAsync(command.Name.Value, command.DisplayName, command.Description, command.Enabled,
-            command.Required,
-            command.Emphasize, command.ShowInDiscoveryDocument, cancellationToken);
-
     public async Task<ApiScopeEditorModel?> GetForEditAsync(ScopeName name,
         CancellationToken cancellationToken = default)
     {
@@ -34,17 +24,17 @@ public sealed class ApiScopeEditorService(
         return entity is null ? null : MapToEditorModel(entity);
     }
 
-    public Task<AdminMutationResult> CreateAsync(
-        string name,
-        string? displayName,
-        string? description,
-        CancellationToken cancellationToken = default) =>
-        _audit.ExecuteAuditedAsync(
+    public Task<AdminMutationResult> CreateAsync(CreateApiScopeCommand command,
+        CancellationToken cancellationToken = default)
+    {
+        string name = command.Name.Value ?? string.Empty;
+        return _audit.ExecuteAuditedAsync(
             AuditAction.Create,
-            name ?? string.Empty,
-            displayName ?? name ?? string.Empty,
-            () => CreateCoreAsync(name ?? string.Empty, displayName, description, cancellationToken),
+            name,
+            command.DisplayName ?? name,
+            () => CreateCoreAsync(name, command.DisplayName, command.Description, cancellationToken),
             cancellationToken);
+    }
 
     private async Task<AdminMutationResult> CreateCoreAsync(
         string name,
@@ -111,22 +101,18 @@ public sealed class ApiScopeEditorService(
         }
     }
 
-    public Task<bool> UpdateBasicsAsync(
-        string name,
-        string? displayName,
-        string? description,
-        bool enabled,
-        bool required,
-        bool emphasize,
-        bool showInDiscoveryDocument,
-        CancellationToken cancellationToken = default) =>
-        _audit.ExecuteAuditedAsync(
+    public Task<bool> UpdateBasicsAsync(UpdateApiScopeBasicsCommand command,
+        CancellationToken cancellationToken = default)
+    {
+        string name = command.Name.Value ?? string.Empty;
+        return _audit.ExecuteAuditedAsync(
             AuditAction.Update,
-            name ?? string.Empty,
-            displayName ?? name ?? string.Empty,
-            () => UpdateBasicsCoreAsync(name ?? string.Empty, displayName, description, enabled, required, emphasize,
-                showInDiscoveryDocument, cancellationToken),
+            name,
+            command.DisplayName ?? name,
+            () => UpdateBasicsCoreAsync(name, command.DisplayName, command.Description, command.Enabled,
+                command.Required, command.Emphasize, command.ShowInDiscoveryDocument, cancellationToken),
             cancellationToken);
+    }
 
     private async Task<bool> UpdateBasicsCoreAsync(
         string name,

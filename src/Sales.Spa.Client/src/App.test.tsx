@@ -10,9 +10,9 @@ import {
   type OrderSummary,
   createOrder,
   fetchBffUser,
-  getCatalogItems,
   getCatalogPage,
   getOrders,
+  getOrdersPage,
   parseApiError
 } from './api/bffClient';
 import type { DataTableProps } from './components/DataTable';
@@ -453,7 +453,7 @@ describe('bffClient request contracts', () => {
     });
 
     await fetchBffUser(controller.signal);
-    await getCatalogItems(controller.signal);
+    await getCatalogPage({ signal: controller.signal });
     const secondPage = await getCatalogPage({ limit: 25, cursor: 'next-token', signal: controller.signal });
     await getOrders({ signal: controller.signal });
 
@@ -483,6 +483,82 @@ describe('bffClient request contracts', () => {
         err instanceof ApiHttpError &&
         err.status === 401 &&
         err.message === 'API request to /api/v1/orders?limit=50 failed (HTTP 401).'
+      );
+    });
+  });
+
+  it('passes cursor query parameters, headers, and parses X-Next-Cursor in getOrdersPage', async () => {
+    const controller = new AbortController();
+
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/api/v1/orders?limit=15&cursor=orders-cursor-1') {
+        return jsonResponse(sampleOrders, 200, { 'X-Next-Cursor': 'orders-cursor-2' });
+      }
+      if (url === '/api/v1/orders?limit=50') {
+        return jsonResponse(sampleOrders);
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const firstPage = await getOrdersPage({
+      limit: 15,
+      cursor: 'orders-cursor-1',
+      signal: controller.signal
+    });
+    const defaultPage = await getOrdersPage({ cursor: '' });
+
+    expect(firstPage).toEqual({
+      items: sampleOrders,
+      nextCursor: 'orders-cursor-2'
+    });
+    const firstInit = fetchMock.mock.calls[0]?.[1];
+    expect(firstInit?.credentials).toBe('same-origin');
+    expect(firstInit?.signal).toBe(controller.signal);
+    expect(new Headers(firstInit?.headers).get('X-CSRF')).toBe('1');
+
+    expect(defaultPage).toEqual({
+      items: sampleOrders,
+      nextCursor: null
+    });
+    const secondInit = fetchMock.mock.calls[1]?.[1];
+    expect(secondInit?.credentials).toBe('same-origin');
+    expect('signal' in (secondInit ?? {})).toBe(false);
+    expect(new Headers(secondInit?.headers).get('X-CSRF')).toBe('1');
+  });
+
+  it('rejects with ApiError when getCatalogPage receives a non-OK response', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        {
+          title: 'Service Unavailable',
+          detail: 'Catalog backend is temporarily unavailable.'
+        },
+        503
+      )
+    );
+
+    await expect(getCatalogPage({ limit: 20, cursor: 'page-2' })).rejects.toSatisfy(
+      (err: unknown) => {
+        return (
+          err instanceof ApiError &&
+          err instanceof ApiHttpError &&
+          err.status === 503 &&
+          err.title === 'Service Unavailable' &&
+          err.detail === 'Catalog backend is temporarily unavailable.' &&
+          err.message === 'Catalog backend is temporarily unavailable.'
+        );
+      }
+    );
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'failed' }, 500));
+
+    await expect(getCatalogPage()).rejects.toSatisfy((err: unknown) => {
+      return (
+        err instanceof ApiError &&
+        err instanceof ApiHttpError &&
+        err.status === 500 &&
+        err.message === 'API request to /api/v1/catalog/items?limit=50 failed (HTTP 500).'
       );
     });
   });

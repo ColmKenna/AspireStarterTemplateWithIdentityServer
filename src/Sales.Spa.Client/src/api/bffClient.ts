@@ -165,83 +165,45 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   return (await response.json()) as T;
 }
 
-export interface CatalogPageOptions {
+export interface CursorPageOptions {
   limit?: number;
   cursor?: string | null;
   signal?: AbortSignal;
 }
 
-export interface CatalogPage {
-  items: CatalogItem[];
+export interface CursorPage<T> {
+  items: T[];
   nextCursor: string | null;
 }
 
+export type CatalogPageOptions = CursorPageOptions;
+export type CatalogPage = CursorPage<CatalogItem>;
 export const DEFAULT_CATALOG_PAGE_LIMIT = 50;
 
-export interface OrdersPageOptions {
-  limit?: number;
-  cursor?: string | null;
-  signal?: AbortSignal;
-}
-
-export interface OrdersPage {
-  items: OrderSummary[];
-  nextCursor: string | null;
-}
-
+export type OrdersPageOptions = CursorPageOptions;
+export type OrdersPage = CursorPage<OrderSummary>;
 export const DEFAULT_ORDERS_PAGE_LIMIT = 50;
 
-function buildCatalogPath(options?: CatalogPageOptions): string {
+function buildCursorPagePath(
+  basePath: string,
+  defaultLimit: number,
+  options?: CursorPageOptions
+): string {
   const params = new URLSearchParams();
-  params.set('limit', String(options?.limit ?? DEFAULT_CATALOG_PAGE_LIMIT));
+  params.set('limit', String(options?.limit ?? defaultLimit));
   if (options?.cursor) {
     params.set('cursor', options.cursor);
   }
 
-  return `/api/v1/catalog/items?${params.toString()}`;
+  return `${basePath}?${params.toString()}`;
 }
 
-export async function getCatalogPage(options?: CatalogPageOptions): Promise<CatalogPage> {
-  const path = buildCatalogPath(options);
-  const headers = new Headers();
-  headers.set('X-CSRF', '1');
-
-  const response = await fetch(path, {
-    credentials: 'same-origin',
-    headers,
-    ...(options?.signal ? { signal: options.signal } : {})
-  });
-
-  if (!response.ok) {
-    throw new Error(`API request to ${path} failed (HTTP ${response.status}).`);
-  }
-
-  const items = (await response.json()) as CatalogItem[];
-  const nextCursor = response.headers.get('X-Next-Cursor');
-  return { items, nextCursor };
-}
-
-export async function getCatalogItems(
-  optionsOrSignal?: CatalogPageOptions | AbortSignal
-): Promise<CatalogItem[]> {
-  const options =
-    optionsOrSignal instanceof AbortSignal ? { signal: optionsOrSignal } : optionsOrSignal;
-  const page = await getCatalogPage(options);
-  return page.items;
-}
-
-function buildOrdersPath(options?: OrdersPageOptions): string {
-  const params = new URLSearchParams();
-  params.set('limit', String(options?.limit ?? DEFAULT_ORDERS_PAGE_LIMIT));
-  if (options?.cursor) {
-    params.set('cursor', options.cursor);
-  }
-
-  return `/api/v1/orders?${params.toString()}`;
-}
-
-export async function getOrdersPage(options?: OrdersPageOptions): Promise<OrdersPage> {
-  const path = buildOrdersPath(options);
+async function fetchCursorPage<T>(
+  basePath: string,
+  defaultLimit: number,
+  options?: CursorPageOptions
+): Promise<CursorPage<T>> {
+  const path = buildCursorPagePath(basePath, defaultLimit, options);
   const headers = new Headers();
   headers.set('X-CSRF', '1');
 
@@ -255,9 +217,17 @@ export async function getOrdersPage(options?: OrdersPageOptions): Promise<Orders
     throw await parseApiError(response, path);
   }
 
-  const items = (await response.json()) as OrderSummary[];
+  const items = (await response.json()) as T[];
   const nextCursor = response.headers.get('X-Next-Cursor');
   return { items, nextCursor };
+}
+
+export function getCatalogPage(options?: CatalogPageOptions): Promise<CatalogPage> {
+  return fetchCursorPage<CatalogItem>('/api/v1/catalog/items', DEFAULT_CATALOG_PAGE_LIMIT, options);
+}
+
+export function getOrdersPage(options?: OrdersPageOptions): Promise<OrdersPage> {
+  return fetchCursorPage<OrderSummary>('/api/v1/orders', DEFAULT_ORDERS_PAGE_LIMIT, options);
 }
 
 export async function getOrders(options?: OrdersPageOptions): Promise<OrderSummary[]> {

@@ -1,5 +1,4 @@
 using IdentityServerProject.Services.Scopes;
-using IdentityServerProject.Services.Secrets;
 using IdentityServerProject.Services.Validation;
 
 namespace IdentityServerProject.Services.Apis;
@@ -13,10 +12,7 @@ public sealed record SaveApiResourceBasicsCommand(
 public sealed record AddApiResourceSecretCommand(
     ScopeName ResourceName,
     string? Description,
-    DateTime? ExpirationUtc)
-{
-    public CreateSecretCommand ToCreateSecretCommand() => new(ResourceName.Value, Description, ExpirationUtc);
-}
+    DateTime? ExpirationUtc);
 
 public sealed record CreateApiResourceScopeCommand(
     ScopeName ResourceName,
@@ -45,14 +41,6 @@ public interface IApiResourceEditorService
     /// </summary>
     Task<SaveApiResourceBasicsResult> SaveBasicsAsync(
         SaveApiResourceBasicsCommand command,
-        CancellationToken cancellationToken = default);
-
-    /// <summary>
-    ///     Generates a new secret for the target API resource, storing only its SHA-256 hash.
-    ///     The plaintext value is returned once and is never persisted or retrievable again.
-    /// </summary>
-    Task<ApiResourceAddSecretResult> AddSecretAsync(
-        CreateSecretCommand command,
         CancellationToken cancellationToken = default);
 
     /// <summary>

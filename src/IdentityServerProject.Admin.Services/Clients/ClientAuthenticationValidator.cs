@@ -28,13 +28,10 @@ public static class ClientAuthenticationValidator
     public static string? NormalizeOptionalUri(string? uri) =>
         string.IsNullOrWhiteSpace(uri) ? null : uri.Trim();
 
-    public static List<string> NormalizeCorsOrigins(IEnumerable<string>? origins) =>
-        NormalizeCorsOrigins(origins, out _);
-
     public static List<string> NormalizeCorsOrigins(IEnumerable<string>? origins, out bool hasInvalidOrigin)
     {
         hasInvalidOrigin = false;
-        var normalizedCors = new List<string>();
+        List<string> normalizedCors = [];
         if (origins is null)
             return normalizedCors;
 

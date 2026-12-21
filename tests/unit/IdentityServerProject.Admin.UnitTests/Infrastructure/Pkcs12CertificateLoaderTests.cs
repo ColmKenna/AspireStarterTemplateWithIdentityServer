@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using IdentityServerProject.Configuration;
+using Microsoft.Extensions.Configuration;
 
 namespace IdentityServerProject.Admin.UnitTests.Infrastructure;
 
@@ -42,6 +43,10 @@ public sealed class CertificateFixture : IDisposable
 /// </summary>
 public sealed class Pkcs12CertificateLoaderTests(CertificateFixture fixture) : IClassFixture<CertificateFixture>
 {
+    private const string PathKey = "TestCertificate:Path";
+    private const string PasswordKey = "TestCertificate:Password";
+    private const string CertificateDescription = "test certificate";
+
     [Fact]
     public void Should_ReturnACertificateWithItsPrivateKey_When_LoadFromFileOnTheRunningPlatform()
     {
@@ -63,4 +68,109 @@ public sealed class Pkcs12CertificateLoaderTests(CertificateFixture fixture) : I
         Assert.Throws<CryptographicException>(
             () => Pkcs12CertificateLoader.LoadFromFile(fixture.CertificatePath, "not-the-password"));
     }
+
+    [Theory]
+    [InlineData(null, CertificateFixture.Password)]
+    [InlineData("   ", CertificateFixture.Password)]
+    [InlineData("cert.pfx", null)]
+    [InlineData("cert.pfx", "   ")]
+    public void Should_ThrowInvalidOperationExceptionNamingBothKeys_When_LoadFromConfigurationMissingRequiredSettings(
+        string? configuredPath,
+        string? configuredPassword)
+    {
+        IConfiguration configuration = BuildConfiguration(configuredPath, configuredPassword);
+
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
+            () => Pkcs12CertificateLoader.LoadFromConfiguration(
+                configuration,
+                PathKey,
+                PasswordKey,
+                Path.GetTempPath(),
+                CertificateDescription));
+
+        Assert.Equal(
+            $"{PathKey} and {PasswordKey} are required outside Development.",
+            exception.Message);
+    }
+
+    [Fact]
+    public void Should_ReturnCertificateWithPrivateKey_When_LoadFromConfigurationWithAbsolutePath()
+    {
+        IConfiguration configuration = BuildConfiguration(fixture.CertificatePath, CertificateFixture.Password);
+
+        using X509Certificate2 certificate = Pkcs12CertificateLoader.LoadFromConfiguration(
+            configuration,
+            PathKey,
+            PasswordKey,
+            "/nonexistent-content-root",
+            CertificateDescription);
+
+        Assert.Equal("CN=identityserver-loader-tests", certificate.Subject);
+        Assert.True(certificate.HasPrivateKey);
+    }
+
+    [Fact]
+    public void Should_ResolveRelativePathAgainstContentRoot_When_LoadFromConfigurationWithRelativePath()
+    {
+        string contentRootPath = Path.GetDirectoryName(fixture.CertificatePath)!;
+        string relativePath = Path.GetFileName(fixture.CertificatePath);
+        IConfiguration configuration = BuildConfiguration(relativePath, CertificateFixture.Password);
+
+        using X509Certificate2 certificate = Pkcs12CertificateLoader.LoadFromConfiguration(
+            configuration,
+            PathKey,
+            PasswordKey,
+            contentRootPath,
+            CertificateDescription);
+
+        Assert.Equal("CN=identityserver-loader-tests", certificate.Subject);
+        Assert.True(certificate.HasPrivateKey);
+    }
+
+    [Fact]
+    public void Should_WrapCryptographicException_When_LoadFromConfigurationWithWrongPassword()
+    {
+        IConfiguration configuration = BuildConfiguration(fixture.CertificatePath, "not-the-password");
+
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
+            () => Pkcs12CertificateLoader.LoadFromConfiguration(
+                configuration,
+                PathKey,
+                PasswordKey,
+                Path.GetTempPath(),
+                CertificateDescription));
+
+        Assert.Equal($"The configured {CertificateDescription} could not be loaded.", exception.Message);
+        Assert.IsType<CryptographicException>(exception.InnerException, exactMatch: false);
+    }
+
+    [Fact]
+    public void Should_WrapLoadFailure_When_LoadFromConfigurationWithMissingFile()
+    {
+        string missingFile = $"missing-cert-{Guid.NewGuid():N}.pfx";
+        IConfiguration configuration = BuildConfiguration(missingFile, CertificateFixture.Password);
+
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
+            () => Pkcs12CertificateLoader.LoadFromConfiguration(
+                configuration,
+                PathKey,
+                PasswordKey,
+                Path.GetTempPath(),
+                CertificateDescription));
+
+        Assert.Equal($"The configured {CertificateDescription} could not be loaded.", exception.Message);
+        Assert.NotNull(exception.InnerException);
+        Assert.True(
+            exception.InnerException is CryptographicException or IOException,
+            $"Expected CryptographicException or IOException, got {exception.InnerException.GetType()}.");
+    }
+
+    private static IConfiguration BuildConfiguration(string? path, string? password) =>
+        new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [PathKey] = path,
+                [PasswordKey] = password
+            })
+            .Build();
 }

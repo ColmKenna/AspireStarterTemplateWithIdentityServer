@@ -108,7 +108,7 @@ public sealed class IdentityResourceListService(
                         $"Identity Resource '{name}' is not editable."));
 
                 ScopeUsageCounts referenceCounts = await _scopeUsageService.GetClientReferenceCountsAsync(
-                    ScopeSet.FromStrings(new[] { name }), ct);
+                    ScopeSet.FromStrings([name]), ct);
                 if (referenceCounts[ScopeName.Create(name)] > 0)
                     return TransactionOutcome.Rollback(new DeleteIdentityResourceAttempt(
                         IdentityResourceDeleteResult.Blocked, AuditReasonCode.ReferencedResource,
