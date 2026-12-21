@@ -20,9 +20,6 @@ public interface IRoleService
         ListQuery query,
         CancellationToken cancellationToken = default);
 
-    Task<RoleDetailsModel?> GetRoleAsync(
-        RoleId roleId, CancellationToken cancellationToken = default);
-
     Task<RoleCreateResult> CreateRoleAsync(
         RoleCreateInputModel input, CancellationToken cancellationToken = default);
 

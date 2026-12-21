@@ -9,13 +9,6 @@ public sealed class RoleListItem
     public bool IsProtected { get; set; }
 }
 
-public sealed class RoleDetailsModel
-{
-    public required RoleId Id { get; set; }
-    public required string Name { get; set; }
-    public bool IsProtected { get; set; }
-}
-
 public sealed class RoleCreateInputModel
 {
     public required string Name { get; set; }
@@ -41,9 +34,6 @@ public interface IRoleAdministrationStore
     Task<ListResult<RoleListItem>> GetRolesAsync(
         ListQuery query,
         CancellationToken cancellationToken = default);
-
-    Task<RoleDetailsModel?> FindRoleAsync(
-        RoleId roleId, CancellationToken cancellationToken = default);
 
     Task<(RoleCreateOutcome Status, RoleId? RoleId, string? ErrorMessage)> CreateRoleAsync(
         RoleCreateInputModel input, CancellationToken cancellationToken = default);

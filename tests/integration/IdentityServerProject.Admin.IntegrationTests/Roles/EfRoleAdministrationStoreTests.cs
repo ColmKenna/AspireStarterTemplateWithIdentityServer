@@ -34,15 +34,18 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
     public Task Should_PersistChangesAndRejectDuplicates_When_CreateWithFindAndDelete() => factory.RunInScopeAsync(async sp =>
     {
         var store = sp.GetRequiredService<IRoleAdministrationStore>();
+        var dbContext = sp.GetRequiredService<ApplicationDbContext>();
         var created = await store.CreateRoleAsync(new() { Name = "Auditor" });
         Assert.Equal(RoleCreateOutcome.Succeeded, created.Status);
         var id = created.RoleId ?? throw new InvalidOperationException("Missing role ID");
-        Assert.Equal("Auditor", (await store.FindRoleAsync(id))!.Name);
+        var persisted = await dbContext.Roles.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id.Value);
+        Assert.NotNull(persisted);
+        Assert.Equal("Auditor", persisted.Name);
         Assert.Equal(RoleCreateOutcome.NameCollision, (await store.CreateRoleAsync(new() { Name = "AUDITOR" })).Status);
         var deleted = await store.DeleteRoleAsync(id, "SysAdmin");
         Assert.Equal(RoleDeleteOutcome.Succeeded, deleted.Status);
         Assert.Empty(deleted.AffectedUserIds);
-        Assert.Null(await store.FindRoleAsync(id));
+        Assert.Null(await dbContext.Roles.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id.Value));
         Assert.Equal(RoleDeleteOutcome.RoleNotFound, (await store.DeleteRoleAsync(id, "SysAdmin")).Status);
     });
 
@@ -53,7 +56,9 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
         var created = await store.CreateRoleAsync(new() { Name = "SysAdmin" });
         var id = created.RoleId ?? throw new InvalidOperationException("Missing role ID");
         Assert.Equal(RoleDeleteOutcome.ProtectedRoleBlocked, (await store.DeleteRoleAsync(id, "sysadmin")).Status);
-        Assert.True((await store.FindRoleAsync(id))!.IsProtected);
+        var roles = await store.GetRolesAsync(new ListQuery("SysAdmin", Pagination.From(1, 10)));
+        var protectedRole = Assert.Single(roles.Items, r => r.Id == id);
+        Assert.True(protectedRole.IsProtected);
     });
 
     [Fact]

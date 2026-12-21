@@ -54,22 +54,6 @@ public sealed class EfRoleAdministrationStore(
         };
     }
 
-    public async Task<RoleDetailsModel?> FindRoleAsync(RoleId roleId, CancellationToken cancellationToken = default)
-    {
-        string roleIdStr = roleId.Value ?? string.Empty;
-        IdentityRole? role = await _dbContext.Roles.AsNoTracking()
-            .FirstOrDefaultAsync(r => r.Id == roleIdStr, cancellationToken);
-
-        if (role is null) return null;
-
-        return new RoleDetailsModel
-        {
-            Id = RoleId.Create(role.Id),
-            Name = role.Name ?? string.Empty,
-            IsProtected = role.Name == "SysAdmin"
-        };
-    }
-
     public async Task<(RoleCreateOutcome Status, RoleId? RoleId, string? ErrorMessage)> CreateRoleAsync(
         RoleCreateInputModel input, CancellationToken cancellationToken = default)
     {
