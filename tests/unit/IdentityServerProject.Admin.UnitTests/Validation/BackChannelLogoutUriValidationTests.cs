@@ -242,4 +242,56 @@ public class BackChannelLogoutUriValidationTests
 
         Assert.Equal("connectTimeout", ex.ParamName);
     }
+
+    [Fact]
+    public void Should_ExposeImmutableAllowedHosts_When_PolicyIsConstructed()
+    {
+        var policy = new BackChannelLogoutPolicy(
+            requireHttps: true,
+            allowLoopback: false,
+            allowedHosts: ["client.test"]);
+
+        Assert.IsNotType<HashSet<string>>(policy.AllowedHosts);
+
+        ICollection<string> collection = Assert.IsAssignableFrom<ICollection<string>>(policy.AllowedHosts);
+        Assert.True(collection.IsReadOnly);
+        Assert.Throws<NotSupportedException>(() => collection.Add("evil.example.com"));
+        Assert.Throws<NotSupportedException>(() => collection.Clear());
+        Assert.False(policy.IsHostAllowed("evil.example.com"));
+        Assert.True(policy.IsHostAllowed("client.test"));
+    }
+
+    [Fact]
+    public void Should_MatchHostsCaseInsensitivelyAndDeduplicate_When_AllowedHostsContainsNormalizedDuplicates()
+    {
+        var policy = new BackChannelLogoutPolicy(
+            requireHttps: true,
+            allowLoopback: false,
+            allowedHosts: ["Client.Test.", "client.test", "  CLIENT.TEST  ", "[::1]", "::1"]);
+
+        Assert.Equal(2, policy.AllowedHosts.Count);
+        Assert.True(policy.IsHostAllowed("CLIENT.TEST"));
+        Assert.True(policy.IsHostAllowed("client.test."));
+        Assert.True(policy.IsHostAllowed("  Client.Test  "));
+        Assert.True(policy.IsHostAllowed("::1"));
+        Assert.True(policy.IsHostAllowed("[::1]"));
+        Assert.False(policy.IsHostAllowed("other.test"));
+    }
+
+    [Fact]
+    public void Should_ProduceEmptyAllowlist_When_AllowedHostsIsNullOrEmptyOrBlank()
+    {
+        var nullPolicy = new BackChannelLogoutPolicy(requireHttps: true, allowLoopback: false, allowedHosts: null);
+        var emptyPolicy = new BackChannelLogoutPolicy(requireHttps: true, allowLoopback: false, allowedHosts: []);
+        var blankPolicy = new BackChannelLogoutPolicy(requireHttps: true, allowLoopback: false, allowedHosts: ["", "   ", "."]);
+
+        foreach (BackChannelLogoutPolicy policy in new[] { nullPolicy, emptyPolicy, blankPolicy })
+        {
+            Assert.Empty(policy.AllowedHosts);
+            Assert.IsNotType<HashSet<string>>(policy.AllowedHosts);
+            Assert.False(policy.IsHostAllowed("client.test"));
+            Assert.False(policy.IsHostAllowed(null));
+            Assert.False(policy.IsHostAllowed(""));
+        }
+    }
 }
