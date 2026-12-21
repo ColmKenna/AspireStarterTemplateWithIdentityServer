@@ -225,6 +225,7 @@ public sealed class SalesSpaBffIntegrationTests
             using var request = new HttpRequestMessage(method, path) { Content = content };
             request.Headers.Add("X-CSRF", "1");
             request.Headers.Add("Cookie", "Sales.Spa.Bff.Auth=fake-session-cookie");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "inbound-client-token");
 
             using HttpResponseMessage response = await client.SendAsync(request);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -710,6 +711,7 @@ public sealed class SalesSpaBffIntegrationTests
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/orders");
         request.Headers.Add("X-CSRF", "1");
         request.Headers.Add("Cookie", "session=test");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "inbound-client-token");
         if (anonymous) request.Headers.Add("X-Test-Anonymous", "1");
         using var response = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
