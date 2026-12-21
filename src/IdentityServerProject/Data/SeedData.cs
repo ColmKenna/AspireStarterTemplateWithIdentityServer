@@ -89,10 +89,7 @@ public static class SeedData
                 throw new InvalidOperationException(
                     $"Failed to seed user '{email}': {string.Join(", ", result.Errors.Select(e => e.Description))}");
 
-            await userManager.AddClaimsAsync(user, new[]
-            {
-                new Claim("name", fullName)
-            });
+            await userManager.AddClaimsAsync(user, [new Claim("name", fullName)]);
 
             if (role is not null)
                 await userManager.AddToRoleAsync(user, role);

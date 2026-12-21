@@ -50,7 +50,7 @@ public static class BuiltInIdentityResourcePolicy
     private static readonly FrozenDictionary<string, string[]> InvariantClaimsByResource =
         new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
         {
-            [OpenIdResourceName] = new[] { SubjectClaimType }
+            [OpenIdResourceName] = [SubjectClaimType]
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
