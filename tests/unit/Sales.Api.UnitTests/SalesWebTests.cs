@@ -95,6 +95,36 @@ public class SalesWebTests
         Assert.Equal("cursor-token-2", result.Value.NextCursor);
     }
 
+    [Fact]
+    public async Task Should_ReadNextCursorAndForwardQueryParameters_When_GetOrdersPageAsync()
+    {
+        string? capturedUri = null;
+        using var http = new HttpClient(new DelegateHandler(request =>
+        {
+            capturedUri = request.RequestUri?.PathAndQuery;
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """[{"id":"22222222-2222-2222-2222-222222222201","customerSubjectId":"sub-1","catalogItemId":"11111111-1111-1111-1111-111111111101","itemName":"Starter","quantity":2,"unitPrice":49.00,"totalPrice":98.00,"createdAtUtc":"2026-01-01T00:00:00Z"}]""",
+                    System.Text.Encoding.UTF8,
+                    "application/json")
+            };
+            response.Headers.Add(SalesAuthorizedApiClient.NextCursorHeaderName, "orders-cursor-2");
+            return response;
+        }))
+        {
+            BaseAddress = new Uri("https://sales.test")
+        };
+
+        var client = new SalesAuthorizedApiClient(http);
+        ApiCallResult<OrderPageDto> result = await client.GetOrdersPageAsync(limit: 25, cursor: "orders-cursor-1", CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal("/api/v1/orders?limit=25&cursor=orders-cursor-1", capturedUri);
+        Assert.Single(result.Value!.Items);
+        Assert.Equal("orders-cursor-2", result.Value.NextCursor);
+    }
+
     private static HttpClient Client(string failure) => new(new Handler(failure)) { BaseAddress = new Uri("https://sales.test") };
 
     private sealed class DelegateHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler

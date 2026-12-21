@@ -1,4 +1,3 @@
-using System.Globalization;
 using Sales.Api.Auth;
 
 namespace Sales.Api.Features.Catalog;
@@ -10,7 +9,7 @@ public static class CatalogEndpoints
 {
     public const int DefaultPageLimit = InMemoryCatalogStore.DefaultPageLimit;
     public const int MaxPageLimit = InMemoryCatalogStore.MaxPageLimit;
-    public const string NextCursorHeaderName = "X-Next-Cursor";
+    public const string NextCursorHeaderName = CursorPaginationQueryValidator.NextCursorHeaderName;
 
     public static IServiceCollection AddCatalogFeature(this IServiceCollection services)
     {
@@ -25,66 +24,62 @@ public static class CatalogEndpoints
             .MapGroup("/api/v1/catalog")
             .WithTags("Catalog");
 
-        group.MapGet("/items", (
-            HttpContext httpContext,
-            string? limit,
-            string? cursor,
-            InMemoryCatalogStore store) =>
-        {
-            Dictionary<string, string[]>? validationErrors = null;
-            int effectiveLimit = DefaultPageLimit;
-
-            if (limit is not null &&
-                (!int.TryParse(limit, NumberStyles.Integer, CultureInfo.InvariantCulture, out effectiveLimit) ||
-                 effectiveLimit is < 1 or > MaxPageLimit))
-            {
-                validationErrors ??= new Dictionary<string, string[]>();
-                validationErrors["limit"] = [$"Limit must be an integer between 1 and {MaxPageLimit}."];
-            }
-
-            if (cursor is not null && !InMemoryCatalogStore.TryParseCursor(cursor, out _))
-            {
-                validationErrors ??= new Dictionary<string, string[]>();
-                validationErrors["cursor"] = ["Cursor is invalid."];
-            }
-
-            if (validationErrors is not null)
-                return Results.ValidationProblem(validationErrors);
-
-            CatalogPage page = store.List(effectiveLimit, cursor);
-
-            if (page.NextCursor is not null)
-                httpContext.Response.Headers[NextCursorHeaderName] = page.NextCursor;
-
-            return Results.Ok(page.Items);
-        })
-            .AllowAnonymous();
-
-        group.MapGet("/items/{id:guid}", async (Guid id, InMemoryCatalogStore store, CancellationToken cancellationToken) =>
-            {
-                CatalogItemSummary? item = await store.FindByIdAsync(id, cancellationToken);
-                return item is null ? Results.NotFound() : Results.Ok(item);
-            })
-            .AllowAnonymous();
-
-        group.MapPost("/items", (CreateCatalogItemRequest request, InMemoryCatalogStore store) =>
-            {
-                Dictionary<string, string[]> errors = ValidateCreateRequest(request);
-                if (errors.Count > 0)
-                    return Results.ValidationProblem(errors);
-
-                CatalogCreateResult result = store.TryAdd(request.Sku, request.Name, request.UnitPrice);
-                if (result.IsDuplicateSku)
-                    return Results.Problem(
-                        title: "Duplicate SKU.",
-                        detail: $"A catalog item with SKU '{result.ConflictingSku}' already exists.",
-                        statusCode: StatusCodes.Status409Conflict);
-
-                return Results.Created($"/api/v1/catalog/items/{result.Item!.Id}", result.Item);
-            })
+        group.MapGet("/items", ListCatalogItems).AllowAnonymous();
+        group.MapGet("/items/{id:guid}", GetCatalogItemByIdAsync).AllowAnonymous();
+        group.MapPost("/items", CreateCatalogItem)
             .RequireAuthorization(SalesAuthPolicies.AdminApiScopePolicy);
 
         return endpoints;
+    }
+
+    private static IResult ListCatalogItems(
+        HttpContext httpContext,
+        string? limit,
+        string? cursor,
+        InMemoryCatalogStore store)
+    {
+        Dictionary<string, string[]>? validationErrors = CursorPaginationQueryValidator.Validate(
+            limit,
+            cursor,
+            DefaultPageLimit,
+            MaxPageLimit,
+            static value => InMemoryCatalogStore.TryParseCursor(value, out _),
+            out int effectiveLimit);
+
+        if (validationErrors is not null)
+            return Results.ValidationProblem(validationErrors);
+
+        CatalogPage page = store.List(effectiveLimit, cursor);
+
+        if (page.NextCursor is not null)
+            httpContext.Response.Headers[NextCursorHeaderName] = page.NextCursor;
+
+        return Results.Ok(page.Items);
+    }
+
+    private static async Task<IResult> GetCatalogItemByIdAsync(
+        Guid id,
+        InMemoryCatalogStore store,
+        CancellationToken cancellationToken)
+    {
+        CatalogItemSummary? item = await store.FindByIdAsync(id, cancellationToken);
+        return item is null ? Results.NotFound() : Results.Ok(item);
+    }
+
+    private static IResult CreateCatalogItem(CreateCatalogItemRequest request, InMemoryCatalogStore store)
+    {
+        Dictionary<string, string[]> errors = ValidateCreateRequest(request);
+        if (errors.Count > 0)
+            return Results.ValidationProblem(errors);
+
+        CatalogCreateResult result = store.TryAdd(request.Sku, request.Name, request.UnitPrice);
+        if (result.IsDuplicateSku)
+            return Results.Problem(
+                title: "Duplicate SKU.",
+                detail: $"A catalog item with SKU '{result.ConflictingSku}' already exists.",
+                statusCode: StatusCodes.Status409Conflict);
+
+        return Results.Created($"/api/v1/catalog/items/{result.Item!.Id}", result.Item);
     }
 
     private static Dictionary<string, string[]> ValidateCreateRequest(CreateCatalogItemRequest request)
