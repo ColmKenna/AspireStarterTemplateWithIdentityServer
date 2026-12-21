@@ -82,6 +82,7 @@ body.collapsed .sidebar {
 
 .sidebar-scroll {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
     overflow-x: hidden;
     padding-bottom: 12px;
@@ -112,7 +113,6 @@ body.collapsed .sidebar {
     align-items: center;
     gap: 14px;
     padding: 26px 18px 30px 18px;
-    white-space: nowrap;
     transition: padding .25s ease, gap .25s ease;
 }
 
@@ -197,7 +197,11 @@ body.collapsed .brand {
     text-transform: uppercase;
     color: var(--text-muted-dark);
     font-weight: 600;
+}
+
+body.collapsed .section-label {
     white-space: nowrap;
+    overflow: hidden;
 }
 
 /* nav items */
@@ -214,7 +218,6 @@ body.collapsed .brand {
     text-decoration: none;
     font-size: 1.02rem;
     font-weight: 500;
-    white-space: nowrap;
     border-left: 3px solid transparent;
     transition: background .15s;
     text-align: left;
@@ -253,15 +256,22 @@ body.collapsed .brand {
 }
 
 .label {
+    flex: 1 1 auto;
+    min-width: 0;
     opacity: 1;
-    max-width: 190px;
-    overflow: hidden;
-    transition: opacity .15s ease, max-width .25s ease;
+    max-width: none;
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    transition: opacity .15s ease;
 }
 
 body.collapsed .label {
     opacity: 0;
+    flex: 0 0 0;
     max-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
 }
 
 /* bottom user card */
@@ -271,7 +281,6 @@ body.collapsed .label {
     align-items: center;
     gap: 14px;
     padding: 18px 18px;
-    white-space: nowrap;
 }
 
 body.collapsed .side-user[tabindex="0"]:hover,
@@ -644,7 +653,15 @@ body.collapsed .main {
     body.collapsed .label,
     body.sidebar-open .label {
         opacity: 1;
-        max-width: 190px;
+        flex: 1 1 auto;
+        max-width: none;
+        overflow: visible;
+        white-space: normal;
+    }
+
+    body.collapsed .section-label {
+        white-space: normal;
+        overflow: visible;
     }
 
     .page-title {
