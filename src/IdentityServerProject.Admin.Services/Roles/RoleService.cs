@@ -127,14 +127,9 @@ public sealed class RoleService(
     {
         var clientIdsBySubject = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
-        IExecutionStrategy grantStrategy = _persistedGrantDbContext.Database.CreateExecutionStrategy();
-        await grantStrategy.ExecuteAsync(async () =>
+        await _persistedGrantDbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
         {
-            _persistedGrantDbContext.ChangeTracker.Clear();
             clientIdsBySubject.Clear();
-
-            await using IDbContextTransaction transaction =
-                await _persistedGrantDbContext.Database.BeginTransactionAsync(cancellationToken);
 
             foreach (string[] batch in subjectIds.Chunk(GrantRevocationBatchSize))
             {
@@ -142,7 +137,7 @@ public sealed class RoleService(
                     .Where(g => g.SubjectId != null && batch.Contains(g.SubjectId) && g.ClientId != null && g.ClientId != "")
                     .Select(g => new { g.SubjectId, g.ClientId })
                     .Distinct()
-                    .ToListAsync(cancellationToken);
+                    .ToListAsync(ct);
 
                 foreach (var pair in pairs)
                 {
@@ -158,11 +153,11 @@ public sealed class RoleService(
 
                 await _persistedGrantDbContext.PersistedGrants
                     .Where(g => g.SubjectId != null && batch.Contains(g.SubjectId))
-                    .ExecuteDeleteAsync(cancellationToken);
+                    .ExecuteDeleteAsync(ct);
             }
 
-            await transaction.CommitAsync(cancellationToken);
-        });
+            await transaction.CommitAsync(ct);
+        }, cancellationToken: cancellationToken);
 
         return clientIdsBySubject;
     }

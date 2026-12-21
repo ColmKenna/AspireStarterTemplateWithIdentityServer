@@ -183,18 +183,14 @@ public sealed partial class UserDetailsService
         // Delete grants for the user as well.
         try
         {
-            IExecutionStrategy grantStrategy = _persistedGrantDbContext.Database.CreateExecutionStrategy();
-            await grantStrategy.ExecuteAsync(async () =>
+            await _persistedGrantDbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
             {
-                _persistedGrantDbContext.ChangeTracker.Clear();
-                await using IDbContextTransaction transaction =
-                    await _persistedGrantDbContext.Database.BeginTransactionAsync(cancellationToken);
                 await _persistedGrantDbContext.PersistedGrants
                     .Where(g => g.SubjectId == userId)
-                    .ExecuteDeleteAsync(cancellationToken);
+                    .ExecuteDeleteAsync(ct);
 
-                await transaction.CommitAsync(cancellationToken);
-            });
+                await transaction.CommitAsync(ct);
+            }, cancellationToken: cancellationToken);
         }
         catch (Exception ex)
         {
