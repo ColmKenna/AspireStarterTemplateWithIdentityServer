@@ -10,7 +10,7 @@ internal readonly struct CategoryAuditHelper(IAuditWriter auditWriter, AuditCate
         AuditReasonCode reasonCode,
         string? targetId,
         string? targetName,
-        string details,
+        string? details,
         CancellationToken cancellationToken)
         => _auditWriter.WriteAsync(new AdminAuditEvent(
             _category, action, AuditOutcome.Denied, reasonCode,
@@ -21,13 +21,34 @@ internal readonly struct CategoryAuditHelper(IAuditWriter auditWriter, AuditCate
         AuditReasonCode reasonCode,
         string? targetId,
         string? targetName,
-        string details,
+        string? details,
         T result,
         CancellationToken cancellationToken)
     {
         await AuditDeniedAsync(action, reasonCode, targetId, targetName, details, cancellationToken);
         return result;
     }
+
+    public Task AuditSucceededAsync(
+        AuditAction action,
+        string? targetId,
+        string? targetName,
+        string details,
+        CancellationToken cancellationToken)
+        => AuditSucceededAsync(action, targetId, targetName, details, oldValues: null, newValues: null,
+            cancellationToken);
+
+    public Task AuditSucceededAsync(
+        AuditAction action,
+        string? targetId,
+        string? targetName,
+        string details,
+        object? oldValues,
+        object? newValues,
+        CancellationToken cancellationToken)
+        => _auditWriter.WriteAsync(new AdminAuditEvent(
+            _category, action, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
+            targetId, targetName, oldValues, newValues, details), cancellationToken);
 
     public async Task<T> ExecuteAuditedAsync<T>(
         AuditAction action,
