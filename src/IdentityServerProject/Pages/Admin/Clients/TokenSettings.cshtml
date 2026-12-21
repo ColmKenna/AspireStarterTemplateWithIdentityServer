@@ -1,4 +1,5 @@
 @page "{id}"
+@using IdentityServerProject.Services.Validation
 @model TokenSettingsModel
 @{
     ViewData["Title"] = "Configure Client Token Settings";
@@ -23,18 +24,18 @@
         <ck-tab label="Token Lifetimes" active="@(Model.ActiveTabIndex == 0 ? "active" : null)">
             <div class="form-field">
                 <label asp-for="Input.AccessTokenLifetime" class="form-label">Access Token Lifetime (seconds)</label>
-                <input asp-for="Input.AccessTokenLifetime" type="number" min="60" max="86400" class="form-control" asp-help-id="access-token-lifetime-help" aria-describedby="access-token-lifetime-error"/>
+                <input asp-for="Input.AccessTokenLifetime" type="number" min="@ValidationConstants.MinAccessTokenLifetime" max="@ValidationConstants.MaxAccessTokenLifetime" class="form-control" asp-help-id="access-token-lifetime-help" aria-describedby="access-token-lifetime-error"/>
                 <span asp-validation-for="Input.AccessTokenLifetime" id="access-token-lifetime-error" class="text-danger field-validation-error"></span>
-                <small id="access-token-lifetime-help" class="form-text">Between 60 and 86400 seconds (1 minute to 24 hours).</small>
+                <small id="access-token-lifetime-help" class="form-text">@LifetimeRangeHint.Format(ValidationConstants.MinAccessTokenLifetime, ValidationConstants.MaxAccessTokenLifetime)</small>
             </div>
 
             <div class="form-field">
                 <label asp-for="Input.IdentityTokenLifetime" class="form-label">Identity Token Lifetime
                     (seconds)</label>
-                <input asp-for="Input.IdentityTokenLifetime" type="number" min="60" max="3600" class="form-control" asp-help-id="identity-token-lifetime-help" aria-describedby="identity-token-lifetime-error"/>
+                <input asp-for="Input.IdentityTokenLifetime" type="number" min="@ValidationConstants.MinIdentityTokenLifetime" max="@ValidationConstants.MaxIdentityTokenLifetime" class="form-control" asp-help-id="identity-token-lifetime-help" aria-describedby="identity-token-lifetime-error"/>
                 <span asp-validation-for="Input.IdentityTokenLifetime" id="identity-token-lifetime-error"
                       class="text-danger field-validation-error"></span>
-                <small id="identity-token-lifetime-help" class="form-text">Between 60 and 3600 seconds (1 minute to 1 hour).</small>
+                <small id="identity-token-lifetime-help" class="form-text">@LifetimeRangeHint.Format(ValidationConstants.MinIdentityTokenLifetime, ValidationConstants.MaxIdentityTokenLifetime)</small>
             </div>
         </ck-tab>
         <ck-tab label="Consent &amp; Offline Access" active="@(Model.ActiveTabIndex == 1 ? "active" : null)">
@@ -79,19 +80,21 @@
                 <div class="form-field">
                     <label asp-for="Input.AbsoluteRefreshTokenLifetime" class="form-label">Absolute Refresh Token
                         Lifetime (seconds)</label>
-                    <input asp-for="Input.AbsoluteRefreshTokenLifetime" type="number" min="60" max="31536000"
-                           class="form-control" aria-describedby="absolute-refresh-token-lifetime-error"/>
+                    <input asp-for="Input.AbsoluteRefreshTokenLifetime" type="number" min="@ValidationConstants.MinRefreshTokenLifetime" max="@ValidationConstants.MaxAbsoluteRefreshTokenLifetime"
+                           class="form-control" asp-help-id="absolute-refresh-token-lifetime-help" aria-describedby="absolute-refresh-token-lifetime-error"/>
                     <span asp-validation-for="Input.AbsoluteRefreshTokenLifetime" id="absolute-refresh-token-lifetime-error"
                           class="text-danger field-validation-error"></span>
+                    <small id="absolute-refresh-token-lifetime-help" class="form-text">@LifetimeRangeHint.Format(ValidationConstants.MinRefreshTokenLifetime, ValidationConstants.MaxAbsoluteRefreshTokenLifetime)</small>
                 </div>
 
                 <div class="form-field">
                     <label asp-for="Input.SlidingRefreshTokenLifetime" class="form-label">Sliding Refresh Token Lifetime
                         (seconds)</label>
-                    <input asp-for="Input.SlidingRefreshTokenLifetime" type="number" min="60" max="15552000"
-                           class="form-control" aria-describedby="sliding-refresh-token-lifetime-error"/>
+                    <input asp-for="Input.SlidingRefreshTokenLifetime" type="number" min="@ValidationConstants.MinRefreshTokenLifetime" max="@ValidationConstants.MaxSlidingRefreshTokenLifetime"
+                           class="form-control" asp-help-id="sliding-refresh-token-lifetime-help" aria-describedby="sliding-refresh-token-lifetime-error"/>
                     <span asp-validation-for="Input.SlidingRefreshTokenLifetime" id="sliding-refresh-token-lifetime-error"
                           class="text-danger field-validation-error"></span>
+                    <small id="sliding-refresh-token-lifetime-help" class="form-text">@LifetimeRangeHint.Format(ValidationConstants.MinRefreshTokenLifetime, ValidationConstants.MaxSlidingRefreshTokenLifetime, "Cannot exceed the absolute refresh token lifetime.")</small>
                 </div>
             </div>
         </ck-tab>

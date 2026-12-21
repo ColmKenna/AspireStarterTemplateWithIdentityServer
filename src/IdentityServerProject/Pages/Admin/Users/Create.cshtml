@@ -42,15 +42,17 @@
 
         <div class="form-field">
             <label asp-for="Input.Password" class="form-label">Password <span class="required" aria-hidden="true">*</span></label>
-            <input asp-for="Input.Password" type="password" class="form-control" required aria-describedby="password-error"/>
+            <input asp-for="Input.Password" type="password" class="form-control" required asp-help-id="password-policy-help" aria-describedby="password-error"/>
             <span asp-validation-for="Input.Password" id="password-error" class="text-danger field-validation-error"></span>
+            <partial name="_PasswordPolicyHint" model='new PasswordPolicyHintModel("password-policy-help")' />
         </div>
 
         <div class="form-field">
             <label asp-for="Input.ConfirmPassword" class="form-label">Confirm Password <span
                     class="required" aria-hidden="true">*</span></label>
-            <input asp-for="Input.ConfirmPassword" type="password" class="form-control" required aria-describedby="confirm-password-error"/>
+            <input asp-for="Input.ConfirmPassword" type="password" class="form-control" required asp-help-id="confirm-password-help" aria-describedby="confirm-password-error"/>
             <span asp-validation-for="Input.ConfirmPassword" id="confirm-password-error" class="text-danger field-validation-error"></span>
+            <small id="confirm-password-help" class="form-text">Re-enter the password above to confirm.</small>
         </div>
     </div>
 
