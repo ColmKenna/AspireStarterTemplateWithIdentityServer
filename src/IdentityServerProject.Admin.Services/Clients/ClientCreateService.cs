@@ -101,7 +101,12 @@ public sealed partial class ClientCreateService(
             .FirstOrDefaultAsync(c => c.ClientId == sourceClientId, cancellationToken);
 
         if (sourceClient is null)
-            return await DenySourceClientNotFoundAsync(sourceClientId, input.ClientId, input.ClientName, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.Create, AuditReasonCode.NotFound,
+                input.ClientId ?? string.Empty, input.ClientName ?? string.Empty,
+                $"Source client '{sourceClientId}' was not found.",
+                ClientCreateResult.Failed("Source client not found.", AdminMutationStatus.NotFound),
+                cancellationToken);
 
         string? clientId = input.ClientId?.Trim();
         string? clientName = input.ClientName?.Trim();
@@ -112,7 +117,14 @@ public sealed partial class ClientCreateService(
             .AnyAsync(c => c.ClientId == clientId, cancellationToken);
 
         if (clientIdIsInUse)
-            return await DenyClientIdInUseAsync(clientId!, clientName!, cancellationToken);
+        {
+            string message = $"A client with ID '{clientId}' already exists.";
+            return await _audit.AuditDeniedAsync(
+                AuditAction.Create, AuditReasonCode.NameCollision, clientId!, clientName!,
+                message,
+                ClientCreateResult.Failed(nameof(ClientCreateInputModel.ClientId), message, AdminMutationStatus.Conflict),
+                cancellationToken);
+        }
 
         Client clonedClient = CopyClientSettings(sourceClient, clientId!, clientName!, description);
         string? plaintextSecret = AddInitialSecretIfRequired(clonedClient, "Initial client secret (cloned)");
@@ -153,14 +165,26 @@ public sealed partial class ClientCreateService(
         await AddScopeErrorsAsync(scopes, errors, cancellationToken);
 
         if (errors.HasErrors)
-            return await DenyClientCreationValidationFailureAsync(clientId, clientName, errors, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.Create, AuditReasonCode.ValidationFailed,
+                clientId ?? string.Empty, clientName ?? string.Empty,
+                "Client creation validation failed.",
+                ClientCreateResult.Failed(errors),
+                cancellationToken);
 
         bool clientIdIsInUse = await _configurationDbContext.Clients
             .AsNoTracking()
             .AnyAsync(c => c.ClientId == clientId, cancellationToken);
 
         if (clientIdIsInUse)
-            return await DenyClientIdInUseAsync(clientId!, clientName!, cancellationToken);
+        {
+            string message = $"A client with ID '{clientId}' already exists.";
+            return await _audit.AuditDeniedAsync(
+                AuditAction.Create, AuditReasonCode.NameCollision, clientId!, clientName!,
+                message,
+                ClientCreateResult.Failed(nameof(ClientCreateInputModel.ClientId), message, AdminMutationStatus.Conflict),
+                cancellationToken);
+        }
 
         Client client = CreateClientEntity(input, clientId!, clientName!, description);
         AddGrantTypesAndUris(client, normalizedAuth, input.SelectedPreset);
@@ -171,7 +195,13 @@ public sealed partial class ClientCreateService(
                 [IdentityServerConstants.StandardScopes.OpenId, IdentityServerConstants.StandardScopes.Profile],
                 cancellationToken);
             if (!defaultScopes.Contains(IdentityServerConstants.StandardScopes.OpenId))
-                return await DenyMissingOpenIdAsync(clientId!, clientName!, cancellationToken);
+                return await _audit.AuditDeniedAsync(
+                    AuditAction.Create, AuditReasonCode.ValidationFailed, clientId!, clientName!,
+                    "Client creation requires the 'openid' identity resource.",
+                    ClientCreateResult.Failed(
+                        nameof(ClientCreateInputModel.AllowedScopes),
+                        "The required 'openid' identity resource is not configured."),
+                    cancellationToken);
 
             scopes.Add(IdentityServerConstants.StandardScopes.OpenId);
             if (defaultScopes.Contains(IdentityServerConstants.StandardScopes.Profile))
@@ -365,8 +395,12 @@ public sealed partial class ClientCreateService(
         await _clientConfigurationValidator.ValidateAsync(validationContext, cancellationToken);
 
         if (!validationContext.IsValid)
-            return await DenyInvalidClientConfigurationAsync(clientId, clientName, validationContext.ErrorMessage,
-                cancellationToken);
+        {
+            string message = validationContext.ErrorMessage ?? "Invalid client configuration.";
+            return await _audit.AuditDeniedAsync(
+                AuditAction.Create, AuditReasonCode.ValidationFailed, clientId, clientName,
+                message, ClientCreateResult.Failed(message), cancellationToken);
+        }
 
         try
         {
@@ -387,7 +421,12 @@ public sealed partial class ClientCreateService(
         }
         catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
         {
-            return await DenyClientIdInUseAsync(clientId, clientName, cancellationToken);
+            string message = $"A client with ID '{clientId}' already exists.";
+            return await _audit.AuditDeniedAsync(
+                AuditAction.Create, AuditReasonCode.NameCollision, clientId, clientName,
+                message,
+                ClientCreateResult.Failed(nameof(ClientCreateInputModel.ClientId), message, AdminMutationStatus.Conflict),
+                cancellationToken);
         }
         catch (Exception ex)
         {
@@ -429,46 +468,5 @@ public sealed partial class ClientCreateService(
         }
 
         return existingScopes;
-    }
-
-    private async Task<ClientCreateResult> DenySourceClientNotFoundAsync(
-        string sourceClientId, string? clientId, string? clientName, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.NotFound, clientId ?? string.Empty, clientName ?? string.Empty,
-            $"Source client '{sourceClientId}' was not found.", cancellationToken);
-        return ClientCreateResult.Failed("Source client not found.", AdminMutationStatus.NotFound);
-    }
-
-    private async Task<ClientCreateResult> DenyClientIdInUseAsync(string clientId, string clientName, CancellationToken cancellationToken)
-    {
-        string message = $"A client with ID '{clientId}' already exists.";
-        await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.NameCollision, clientId, clientName,
-            message, cancellationToken);
-        return ClientCreateResult.Failed(nameof(ClientCreateInputModel.ClientId), message, AdminMutationStatus.Conflict);
-    }
-
-    private async Task<ClientCreateResult> DenyInvalidClientConfigurationAsync(
-        string clientId, string clientName, string? errorMessage, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.ValidationFailed, clientId, clientName,
-            errorMessage ?? "Invalid client configuration.", cancellationToken);
-        return ClientCreateResult.Failed(errorMessage ?? "Invalid client configuration.");
-    }
-
-    private async Task<ClientCreateResult> DenyClientCreationValidationFailureAsync(
-        string? clientId, string? clientName, ValidationErrorDictionary errors, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.ValidationFailed, clientId ?? string.Empty, clientName ?? string.Empty,
-            "Client creation validation failed.", cancellationToken);
-        return ClientCreateResult.Failed(errors);
-    }
-
-    private async Task<ClientCreateResult> DenyMissingOpenIdAsync(string clientId, string clientName, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.ValidationFailed, clientId, clientName,
-            "Client creation requires the 'openid' identity resource.", cancellationToken);
-        return ClientCreateResult.Failed(
-            nameof(ClientCreateInputModel.AllowedScopes),
-            "The required 'openid' identity resource is not configured.");
     }
 }

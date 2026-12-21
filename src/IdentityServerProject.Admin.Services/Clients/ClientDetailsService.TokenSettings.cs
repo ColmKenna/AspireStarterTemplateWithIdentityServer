@@ -84,12 +84,20 @@ public sealed partial class ClientDetailsService
         }
 
         if (errors.HasErrors)
-            return await DenyTokenSettingsValidationFailureAsync(clientId, errors, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.UpdateTokenSettings, AuditReasonCode.ValidationFailed, clientId, clientId,
+                "Client token settings validation failed.",
+                AdminMutationResult.ValidationFailure(errors),
+                cancellationToken);
 
         Client? client = await LoadTrackedClientForScalarUpdateAsync(clientId, cancellationToken);
 
         if (client is null)
-            return await DenyTokenSettingsClientNotFoundAsync(clientId, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.UpdateTokenSettings, AuditReasonCode.NotFound, clientId, clientId,
+                $"Client '{clientId}' was not found.",
+                AdminMutationResult.NotFoundResult(),
+                cancellationToken);
 
         try
         {
@@ -109,7 +117,11 @@ public sealed partial class ClientDetailsService
 
             string? validationError = await ValidateClientAsync(proposed, cancellationToken);
             if (validationError is not null)
-                return await DenyTokenSettingsInvalidConfigurationAsync(clientId, client, validationError, cancellationToken);
+                return await _audit.AuditDeniedAsync(
+                    AuditAction.UpdateTokenSettings, AuditReasonCode.ValidationFailed, clientId,
+                    client.ClientName ?? clientId, "Client token settings validation failed.",
+                    AdminMutationResult.ValidationFailure("Input.AccessTokenLifetime", validationError),
+                    cancellationToken);
 
             var oldValues = new ClientTokenSettingsAuditValue(
                 TokenLifetime.FromSeconds(client.AccessTokenLifetime),
@@ -167,28 +179,5 @@ public sealed partial class ClientDetailsService
                 cancellationToken);
             throw;
         }
-    }
-
-    private async Task<AdminMutationResult> DenyTokenSettingsValidationFailureAsync(
-        string clientId, ValidationErrorDictionary errors, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.UpdateTokenSettings, AuditReasonCode.ValidationFailed, clientId, clientId,
-            "Client token settings validation failed.", cancellationToken);
-        return AdminMutationResult.ValidationFailure(errors);
-    }
-
-    private async Task<AdminMutationResult> DenyTokenSettingsClientNotFoundAsync(string clientId, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.UpdateTokenSettings, AuditReasonCode.NotFound, clientId, clientId,
-            $"Client '{clientId}' was not found.", cancellationToken);
-        return AdminMutationResult.NotFoundResult();
-    }
-
-    private async Task<AdminMutationResult> DenyTokenSettingsInvalidConfigurationAsync(
-        string clientId, Client client, string validationError, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.UpdateTokenSettings, AuditReasonCode.ValidationFailed, clientId,
-            client.ClientName ?? clientId, "Client token settings validation failed.", cancellationToken);
-        return AdminMutationResult.ValidationFailure("Input.AccessTokenLifetime", validationError);
     }
 }
