@@ -157,7 +157,41 @@ public class ValidationAriaTagHelperTests
         helper.Process(context, output);
 
         Assert.Equal("true", output.Attributes["aria-invalid"].Value);
-        Assert.Equal("client-id-help client-id-error", output.Attributes["aria-describedby"].Value);
+        Assert.Equal("client-id-help Input_ClientId-error", output.Attributes["aria-describedby"].Value);
+    }
+
+    [Fact]
+    public void Process_InvalidAspForInputWithCustomId_DerivesSanitizedFullNameMatchingValidationMessageIdTagHelper()
+    {
+        var attrs = new TagHelperAttributeList
+        {
+            { "id", "scope-name" }
+        };
+        var (helper, context, output) = CreateTagHelper(
+            "input",
+            nameof(SampleFormModel.Username),
+            "Input.Name",
+            modelError: "Scope name already exists.",
+            initialAttributes: attrs);
+
+        helper.Process(context, output);
+
+        var messageHelper = new ValidationMessageIdTagHelper
+        {
+            For = helper.For,
+            ViewContext = helper.ViewContext
+        };
+        var spanOutput = new TagHelperOutput(
+            "span",
+            new TagHelperAttributeList(),
+            (_, _) => Task.FromResult<TagHelperContent>(new DefaultTagHelperContent()));
+        messageHelper.Process(
+            new TagHelperContext("span", new TagHelperAttributeList(), new Dictionary<object, object>(), "span-id"),
+            spanOutput);
+
+        Assert.Equal("true", output.Attributes["aria-invalid"].Value);
+        Assert.Equal("Input_Name-error", output.Attributes["aria-describedby"].Value);
+        Assert.Equal("Input_Name-error", spanOutput.Attributes["id"].Value);
     }
 
     [Fact]

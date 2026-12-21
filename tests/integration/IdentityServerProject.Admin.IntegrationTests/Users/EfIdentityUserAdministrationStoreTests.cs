@@ -1076,6 +1076,100 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
         }
     }
 
+    [Fact]
+    public async Task FindUserDetailsAsync_LoadsProjectedProfileRolesAndClaimsWithoutTracking()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string roleA = $"A-{tag}-role";
+        string roleB = $"B-{tag}-role";
+        ApplicationUser user = MakeUser(tag, "details-projection");
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            RoleManager<IdentityRole> roleManager = sp.GetRequiredService<RoleManager<IdentityRole>>();
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            Assert.True((await roleManager.CreateAsync(new IdentityRole(roleB))).Succeeded);
+            Assert.True((await roleManager.CreateAsync(new IdentityRole(roleA))).Succeeded);
+            Assert.True((await userManager.CreateAsync(user, "P@ssw0rd123456!")).Succeeded);
+            Assert.True((await userManager.AddToRoleAsync(user, roleB)).Succeeded);
+            Assert.True((await userManager.AddToRoleAsync(user, roleA)).Succeeded);
+            Assert.True((await userManager.AddClaimAsync(user, new Claim("dept", "Engineering"))).Succeeded);
+            Assert.True((await userManager.AddClaimAsync(user, new Claim("region", "EMEA"))).Succeeded);
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            IIdentityUserAdministrationStore store = sp.GetRequiredService<IIdentityUserAdministrationStore>();
+            ConfigurationDbCommandCounter capture = _factory.IdentityCommands.BeginCapture();
+
+            UserAccountDetails? details = await store.FindUserDetailsAsync(UserId.Create(user.Id));
+
+            Assert.NotNull(details);
+            Assert.Equal(UserId.Create(user.Id), details!.Id);
+            Assert.Equal(user.UserName, details.UserName);
+            Assert.Equal(user.Email, details.Email);
+            Assert.Equal(user.FullName, details.FullName);
+            Assert.Equal(new[] { roleA, roleB }, details.AssignedRoles);
+            Assert.Contains(roleA, details.AllRoles);
+            Assert.Contains(roleB, details.AllRoles);
+            Assert.Equal(details.AllRoles.OrderBy(r => r).ToList(), details.AllRoles);
+            Assert.Equal(2, details.Claims.Count);
+            Assert.Contains(details.Claims, c => c.Type == "dept" && c.Value == "Engineering");
+            Assert.Contains(details.Claims, c => c.Type == "region" && c.Value == "EMEA");
+            Assert.Empty(dbContext.ChangeTracker.Entries<ApplicationUser>());
+            Assert.True(capture.ReadCount <= 2,
+                $"Expected at most 2 IdentityDb reads (profile+roles+claims and AllRoles), got {capture.ReadCount}.");
+        });
+    }
+
+    [Fact]
+    public async Task FindUserDetailsAsync_MissingUser_ReturnsNullAndSkipsAllRolesQuery()
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IIdentityUserAdministrationStore store = sp.GetRequiredService<IIdentityUserAdministrationStore>();
+            ConfigurationDbCommandCounter capture = _factory.IdentityCommands.BeginCapture();
+
+            UserAccountDetails? details = await store.FindUserDetailsAsync(UserId.Create("missing-user-id-xyz"));
+
+            Assert.Null(details);
+            Assert.Equal(1, capture.ReadCount);
+        });
+    }
+
+    [Fact]
+    public async Task FindUserDisplaySummaryAsync_ReturnsProjectedSummaryOrNullWithoutTracking()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        ApplicationUser user = MakeUser(tag, "display-summary");
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            Assert.True((await userManager.CreateAsync(user, "P@ssw0rd123456!")).Succeeded);
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            IIdentityUserAdministrationStore store = sp.GetRequiredService<IIdentityUserAdministrationStore>();
+            ConfigurationDbCommandCounter capture = _factory.IdentityCommands.BeginCapture();
+
+            UserDisplaySummary? summary = await store.FindUserDisplaySummaryAsync(UserId.Create(user.Id));
+
+            Assert.NotNull(summary);
+            Assert.Equal(UserId.Create(user.Id), summary!.Id);
+            Assert.Equal(user.UserName, summary.UserName);
+            Assert.Equal(user.FullName, summary.FullName);
+            Assert.Empty(dbContext.ChangeTracker.Entries<ApplicationUser>());
+            Assert.Equal(1, capture.ReadCount);
+
+            UserDisplaySummary? missing = await store.FindUserDisplaySummaryAsync(UserId.Create("missing-summary-id"));
+            Assert.Null(missing);
+        });
+    }
+
     private static async Task StageSentinelRoleAsync(ApplicationDbContext dbContext, string sentinelRoleId)
     {
         dbContext.Roles.Add(new IdentityRole

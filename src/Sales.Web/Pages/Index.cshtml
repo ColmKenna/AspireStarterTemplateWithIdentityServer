@@ -33,4 +33,18 @@
             AriaLabelledBy: "catalog-heading",
             WrapColumnIndexes: new HashSet<int> { 0, 1 })' />
     }
+
+    @if (Model.CurrentCursor is not null || Model.NextCursor is not null)
+    {
+        <nav class="pagination" aria-label="Catalog pagination">
+            @if (Model.CurrentCursor is not null)
+            {
+                <a class="btn btn-secondary" asp-page="/Index">First page</a>
+            }
+            @if (Model.NextCursor is not null)
+            {
+                <a class="btn btn-secondary" asp-page="/Index" asp-route-cursor="@Model.NextCursor">Next page</a>
+            }
+        </nav>
+    }
 </section>

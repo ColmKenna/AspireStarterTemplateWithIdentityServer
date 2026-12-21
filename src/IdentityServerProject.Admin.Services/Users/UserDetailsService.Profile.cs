@@ -12,9 +12,18 @@ public sealed partial class UserDetailsService
         if (userId.IsEmpty)
             return null;
 
-        UserAccountDetails? account = await _store.FindUserDetailsAsync(userId, cancellationToken);
+        Task<UserAccountDetails?> accountTask = _store.FindUserDetailsAsync(userId, cancellationToken);
+        Task<int> persistedGrantCountTask = _persistedGrantDbContext.PersistedGrants
+            .AsNoTracking()
+            .CountAsync(g => g.SubjectId == userId.Value, cancellationToken);
+
+        await Task.WhenAll(accountTask, persistedGrantCountTask);
+
+        UserAccountDetails? account = await accountTask;
         if (account is null)
             return null;
+
+        int persistedGrantCount = await persistedGrantCountTask;
 
         var claims = account.Claims
             .Select(c => new UserClaimSummary
@@ -25,10 +34,6 @@ public sealed partial class UserDetailsService
             })
             .OrderBy(c => c.Type).ThenBy(c => c.Value)
             .ToList();
-
-        int persistedGrantCount = await _persistedGrantDbContext.PersistedGrants
-            .AsNoTracking()
-            .CountAsync(g => g.SubjectId == userId.Value, cancellationToken);
 
         return new UserDetailsModel
         {
@@ -44,5 +49,14 @@ public sealed partial class UserDetailsService
             PersistedGrantCount = persistedGrantCount,
             IsCurrentUser = currentUserId is { IsEmpty: false } && currentUserId.Value == account.Id
         };
+    }
+
+    public Task<UserDisplaySummary?> GetUserDisplaySummaryAsync(UserId userId,
+        CancellationToken cancellationToken = default)
+    {
+        if (userId.IsEmpty)
+            return Task.FromResult<UserDisplaySummary?>(null);
+
+        return _store.FindUserDisplaySummaryAsync(userId, cancellationToken);
     }
 }

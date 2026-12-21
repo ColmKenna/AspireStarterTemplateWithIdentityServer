@@ -76,6 +76,55 @@ public class ClientsTokenSettingsIntegrationTests(AdminPageFactory<IClientTokenS
     }
 
     [Fact]
+    public async Task Should_RenderValidationConstantsRangeHintsAndAriaDescribedByOrder_When_Get()
+    {
+        using HttpClient httpClient = CreateClient(MockService());
+
+        using HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/TokenSettings/test-client");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        IDocument document = await GetDocumentAsync(response);
+
+        IElement? accessInput = document.QuerySelector("input[name='Input.AccessTokenLifetime']");
+        IElement? accessHint = document.QuerySelector("small#access-token-lifetime-help.form-text");
+        Assert.NotNull(accessInput);
+        Assert.NotNull(accessHint);
+        Assert.Equal(ValidationConstants.MinAccessTokenLifetime.ToString(), accessInput!.GetAttribute("min"));
+        Assert.Equal(ValidationConstants.MaxAccessTokenLifetime.ToString(), accessInput.GetAttribute("max"));
+        Assert.Equal("access-token-lifetime-help access-token-lifetime-error", accessInput.GetAttribute("aria-describedby"));
+        Assert.Equal("Between 60 and 86400 seconds (1 minute to 24 hours).", accessHint!.TextContent.Trim());
+
+        IElement? identityInput = document.QuerySelector("input[name='Input.IdentityTokenLifetime']");
+        IElement? identityHint = document.QuerySelector("small#identity-token-lifetime-help.form-text");
+        Assert.NotNull(identityInput);
+        Assert.NotNull(identityHint);
+        Assert.Equal(ValidationConstants.MinIdentityTokenLifetime.ToString(), identityInput!.GetAttribute("min"));
+        Assert.Equal(ValidationConstants.MaxIdentityTokenLifetime.ToString(), identityInput.GetAttribute("max"));
+        Assert.Equal("identity-token-lifetime-help identity-token-lifetime-error", identityInput.GetAttribute("aria-describedby"));
+        Assert.Equal("Between 60 and 3600 seconds (1 minute to 1 hour).", identityHint!.TextContent.Trim());
+
+        IElement? absoluteInput = document.QuerySelector("input[name='Input.AbsoluteRefreshTokenLifetime']");
+        IElement? absoluteHint = document.QuerySelector("small#absolute-refresh-token-lifetime-help.form-text");
+        Assert.NotNull(absoluteInput);
+        Assert.NotNull(absoluteHint);
+        Assert.Equal(ValidationConstants.MinRefreshTokenLifetime.ToString(), absoluteInput!.GetAttribute("min"));
+        Assert.Equal(ValidationConstants.MaxAbsoluteRefreshTokenLifetime.ToString(), absoluteInput.GetAttribute("max"));
+        Assert.Equal("absolute-refresh-token-lifetime-help absolute-refresh-token-lifetime-error", absoluteInput.GetAttribute("aria-describedby"));
+        Assert.Equal("Between 60 and 31536000 seconds (1 minute to 365 days).", absoluteHint!.TextContent.Trim());
+
+        IElement? slidingInput = document.QuerySelector("input[name='Input.SlidingRefreshTokenLifetime']");
+        IElement? slidingHint = document.QuerySelector("small#sliding-refresh-token-lifetime-help.form-text");
+        Assert.NotNull(slidingInput);
+        Assert.NotNull(slidingHint);
+        Assert.Equal(ValidationConstants.MinRefreshTokenLifetime.ToString(), slidingInput!.GetAttribute("min"));
+        Assert.Equal(ValidationConstants.MaxSlidingRefreshTokenLifetime.ToString(), slidingInput.GetAttribute("max"));
+        Assert.Equal("sliding-refresh-token-lifetime-help sliding-refresh-token-lifetime-error", slidingInput.GetAttribute("aria-describedby"));
+        Assert.Equal(
+            "Between 60 and 15552000 seconds (1 minute to 180 days). Cannot exceed the absolute refresh token lifetime.",
+            slidingHint!.TextContent.Trim());
+    }
+
+    [Fact]
     public async Task Should_Return404_When_GetWithNonExistentClient()
     {
         using HttpClient httpClient = CreateClient(MockService());

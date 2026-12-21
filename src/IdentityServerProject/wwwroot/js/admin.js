@@ -26,9 +26,25 @@ function initializeSidebar() {
     const skipLink = document.querySelector('.skip-link');
     const header = document.querySelector('header.header');
     const main = document.querySelector('main.main');
+    const sideUser = document.querySelector('.side-user');
 
     function isMobileViewport() {
         return window.innerWidth <= MOBILE_BREAKPOINT;
+    }
+
+    function syncSideUserFocusability(focusable) {
+        if (!sideUser) {
+            return;
+        }
+
+        if (focusable) {
+            sideUser.setAttribute('tabindex', '0');
+        } else {
+            if (document.activeElement === sideUser) {
+                sideUser.blur();
+            }
+            sideUser.removeAttribute('tabindex');
+        }
     }
 
     function setInert(element, value) {
@@ -64,6 +80,7 @@ function initializeSidebar() {
     // transition so CSS classes, aria-expanded, dialog ARIA, and inert stay in lockstep.
     function syncSidebarState() {
         if (isMobileViewport()) {
+            syncSideUserFocusability(false);
             if (!sidebar) {
                 document.body.classList.remove('sidebar-open');
                 burger?.setAttribute('aria-expanded', 'false');
@@ -91,6 +108,7 @@ function initializeSidebar() {
         setInert(header, false);
         setInert(main, false);
         setInert(skipLink, false);
+        syncSideUserFocusability(!expanded);
     }
 
     function setDesktopCollapsed(collapsed) {

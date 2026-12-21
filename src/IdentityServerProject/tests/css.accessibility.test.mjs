@@ -65,6 +65,27 @@ test('admin.css enforces 24x24px minimum target size on action links and scope c
     }
 });
 
+test('admin.css enforces 24x24px minimum target size on admin navigation links and logout button', async () => {
+    const adminCss = await readCss('src/IdentityServerProject/wwwroot/css/admin.css');
+
+    for (const selector of ['.crumbs a', '.back-link']) {
+        const body = getRuleBodies(adminCss, selector);
+        assert.match(body, /display:\s*inline-flex/, `${selector} should use inline-flex alignment`);
+        assert.match(body, /align-items:\s*center/, `${selector} should center items vertically`);
+        assert.match(body, /min-width:\s*24px/, `${selector} should enforce min-width: 24px`);
+        assert.match(body, /min-height:\s*24px/, `${selector} should enforce min-height: 24px`);
+    }
+
+    const logoutBody = getRuleBodies(adminCss, '.dropdown .logout');
+    assert.match(logoutBody, /display:\s*flex/, '.dropdown .logout should share flex layout with .dropdown a');
+    assert.match(logoutBody, /align-items:\s*center/, '.dropdown .logout should center items vertically');
+    assert.match(logoutBody, /padding:\s*10px\s+12px/, '.dropdown .logout should share .dropdown a padding');
+    assert.match(logoutBody, /min-width:\s*24px/, '.dropdown .logout should enforce min-width: 24px');
+    assert.match(logoutBody, /min-height:\s*24px/, '.dropdown .logout should enforce min-height: 24px');
+    assert.match(logoutBody, /font-family:\s*inherit/, '.dropdown .logout should inherit font-family');
+    assert.match(logoutBody, /color:\s*var\(--danger\)/, '.dropdown .logout should keep danger color');
+});
+
 test('admin.css provides non-color indicators at rest for links', async () => {
     const adminCss = await readCss('src/IdentityServerProject/wwwroot/css/admin.css');
 
