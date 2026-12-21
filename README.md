@@ -207,6 +207,30 @@ project-specific identity, so the rename script leaves them alone.
 
 ## Getting Started
 
+### Choose the applications to run
+
+The default starts the full example, including the catalog and orders API, Razor site,
+React client and BFF. For a reusable identity and administration host on its own, build
+the identity solution filter and disable the sample applications in AppHost configuration.
+From the repository root in PowerShell:
+
+```pwsh
+dotnet build IdentityOnly.slnf
+dotnet user-secrets set "Parameters:sql-password" "<strong SQL password>" --project src/AppHost
+dotnet user-secrets set "Parameters:seed-sysadmin-password" "<strong administrator password>" --project src/AppHost
+dotnet run --project src/AppHost -- --Samples:Enabled=false
+```
+
+Open `https://localhost:7201/Admin` and sign in as `admin@sales.local`. This mode needs
+no Node installation or sample client credentials to run. The filter selects the identity
+projects and their tests for builds. The AppHost setting controls which services start.
+Set `Samples:Enabled` to `false` in AppHost user secrets to persist the choice.
+
+On a new development database, identity-only mode seeds the administrator and role.
+It leaves existing users, clients and resources untouched. Use a fresh instance to start
+without previous example registrations. To run the full example, follow the steps below
+with the setting omitted or set to `true`.
+
 ### 1. Configure User Secrets
 
 Before launching via Aspire, configure the required development secrets for `AppHost`:
@@ -401,12 +425,16 @@ the Aspire CLI installed, a trusted HTTPS development certificate, Node 24.24.0 
 
 ```pwsh
 pwsh -NoProfile -File scripts/tests/test-first-run.ps1
+pwsh -NoProfile -File scripts/tests/test-first-run.ps1 -IdentityOnly
 ```
 
 The check clones the current commit into a temporary directory, renames the projects, builds
 the solution and starts Aspire with generated development credentials. It waits for discovery,
 catalog, Razor and SPA endpoints, then runs the Chromium journeys. It stops that AppHost and
 removes the temporary SQL volume and clone. Your working tree and user secrets stay separate.
+The identity-only check builds the filter, supplies only two credentials and verifies that the
+administrator can sign in to a new instance with no sample users or clients. Both checks use
+Node for Playwright.
 
 **Docker must be running** for the integration tests. A portion of them provisions real SQL Server containers via
 Testcontainers to cover migration adoption, concurrency, and cross-instance behaviour that an

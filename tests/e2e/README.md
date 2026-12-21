@@ -15,3 +15,7 @@ Set `E2E_USER_PASSWORD` and `E2E_ADMIN_PASSWORD` in the test process to the valu
 `Parameters:seed-test-user-password` and `Parameters:seed-sysadmin-password` respectively.
 Run `npm test`. The suite expects IdentityServer on https://localhost:7201 and the Razor
 app on https://localhost:7203. Credentials are only filled on the local identity login page.
+
+For a fresh identity-only database, start AppHost with `Samples:Enabled=false` and set
+`Samples__Enabled=false` in the test environment. Only `E2E_ADMIN_PASSWORD` is needed.
+This suite checks that the administrator is the only user and that no clients were seeded.

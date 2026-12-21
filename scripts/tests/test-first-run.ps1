@@ -7,7 +7,7 @@
     localhost ports. Run from a clean test environment with pwsh -File.
 #>
 [CmdletBinding()]
-param()
+param([switch]$IdentityOnly)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -18,7 +18,15 @@ $clone = Join-Path ([IO.Path]::GetTempPath()) $prefix
 $volume = $prefix.ToLowerInvariant() + '-sqlserver-data'
 $appHost = Join-Path $clone 'src/AppHost/AppHost.csproj'
 
-foreach ($port in 7201, 7202, 7203, 7204, 17256, 15272, 21266, 22265) {
+$ports = @(7201, 17256, 15272, 21266, 22265)
+$parameters = @('sql-password', 'seed-sysadmin-password')
+$urls = @('https://localhost:7201/.well-known/openid-configuration')
+if (-not $IdentityOnly) {
+    $ports += 7202, 7203, 7204
+    $parameters += 'razor-client-secret', 'spa-bff-client-secret', 'seed-test-user-password'
+    $urls += 'https://localhost:7202/api/v1/catalog/items', 'https://localhost:7203/', 'https://localhost:7204/'
+}
+foreach ($port in $ports) {
     $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
     try { $probe.Start() } finally { $probe.Stop() }
 }
@@ -37,24 +45,26 @@ Push-Location $clone
 try {
     pwsh -NoProfile -File scripts/rename-template.ps1 -NewPrefix $prefix
     Set-TestEnvironment 'UseSharedCompilation' 'false'
-    dotnet build "$prefix.slnx" --disable-build-servers -v:q
+    $solution = if ($IdentityOnly) { 'IdentityOnly.slnf' } else { "$prefix.slnx" }
+    dotnet build $solution --disable-build-servers -v:q
     Push-Location tests/e2e
     try {
         npm ci
         npx playwright install chromium --only-shell
     } finally { Pop-Location }
 
-    foreach ($name in 'sql-password', 'razor-client-secret', 'spa-bff-client-secret', 'seed-sysadmin-password', 'seed-test-user-password') {
+    Set-TestEnvironment 'Samples__Enabled' (-not $IdentityOnly).ToString()
+    foreach ($name in $parameters) {
         Set-TestEnvironment "Parameters__$name" ('T7!a' + [guid]::NewGuid().ToString('N'))
     }
-    Set-TestEnvironment 'E2E_USER_PASSWORD' ${env:Parameters__seed-test-user-password}
+    if (-not $IdentityOnly) {
+        Set-TestEnvironment 'E2E_USER_PASSWORD' ${env:Parameters__seed-test-user-password}
+    }
     Set-TestEnvironment 'E2E_ADMIN_PASSWORD' ${env:Parameters__seed-sysadmin-password}
     aspire run --apphost $appHost --detach --non-interactive --nologo | Out-Null
     $started = $true
     $deadline = [DateTime]::UtcNow.AddMinutes(4)
-    foreach ($url in 'https://localhost:7201/.well-known/openid-configuration',
-                     'https://localhost:7202/api/v1/catalog/items',
-                     'https://localhost:7203/', 'https://localhost:7204/') {
+    foreach ($url in $urls) {
         while ($true) {
             try {
                 $response = Invoke-WebRequest $url -TimeoutSec 10

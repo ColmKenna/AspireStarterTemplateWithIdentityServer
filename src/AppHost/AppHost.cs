@@ -1,9 +1,11 @@
-// Secrets required before `dotnet run` will succeed. Run these from the AppHost directory:
+// Run these from the AppHost directory. Identity-only mode needs just SQL and the administrator.
 //
 //   dotnet user-secrets set "Parameters:sql-password"            "<a strong SQL Server SA password>"
+//   dotnet user-secrets set "Parameters:seed-sysadmin-password"  "<a strong password>"
+//
+// Additional parameters for Samples:Enabled=true (the default):
 //   dotnet user-secrets set "Parameters:razor-client-secret"     "<a random secret string>"
 //   dotnet user-secrets set "Parameters:spa-bff-client-secret"   "<a random secret string>"
-//   dotnet user-secrets set "Parameters:seed-sysadmin-password"  "<a strong password>"
 //   dotnet user-secrets set "Parameters:seed-test-user-password" "<a strong password>"
 
 using Microsoft.Extensions.Configuration;
@@ -18,10 +20,8 @@ if (string.IsNullOrEmpty(builder.Configuration["Parameters:sql-password"]))
         "dotnet user-secrets set \"Parameters:sql-password\" \"<password>\" (run from AppHost).");
 
 IResourceBuilder<ParameterResource> sqlPassword = builder.AddParameter("sql-password", true);
-IResourceBuilder<ParameterResource> razorClientSecret = builder.AddParameter("razor-client-secret", true);
-IResourceBuilder<ParameterResource> spaBffClientSecret = builder.AddParameter("spa-bff-client-secret", true);
 IResourceBuilder<ParameterResource> sysAdminPassword = builder.AddParameter("seed-sysadmin-password", true);
-IResourceBuilder<ParameterResource> testUserPassword = builder.AddParameter("seed-test-user-password", true);
+bool samplesEnabled = builder.Configuration.GetValue("Samples:Enabled", true);
 
 IResourceBuilder<SqlServerServerResource> sqlServer = builder.AddSqlServer("sqlserver", sqlPassword, sqlPort)
     // Pin the image so the AppHost runs the same SQL Server as the
@@ -40,41 +40,54 @@ var identityServer = builder.AddDotnetProject("identityserver", "../IdentityServ
     .WithReference(identityOperationalDb)
     .WaitFor(sqlServer)
     .WithHttpsEndpoint(7201, name: "https")
-    .WithEnvironment("Clients__SalesWebClientUri", "https://localhost:7203")
-    .WithEnvironment("Clients__SalesWebSecret", razorClientSecret)
-    .WithEnvironment("Clients__SpaBffClientUri", "https://localhost:7204")
-    .WithEnvironment("Clients__SpaBffSecret", spaBffClientSecret)
     .WithEnvironment("Seed__SysAdminPassword", sysAdminPassword)
-    .WithEnvironment("Seed__TestUserPassword", testUserPassword);
+    .WithEnvironment("Samples__Enabled", samplesEnabled.ToString());
 
-var salesApi = builder.AddDotnetProject("sales-api", "../Sales.Api/Sales.Api.csproj")
-    .WithHttpsEndpoint(7202, name: "https")
-    .WithReference(identityServer)
-    .WaitFor(identityServer)
-    .WithEnvironment("Auth__Authority", "https://localhost:7201");
-
-builder.AddDotnetProject("sales-web", "../Sales.Web/Sales.Web.csproj")
-    .WithHttpsEndpoint(7203, name: "https")
-    .WithReference(salesApi)
-    .WithReference(identityServer)
-    .WaitFor(identityServer)
-    .WaitFor(salesApi)
-    .WithEnvironment("Auth__Authority", "https://localhost:7201")
-    .WithEnvironment("Auth__ClientId", "sales-web")
-    .WithEnvironment("Auth__ClientSecret", razorClientSecret);
-
-var spaClient = builder.AddViteApp("sales-spa-client", "../Sales.Spa.Client");
-
-builder.AddDotnetProject("sales-spa-bff", "../Sales.Spa.Bff/Sales.Spa.Bff.csproj")
-    .WithHttpsEndpoint(7204, name: "https")
-    .WithReference(salesApi)
-    .WithReference(spaClient)
-    .WithReference(identityServer)
-    .WaitFor(identityServer)
-    .WaitFor(salesApi)
-    .WaitFor(spaClient)
-    .WithEnvironment("Auth__Authority", "https://localhost:7201")
-    .WithEnvironment("Auth__ClientId", "sales-spa-bff")
-    .WithEnvironment("Auth__ClientSecret", spaBffClientSecret);
+if (samplesEnabled)
+    AddSalesSample();
 
 builder.Build().Run();
+
+void AddSalesSample()
+{
+    var razorClientSecret = builder.AddParameter("razor-client-secret", true);
+    var spaBffClientSecret = builder.AddParameter("spa-bff-client-secret", true);
+    var testUserPassword = builder.AddParameter("seed-test-user-password", true);
+
+    identityServer
+        .WithEnvironment("Clients__SalesWebClientUri", "https://localhost:7203")
+        .WithEnvironment("Clients__SalesWebSecret", razorClientSecret)
+        .WithEnvironment("Clients__SpaBffClientUri", "https://localhost:7204")
+        .WithEnvironment("Clients__SpaBffSecret", spaBffClientSecret)
+        .WithEnvironment("Seed__TestUserPassword", testUserPassword);
+
+    var salesApi = builder.AddDotnetProject("sales-api", "../Sales.Api/Sales.Api.csproj")
+        .WithHttpsEndpoint(7202, name: "https")
+        .WithReference(identityServer)
+        .WaitFor(identityServer)
+        .WithEnvironment("Auth__Authority", "https://localhost:7201");
+
+    builder.AddDotnetProject("sales-web", "../Sales.Web/Sales.Web.csproj")
+        .WithHttpsEndpoint(7203, name: "https")
+        .WithReference(salesApi)
+        .WithReference(identityServer)
+        .WaitFor(identityServer)
+        .WaitFor(salesApi)
+        .WithEnvironment("Auth__Authority", "https://localhost:7201")
+        .WithEnvironment("Auth__ClientId", "sales-web")
+        .WithEnvironment("Auth__ClientSecret", razorClientSecret);
+
+    var spaClient = builder.AddViteApp("sales-spa-client", "../Sales.Spa.Client");
+
+    builder.AddDotnetProject("sales-spa-bff", "../Sales.Spa.Bff/Sales.Spa.Bff.csproj")
+        .WithHttpsEndpoint(7204, name: "https")
+        .WithReference(salesApi)
+        .WithReference(spaClient)
+        .WithReference(identityServer)
+        .WaitFor(identityServer)
+        .WaitFor(salesApi)
+        .WaitFor(spaClient)
+        .WithEnvironment("Auth__Authority", "https://localhost:7201")
+        .WithEnvironment("Auth__ClientId", "sales-spa-bff")
+        .WithEnvironment("Auth__ClientSecret", spaBffClientSecret);
+}

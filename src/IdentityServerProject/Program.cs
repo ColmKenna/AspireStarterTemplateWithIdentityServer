@@ -292,6 +292,12 @@ await DevelopmentSeeder.SeedIfDevelopmentAsync(app.Environment, async () =>
     // is decoupled into --bootstrap-admin. They are demanded when this seed runs, not on every start.
     string sysAdminEmail = app.Configuration.Required("Seed:SysAdminEmail");
     string sysAdminPassword = app.Configuration.Required("Seed:SysAdminPassword");
+    if (!app.Configuration.GetValue("Samples:Enabled", true))
+    {
+        await SeedData.SeedSysAdminAsync(userManager, roleManager, sysAdminEmail, sysAdminPassword);
+        return;
+    }
+
     string testUserPassword = app.Configuration.Required("Seed:TestUserPassword");
 
     List<SeedClientSpec> seedClients = [];

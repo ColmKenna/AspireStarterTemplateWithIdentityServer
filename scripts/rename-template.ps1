@@ -82,7 +82,7 @@ $ExcludedSegments = @(
 )
 
 $TextExtensions = @(
-    '.cs', '.cshtml', '.razor', '.csproj', '.slnx', '.sln', '.props', '.targets',
+    '.cs', '.cshtml', '.razor', '.csproj', '.slnx', '.sln', '.slnf', '.props', '.targets',
     '.json', '.md', '.yml', '.yaml', '.ps1', '.sh', '.js', '.mjs', '.css', '.scss',
     '.html', '.xml', '.config', '.txt', '.sql', '.http', '.editorconfig', '.ts', '.tsx', '.py'
 )

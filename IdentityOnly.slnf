@@ -1,0 +1,13 @@
+{
+  "solution": {
+    "path": "Sales.slnx",
+    "projects": [
+      "src\\AppHost\\AppHost.csproj",
+      "src\\IdentityServerProject\\IdentityServerProject.csproj",
+      "src\\IdentityServerProject.Admin.Services\\IdentityServerProject.Admin.Services.csproj",
+      "src\\ServiceDefaults\\ServiceDefaults.csproj",
+      "tests\\unit\\IdentityServerProject.Admin.UnitTests\\IdentityServerProject.Admin.UnitTests.csproj",
+      "tests\\integration\\IdentityServerProject.Admin.IntegrationTests\\IdentityServerProject.Admin.IntegrationTests.csproj"
+    ]
+  }
+}
