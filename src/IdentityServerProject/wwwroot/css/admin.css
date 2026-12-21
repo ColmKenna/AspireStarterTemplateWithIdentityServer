@@ -266,23 +266,16 @@ body.collapsed .label {
 
 /* bottom user card */
 .side-user {
-    width: 100%;
-    background: transparent;
-    border: 0;
     border-top: 1px solid #26292d;
     display: flex;
     align-items: center;
     gap: 14px;
     padding: 18px 18px;
     white-space: nowrap;
-    cursor: pointer;
-    text-align: left;
-    font: inherit;
-    color: inherit;
 }
 
-.side-user:hover,
-.side-user:focus-visible {
+body.collapsed .side-user[tabindex="0"]:hover,
+body.collapsed .side-user[tabindex="0"]:focus-visible {
     background: var(--panel-hover);
 }
 
