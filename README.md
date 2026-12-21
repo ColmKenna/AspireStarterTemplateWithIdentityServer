@@ -404,8 +404,9 @@ Run both front-end suites separately from the .NET tests. Use the Node version i
 ```pwsh
 cd src/Sales.Spa.Client
 npm ci
-npm exec -- tsc -p tsconfig.app.json --noEmit
+npm run typecheck
 npm test
+npm run build
 ```
 
 **Admin console**

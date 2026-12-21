@@ -2,8 +2,32 @@ name: CI
 
 on:
   workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
+  react:
+    name: React tests and type checking
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/Sales.Spa.Client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: src/Sales.Spa.Client/.nvmrc
+          cache: npm
+          cache-dependency-path: src/Sales.Spa.Client/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
   build-and-test:
     name: Build & Test
     runs-on: ubuntu-latest
