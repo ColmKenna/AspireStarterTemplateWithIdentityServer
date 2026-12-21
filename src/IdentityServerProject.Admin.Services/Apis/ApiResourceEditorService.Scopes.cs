@@ -60,11 +60,9 @@ public sealed partial class ApiResourceEditorService
 
             await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.ApiResource, AuditAction.AttachScope, AuditOutcome.Succeeded,
-                AuditReasonCode.Succeeded,
-                name, name,
-                Details: $"Attached scope '{scopeNameStr}' to API Resource"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.AttachScope, name, name,
+                $"Attached scope '{scopeNameStr}' to API Resource", cancellationToken);
         }
         catch (Exception ex)
         {
@@ -157,10 +155,9 @@ public sealed partial class ApiResourceEditorService
 
             await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.ApiResource, AuditAction.DetachScope, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                name, name,
-                Details: $"Detached scope '{scopeNameStr}' from API Resource"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.DetachScope, name, name,
+                $"Detached scope '{scopeNameStr}' from API Resource", cancellationToken);
 
             return AdminMutationResult.Success();
         }
@@ -191,11 +188,9 @@ public sealed partial class ApiResourceEditorService
 
             await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.ApiResource, AuditAction.CreateScope, AuditOutcome.Succeeded,
-                AuditReasonCode.Succeeded,
-                resourceName, resourceName,
-                Details: $"Created and attached new scope '{scopeName}' to API Resource"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.CreateScope, resourceName, resourceName,
+                $"Created and attached new scope '{scopeName}' to API Resource", cancellationToken);
 
             return AdminMutationResult.Success();
         }

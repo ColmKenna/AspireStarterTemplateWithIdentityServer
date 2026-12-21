@@ -38,10 +38,9 @@ public sealed partial class UserDetailsService
                 return PasswordResetResult.Failed(outcome.ErrorMessage!);
         }
 
-        await _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.User, AuditAction.ResetPassword, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-            userId, outcome.TargetName,
-            Details: "Password was reset by administrator"), cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.ResetPassword, userId, outcome.TargetName,
+            "Password was reset by administrator", cancellationToken);
 
         (_, List<string> clientIds) = await DeletePersistedGrantsAsync(userId, cancellationToken);
 
@@ -90,10 +89,9 @@ public sealed partial class UserDetailsService
                 return UserSuspendResult.Failed("Failed to suspend user.");
         }
 
-        await _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.User, AuditAction.SuspendUser, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-            userId, outcome.TargetName,
-            Details: "User suspended manually by administrator"), cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.SuspendUser, userId, outcome.TargetName,
+            "User suspended manually by administrator", cancellationToken);
 
         return UserSuspendResult.Succeeded();
     }
@@ -152,10 +150,9 @@ public sealed partial class UserDetailsService
                 cancellationToken);
         }
 
-        await _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.User, AuditAction.DeleteUser, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-            userId, outcome.TargetName,
-            Details: "User deleted manually by administrator"), cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.DeleteUser, userId, outcome.TargetName,
+            "User deleted manually by administrator", cancellationToken);
 
         return UserDeleteResult.Succeeded();
     }

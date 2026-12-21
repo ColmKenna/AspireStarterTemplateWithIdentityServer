@@ -11,7 +11,6 @@ namespace IdentityServerProject.Services.Apis;
 public sealed partial class ApiResourceEditorService : IApiResourceEditorService
 {
     private readonly CategoryAuditHelper _audit;
-    private readonly IAuditWriter _auditWriter;
     private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator;
     private readonly ConfigurationDbContext _configurationDbContext;
     private readonly TimeProvider _timeProvider;
@@ -23,7 +22,6 @@ public sealed partial class ApiResourceEditorService : IApiResourceEditorService
         IConfigurationStoreCacheInvalidator? cacheInvalidator = null)
     {
         _configurationDbContext = configurationDbContext;
-        _auditWriter = auditWriter;
         _audit = new CategoryAuditHelper(auditWriter, AuditCategory.ApiResource);
         _timeProvider = timeProvider ?? TimeProvider.System;
         _cacheInvalidator = cacheInvalidator ?? NoOpConfigurationStoreCacheInvalidator.Instance;
@@ -98,10 +96,4 @@ public sealed partial class ApiResourceEditorService : IApiResourceEditorService
             Claims = entity.UserClaims.Select(c => c.Type).OrderBy(c => c).ToList()
         };
     }
-
-    private Task AuditSucceededAsync(AuditAction action, string targetId, string targetName, string details,
-        CancellationToken cancellationToken)
-        => _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.ApiResource, action, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-            targetId, targetName, Details: details), cancellationToken);
 }

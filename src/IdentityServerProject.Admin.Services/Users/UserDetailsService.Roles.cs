@@ -41,10 +41,9 @@ public sealed partial class UserDetailsService
                 return RoleChangeResult.Failed(outcome.ErrorMessage!);
         }
 
-        await _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.User, AuditAction.AddRole, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-            userId, outcome.TargetName,
-            Details: $"Added role '{role}'"), cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.AddRole, userId, outcome.TargetName,
+            $"Added role '{role}'", cancellationToken);
 
         return RoleChangeResult.Succeeded();
     }
@@ -110,10 +109,9 @@ public sealed partial class UserDetailsService
                     AdminMutationStatus.ValidationFailed);
         }
 
-        await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.User, AuditAction.RemoveRole, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                userId.Value, targetName,
-                Details: outcome.RoleWasRemoved ? $"Removed role '{role}'" : $"Role '{role}' was not assigned"),
+        await _audit.AuditSucceededAsync(
+            AuditAction.RemoveRole, userId.Value, targetName,
+            outcome.RoleWasRemoved ? $"Removed role '{role}'" : $"Role '{role}' was not assigned",
             cancellationToken);
 
         if (outcome.RoleWasRemoved)

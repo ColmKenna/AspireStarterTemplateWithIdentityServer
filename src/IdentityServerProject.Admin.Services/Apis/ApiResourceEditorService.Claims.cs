@@ -52,10 +52,9 @@ public sealed partial class ApiResourceEditorService
 
                 await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-                await _auditWriter.WriteAsync(new AdminAuditEvent(
-                    AuditCategory.ApiResource, AuditAction.AddClaim, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                    name, name,
-                    Details: $"Added claim '{claimType}' to API Resource"), cancellationToken);
+                await _audit.AuditSucceededAsync(
+                    AuditAction.AddClaim, name, name,
+                    $"Added claim '{claimType}' to API Resource", cancellationToken);
             }
             catch (Exception ex)
             {
@@ -97,10 +96,9 @@ public sealed partial class ApiResourceEditorService
 
             await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.ApiResource, AuditAction.RemoveClaim, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                name, name,
-                Details: $"Removed claim '{claimType}' from API Resource"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.RemoveClaim, name, name,
+                $"Removed claim '{claimType}' from API Resource", cancellationToken);
 
             return AdminMutationResult.Success();
         }

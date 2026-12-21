@@ -102,9 +102,9 @@ public sealed partial class ClientDetailsService
 
         await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
 
-        await _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.Client, AuditAction.UpdatePermissions, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-            clientId, attempt.TargetName, Details: "Updated allowed scopes"), cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.UpdatePermissions, clientId, attempt.TargetName,
+            "Updated allowed scopes", cancellationToken);
         return attempt.Outcome;
     }
 

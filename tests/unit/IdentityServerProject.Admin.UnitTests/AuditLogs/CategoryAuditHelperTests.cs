@@ -102,6 +102,135 @@ public class CategoryAuditHelperTests
     }
 
     [Fact]
+    public async Task AuditDeniedAsync_AcceptsNullDetails()
+    {
+        var recorded = new List<AdminAuditEvent>();
+        var writer = new Mock<IAuditWriter>();
+        writer
+            .Setup(w => w.WriteAsync(It.IsAny<AdminAuditEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<AdminAuditEvent, CancellationToken>((evt, _) => recorded.Add(evt))
+            .Returns(Task.CompletedTask);
+
+        var helper = new CategoryAuditHelper(writer.Object, AuditCategory.ApiScope);
+
+        await helper.AuditDeniedAsync(
+            AuditAction.Delete,
+            AuditReasonCode.ReferencedResource,
+            "scope-1",
+            "Scope One",
+            null,
+            CancellationToken.None);
+
+        AdminAuditEvent evt = Assert.Single(recorded);
+        Assert.Equal(AuditCategory.ApiScope, evt.Category);
+        Assert.Equal(AuditAction.Delete, evt.Action);
+        Assert.Equal(AuditOutcome.Denied, evt.Outcome);
+        Assert.Equal(AuditReasonCode.ReferencedResource, evt.ReasonCode);
+        Assert.Equal("scope-1", evt.TargetId);
+        Assert.Equal("Scope One", evt.TargetName);
+        Assert.Null(evt.Details);
+    }
+
+    [Fact]
+    public async Task AuditDeniedAsync_Generic_AcceptsNullDetailsAndReturnsResult()
+    {
+        var recorded = new List<AdminAuditEvent>();
+        var writer = new Mock<IAuditWriter>();
+        writer
+            .Setup(w => w.WriteAsync(It.IsAny<AdminAuditEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<AdminAuditEvent, CancellationToken>((evt, _) => recorded.Add(evt))
+            .Returns(Task.CompletedTask);
+
+        var helper = new CategoryAuditHelper(writer.Object, AuditCategory.IdentityResource);
+        AdminMutationResult expected = AdminMutationResult.NotFoundResult();
+
+        AdminMutationResult result = await helper.AuditDeniedAsync(
+            AuditAction.Delete,
+            AuditReasonCode.NotFound,
+            "profile",
+            "Profile",
+            null,
+            expected,
+            CancellationToken.None);
+
+        Assert.Same(expected, result);
+        AdminAuditEvent evt = Assert.Single(recorded);
+        Assert.Equal(AuditCategory.IdentityResource, evt.Category);
+        Assert.Equal(AuditAction.Delete, evt.Action);
+        Assert.Equal(AuditOutcome.Denied, evt.Outcome);
+        Assert.Equal(AuditReasonCode.NotFound, evt.ReasonCode);
+        Assert.Equal("profile", evt.TargetId);
+        Assert.Equal("Profile", evt.TargetName);
+        Assert.Null(evt.Details);
+    }
+
+    [Fact]
+    public async Task AuditSucceededAsync_WritesSucceededEventWithBoundCategoryAndNullableTargets()
+    {
+        var recorded = new List<AdminAuditEvent>();
+        var writer = new Mock<IAuditWriter>();
+        writer
+            .Setup(w => w.WriteAsync(It.IsAny<AdminAuditEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<AdminAuditEvent, CancellationToken>((evt, _) => recorded.Add(evt))
+            .Returns(Task.CompletedTask);
+
+        var helper = new CategoryAuditHelper(writer.Object, AuditCategory.Role);
+
+        await helper.AuditSucceededAsync(
+            AuditAction.Create,
+            null,
+            "Support",
+            "Role created",
+            CancellationToken.None);
+
+        AdminAuditEvent evt = Assert.Single(recorded);
+        Assert.Equal(AuditCategory.Role, evt.Category);
+        Assert.Equal(AuditAction.Create, evt.Action);
+        Assert.Equal(AuditOutcome.Succeeded, evt.Outcome);
+        Assert.Equal(AuditReasonCode.Succeeded, evt.ReasonCode);
+        Assert.Null(evt.TargetId);
+        Assert.Equal("Support", evt.TargetName);
+        Assert.Null(evt.OldValues);
+        Assert.Null(evt.NewValues);
+        Assert.Equal("Role created", evt.Details);
+    }
+
+    [Fact]
+    public async Task AuditSucceededAsync_WithOldAndNewValues_WritesSucceededEventPreservingValues()
+    {
+        var recorded = new List<AdminAuditEvent>();
+        var writer = new Mock<IAuditWriter>();
+        writer
+            .Setup(w => w.WriteAsync(It.IsAny<AdminAuditEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<AdminAuditEvent, CancellationToken>((evt, _) => recorded.Add(evt))
+            .Returns(Task.CompletedTask);
+
+        var helper = new CategoryAuditHelper(writer.Object, AuditCategory.Client);
+        var oldValues = new { AccessTokenLifetime = 3600 };
+        var newValues = new { AccessTokenLifetime = 1800 };
+
+        await helper.AuditSucceededAsync(
+            AuditAction.UpdateTokenSettings,
+            "client-1",
+            "My Client",
+            "Updated token and consent settings",
+            oldValues,
+            newValues,
+            CancellationToken.None);
+
+        AdminAuditEvent evt = Assert.Single(recorded);
+        Assert.Equal(AuditCategory.Client, evt.Category);
+        Assert.Equal(AuditAction.UpdateTokenSettings, evt.Action);
+        Assert.Equal(AuditOutcome.Succeeded, evt.Outcome);
+        Assert.Equal(AuditReasonCode.Succeeded, evt.ReasonCode);
+        Assert.Equal("client-1", evt.TargetId);
+        Assert.Equal("My Client", evt.TargetName);
+        Assert.Same(oldValues, evt.OldValues);
+        Assert.Same(newValues, evt.NewValues);
+        Assert.Equal("Updated token and consent settings", evt.Details);
+    }
+
+    [Fact]
     public async Task AuditFailedAsync_WritesFailedEventAndMarksExceptionData()
     {
         var recorded = new List<AdminAuditEvent>();

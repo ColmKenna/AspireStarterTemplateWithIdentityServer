@@ -164,7 +164,7 @@ public sealed partial class ApiResourceEditorService
 
             await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await AuditSucceededAsync(
+            await _audit.AuditSucceededAsync(
                 action,
                 name,
                 displayName ?? name,

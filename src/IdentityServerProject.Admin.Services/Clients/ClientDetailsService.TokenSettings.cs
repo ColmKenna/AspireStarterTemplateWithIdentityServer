@@ -84,13 +84,14 @@ public sealed partial class ClientDetailsService
 
             await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.Client, AuditAction.UpdateTokenSettings, AuditOutcome.Succeeded,
-                AuditReasonCode.Succeeded,
-                clientId, client.ClientName ?? clientId,
+            await _audit.AuditSucceededAsync(
+                AuditAction.UpdateTokenSettings,
+                clientId,
+                client.ClientName ?? clientId,
+                "Updated token and consent settings",
                 oldValues,
                 ToAuditValue(client),
-                "Updated token and consent settings"), cancellationToken);
+                cancellationToken);
 
             return AdminMutationResult.Success();
         }

@@ -13,7 +13,7 @@ public sealed class ApiScopeListService(
     IAuditWriter auditWriter,
     IConfigurationStoreCacheInvalidator cacheInvalidator) : IApiScopeListService
 {
-    private readonly IAuditWriter _auditWriter = auditWriter;
+    private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.ApiScope);
     private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator = cacheInvalidator;
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
     private readonly IScopeUsageService _scopeUsageService = scopeUsageService;
@@ -97,26 +97,20 @@ public sealed class ApiScopeListService(
             }, cancellationToken);
 
             if (attempt.Outcome != ApiScopeDeleteResult.Deleted)
-            {
-                await _auditWriter.WriteAsync(new AdminAuditEvent(
-                    AuditCategory.ApiScope, AuditAction.Delete, AuditOutcome.Denied, attempt.DeniedReason,
-                    name, targetName, Details: attempt.DeniedDetails), cancellationToken);
-                return attempt.Outcome;
-            }
+                return await _audit.AuditDeniedAsync(
+                    AuditAction.Delete, attempt.DeniedReason, name, targetName,
+                    attempt.DeniedDetails, attempt.Outcome, cancellationToken);
 
             await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.ApiScope, AuditAction.Delete, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                name, targetName,
-                Details: $"Deleted API Scope '{name}'"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.Delete, name, targetName,
+                $"Deleted API Scope '{name}'", cancellationToken);
             return ApiScopeDeleteResult.Deleted;
         }
         catch (Exception ex)
         {
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.ApiScope, AuditAction.Delete, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
-                name, targetName, Details: $"Unexpected error ({ex.GetType().Name})"), cancellationToken);
+            await _audit.AuditFailedAsync(AuditAction.Delete, name, targetName, ex, cancellationToken);
             throw;
         }
     }

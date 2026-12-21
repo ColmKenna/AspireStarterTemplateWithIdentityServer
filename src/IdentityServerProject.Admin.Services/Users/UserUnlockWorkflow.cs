@@ -10,6 +10,7 @@ internal static class UserUnlockWorkflow
         UserId userId,
         CancellationToken cancellationToken)
     {
+        CategoryAuditHelper audit = new(auditWriter, AuditCategory.User);
         try
         {
             (UserUnlockResult result, string targetName) = await store.UnlockUserAsync(userId, cancellationToken);
@@ -17,32 +18,25 @@ internal static class UserUnlockWorkflow
             switch (result.Status)
             {
                 case UserUnlockStatus.NotFound:
-                    await auditWriter.WriteAsync(new AdminAuditEvent(
-                        AuditCategory.User, AuditAction.Unlock, AuditOutcome.Denied, AuditReasonCode.NotFound,
-                        userId.Value, targetName, Details: "User not found."), cancellationToken);
-                    return result;
+                    return await audit.AuditDeniedAsync(
+                        AuditAction.Unlock, AuditReasonCode.NotFound, userId.Value, targetName,
+                        "User not found.", result, cancellationToken);
 
                 case UserUnlockStatus.Failed:
-                    await auditWriter.WriteAsync(new AdminAuditEvent(
-                        AuditCategory.User, AuditAction.Unlock, AuditOutcome.Denied, AuditReasonCode.ValidationFailed,
-                        userId.Value, targetName,
-                        Details: string.Join(" ", result.Errors)), cancellationToken);
-                    return result;
+                    return await audit.AuditDeniedAsync(
+                        AuditAction.Unlock, AuditReasonCode.ValidationFailed, userId.Value, targetName,
+                        string.Join(" ", result.Errors), result, cancellationToken);
             }
 
-            await auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.User, AuditAction.Unlock, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                userId.Value, targetName,
-                Details: $"Unlocked user '{targetName}'"), cancellationToken);
+            await audit.AuditSucceededAsync(
+                AuditAction.Unlock, userId.Value, targetName,
+                $"Unlocked user '{targetName}'", cancellationToken);
 
             return result;
         }
         catch (Exception ex)
         {
-            await auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.User, AuditAction.Unlock, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
-                userId.Value, userId.Value,
-                Details: $"Unexpected error ({ex.GetType().Name})"), cancellationToken);
+            await audit.AuditFailedAsync(AuditAction.Unlock, userId.Value, userId.Value, ex, cancellationToken);
             throw;
         }
     }

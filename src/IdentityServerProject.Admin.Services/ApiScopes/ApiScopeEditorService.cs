@@ -14,7 +14,6 @@ public sealed class ApiScopeEditorService(
     IConfigurationStoreCacheInvalidator cacheInvalidator) : IApiScopeEditorService
 {
     private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.ApiScope);
-    private readonly IAuditWriter _auditWriter = auditWriter;
     private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator = cacheInvalidator;
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
 
@@ -99,10 +98,9 @@ public sealed class ApiScopeEditorService(
 
             await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.ApiScope, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                name, displayName ?? name,
-                Details: $"Created API Scope '{name}'"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.Create, name, displayName ?? name,
+                $"Created API Scope '{name}'", cancellationToken);
 
             return AdminMutationResult.Success();
         }
@@ -158,10 +156,9 @@ public sealed class ApiScopeEditorService(
 
             await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.ApiScope, AuditAction.Update, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                name, displayName ?? name,
-                Details: $"Updated basic settings for API Scope '{name}'"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.Update, name, displayName ?? name,
+                $"Updated basic settings for API Scope '{name}'", cancellationToken);
 
             return true;
         }
@@ -203,10 +200,9 @@ public sealed class ApiScopeEditorService(
 
             await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.ApiScope, AuditAction.AddClaim, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                name, name,
-                Details: $"Added claim '{claimType}' to API Scope '{name}'"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.AddClaim, name, name,
+                $"Added claim '{claimType}' to API Scope '{name}'", cancellationToken);
 
             return true;
         }
@@ -242,10 +238,9 @@ public sealed class ApiScopeEditorService(
 
             await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.ApiScope, AuditAction.RemoveClaim, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                name, name,
-                Details: $"Removed claim '{claimType}' from API Scope '{name}'"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.RemoveClaim, name, name,
+                $"Removed claim '{claimType}' from API Scope '{name}'", cancellationToken);
 
             return true;
         }

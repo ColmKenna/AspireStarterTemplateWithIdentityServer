@@ -14,7 +14,6 @@ public sealed class GrantListService(
     TimeProvider timeProvider) : IGrantListService
 {
     private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.Grant);
-    private readonly IAuditWriter _auditWriter = auditWriter;
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
     private readonly PersistedGrantDbContext _persistedGrantDbContext = persistedGrantDbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
@@ -160,10 +159,9 @@ public sealed class GrantListService(
             _persistedGrantDbContext.PersistedGrants.Remove(grant);
             await _persistedGrantDbContext.SaveChangesAsync(cancellationToken);
 
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.Grant, AuditAction.Revoke, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                keyStr, grant.SubjectId ?? keyStr,
-                Details: $"Revoked grant for client '{grant.ClientId}'"), cancellationToken);
+            await _audit.AuditSucceededAsync(
+                AuditAction.Revoke, keyStr, grant.SubjectId ?? keyStr,
+                $"Revoked grant for client '{grant.ClientId}'", cancellationToken);
 
             return RevokeGrantResult.Revoked;
         }
