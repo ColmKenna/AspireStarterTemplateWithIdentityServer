@@ -51,12 +51,7 @@ WebApplication app = builder.Build();
 
 app.UseExceptionHandler();
 
-app.Use(async (context, next) =>
-{
-    context.Response.Headers.Append("X-Content-Type-Options", "nosniff");
-    context.Response.Headers.Append("Referrer-Policy", "strict-origin-when-cross-origin");
-    await next();
-});
+app.UseDefaultSecurityHeaders(includeFrameOptions: false);
 
 app.UseHttpsRedirection();
 app.UseAuthentication();

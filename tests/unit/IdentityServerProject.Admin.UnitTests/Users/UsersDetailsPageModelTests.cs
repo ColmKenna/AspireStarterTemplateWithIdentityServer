@@ -18,7 +18,7 @@ public class UsersDetailsPageModelTests
         var httpContext = new DefaultHttpContext();
         httpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
             currentUserId == null
-                ? Array.Empty<Claim>()
+                ? []
                 : new[] { new Claim(ClaimTypes.NameIdentifier, currentUserId) },
             "test"));
 
@@ -41,7 +41,7 @@ public class UsersDetailsPageModelTests
     {
         var service = new Mock<IUserDetailsService>();
         service.Setup(s => s.UnlockUserAsync(UserId.Create("user-1"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new UserUnlockResult(UserUnlockStatus.Failed, Array.Empty<string>()));
+            .ReturnsAsync(new UserUnlockResult(UserUnlockStatus.Failed, []));
         DetailsModel model = CreateModel(service);
         model.Id = "user-1";
 

@@ -29,9 +29,6 @@ public sealed class RoleService(
         CancellationToken cancellationToken = default) =>
         _store.GetRolesAsync(query, cancellationToken);
 
-    public Task<RoleDetailsModel?> GetRoleAsync(RoleId roleId, CancellationToken cancellationToken = default) =>
-        _store.FindRoleAsync(roleId, cancellationToken);
-
     public Task<RoleCreateResult> CreateRoleAsync(RoleCreateInputModel input,
         CancellationToken cancellationToken = default) =>
         _audit.ExecuteAuditedAsync(
@@ -171,7 +168,7 @@ public sealed class RoleService(
         {
             IReadOnlyCollection<string> clientIds = clientIdsBySubject.TryGetValue(subjectId, out List<string>? ids)
                 ? ids
-                : Array.Empty<string>();
+                : [];
 
             try
             {

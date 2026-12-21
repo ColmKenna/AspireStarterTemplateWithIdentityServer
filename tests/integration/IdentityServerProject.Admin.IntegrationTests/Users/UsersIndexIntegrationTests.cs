@@ -28,7 +28,7 @@ public class UsersIndexIntegrationTests(AdminPageFactory<IUserListService> fixtu
 
     private static ListResult<UserListItem> EmptyResult(int pageNumber = 1, int pageSize = 10) => new()
     {
-        Items = Array.Empty<UserListItem>(),
+        Items = [],
         TotalCount = 0,
         PageNumber = pageNumber,
         PageSize = pageSize
@@ -216,7 +216,7 @@ public class UsersIndexIntegrationTests(AdminPageFactory<IUserListService> fixtu
     {
         var beyondLastPage = new ListResult<UserListItem>
         {
-            Items = Array.Empty<UserListItem>(),
+            Items = [],
             TotalCount = 1,
             PageNumber = 99,
             PageSize = 10

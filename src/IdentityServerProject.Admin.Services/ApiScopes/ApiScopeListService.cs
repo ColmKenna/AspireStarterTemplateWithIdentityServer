@@ -135,7 +135,7 @@ public sealed class ApiScopeListService(
             return query;
 
         string? escaped = LikeExtensions.EscapeLikePattern(filter.Trim());
-        string pattern = $"%{escaped}%";
+        string pattern = $"{escaped}%";
 
         return query.Where(s =>
             EF.Functions.Like(s.Name, pattern) ||

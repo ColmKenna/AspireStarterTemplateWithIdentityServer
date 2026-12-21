@@ -108,10 +108,77 @@ test('admin.css enables flex-wrap on horizontal rows for 320px reflow', async ()
         '.list-filter',
         '.secret-reveal-controls',
         '.role-assignment-form',
-        '.delete-confirmation-row'
+        '.delete-confirmation-row',
+        '.field-group',
+        '.hero-actions-row',
+        '.modal-actions',
+        '.form-actions',
+        '.filter-actions',
+        '.role-list-item',
+        '.diagnostic-list-row'
     ]) {
         const body = getRuleBodies(adminCss, selector);
         assert.match(body, /flex-wrap:\s*wrap/, `${selector} should set flex-wrap: wrap for 320px reflow`);
+    }
+});
+
+test('admin.css enables min-width: 0 and overflow-wrap: anywhere on detail values, codes, and flex row children', async () => {
+    const adminCss = await readCss('src/IdentityServerProject/wwwroot/css/admin.css');
+
+    for (const selector of [
+        '.field-value',
+        '.role-name',
+        '.responsive-table code',
+        '.field-group > *',
+        '.role-list-item > *',
+        '.diagnostic-list-row > *'
+    ]) {
+        const body = getRuleBodies(adminCss, selector);
+        assert.match(body, /min-width:\s*0/, `${selector} should set min-width: 0`);
+        assert.match(body, /overflow-wrap:\s*anywhere/, `${selector} should set overflow-wrap: anywhere`);
+    }
+});
+
+test('admin.css uses fluid minmax(min(100%, ...), 1fr) minimums on responsive grids', async () => {
+    const adminCss = await readCss('src/IdentityServerProject/wwwroot/css/admin.css');
+
+    const grids = [
+        ['.scope-checkbox-grid', '180px'],
+        ['.checkbox-grid', '200px'],
+        ['.preset-grid', '180px'],
+        ['.preset-grid-wide', '220px'],
+        ['.filter-grid', '180px'],
+        ['.diagnostics-grid', '220px']
+    ];
+
+    for (const [selector, size] of grids) {
+        const body = getRuleBodies(adminCss, selector);
+        assert.match(
+            body,
+            new RegExp(`minmax\\(\\s*min\\(\\s*100%\\s*,\\s*${size}\\s*\\)\\s*,\\s*1fr\\s*\\)`),
+            `${selector} should use fluid minmax(min(100%, ${size}), 1fr)`
+        );
+    }
+});
+
+test('admin.css reduces nested panel padding and relaxes field-label min-width below 768px', async () => {
+    const adminCss = await readCss('src/IdentityServerProject/wwwroot/css/admin.css');
+    const fieldLabelWideIndex = adminCss.indexOf('.field-label-wide {');
+    assert.ok(fieldLabelWideIndex > 0, 'Expected .field-label-wide base rule');
+
+    const trailingCss = adminCss.slice(fieldLabelWideIndex);
+    const mobileBlockMatch = trailingCss.match(/@media\s*\(\s*max-width:\s*768px\s*\)\s*\{([\s\S]*?)\n\}/);
+    assert.ok(mobileBlockMatch, 'Expected a @media (max-width: 768px) block after base rules so mobile overrides win the cascade');
+    const mobileBlock = mobileBlockMatch[1];
+
+    assert.match(mobileBlock, /--tab-panel-padding\s*:/, 'Mobile media query should reduce --tab-panel-padding');
+    for (const selector of ['.editor-panel', '.detail-card', '.hero-card', '.panel-padded']) {
+        const body = getRuleBodies(mobileBlock, selector);
+        assert.match(body, /padding\s*:/, `Mobile media query should reduce padding on ${selector}`);
+    }
+    for (const selector of ['.field-label', '.field-label-wide']) {
+        const body = getRuleBodies(mobileBlock, selector);
+        assert.match(body, /min-width:\s*0/, `Mobile media query should relax min-width on ${selector}`);
     }
 });
 

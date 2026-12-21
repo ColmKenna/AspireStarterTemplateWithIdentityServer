@@ -232,6 +232,35 @@ function initializeUserMenu() {
     });
 }
 
+function addDescribedByToken(element, token) {
+    if (!element || !token) {
+        return;
+    }
+
+    const existing = (element.getAttribute('aria-describedby') || '')
+        .split(/\s+/)
+        .filter(Boolean);
+    if (!existing.includes(token)) {
+        existing.push(token);
+        element.setAttribute('aria-describedby', existing.join(' '));
+    }
+}
+
+function removeDescribedByToken(element, token) {
+    if (!element || !token || !element.hasAttribute('aria-describedby')) {
+        return;
+    }
+
+    const remaining = (element.getAttribute('aria-describedby') || '')
+        .split(/\s+/)
+        .filter(id => id && id !== token);
+    if (remaining.length > 0) {
+        element.setAttribute('aria-describedby', remaining.join(' '));
+    } else {
+        element.removeAttribute('aria-describedby');
+    }
+}
+
 function initializeTooltips(burger) {
     const tooltipId = 'sidebar-tooltip';
     const hideDelayMs = 120;
@@ -260,26 +289,11 @@ function initializeTooltips(burger) {
     }
 
     function setDescribedBy(element) {
-        const current = element.getAttribute('aria-describedby');
-        const ids = current ? current.split(/\s+/).filter(Boolean) : [];
-        if (!ids.includes(tooltipId)) {
-            ids.push(tooltipId);
-            element.setAttribute('aria-describedby', ids.join(' '));
-        }
+        addDescribedByToken(element, tooltipId);
     }
 
     function clearDescribedBy(element) {
-        const current = element.getAttribute('aria-describedby');
-        if (!current) {
-            return;
-        }
-
-        const remaining = current.split(/\s+/).filter(id => id && id !== tooltipId);
-        if (remaining.length > 0) {
-            element.setAttribute('aria-describedby', remaining.join(' '));
-        } else {
-            element.removeAttribute('aria-describedby');
-        }
+        removeDescribedByToken(element, tooltipId);
     }
 
     function hideTooltip() {
@@ -428,36 +442,88 @@ function initializeTooltips(burger) {
     });
 }
 
-function initializeScopeDeletionDialog() {
-    document.querySelectorAll('[data-action="delete-scope"]').forEach(button => {
+function initializeGuardedDeleteDialog({
+    triggerSelector,
+    modalId,
+    isBlocked = (_button, referenceCount) => referenceCount > 0,
+    blockedConfirmMode = 'disable'
+} = {}) {
+    if (!triggerSelector || !modalId) {
+        return;
+    }
+
+    document.querySelectorAll(triggerSelector).forEach(button => {
         button.addEventListener('click', () => {
-            const dialog = document.getElementById('delete-scope-modal');
+            const dialog = document.getElementById(modalId);
             if (!dialog) {
                 return;
             }
 
-            const scopeName = button.dataset.deleteName || '';
-            const referenceCount = parseInt(button.dataset.referenceCount || '0', 10);
-            const isReferenced = referenceCount > 0;
+            const itemName = button.getAttribute('data-delete-name') || '';
+            const referenceCount = parseInt(button.getAttribute('data-reference-count') || '0', 10) || 0;
+            const blocked = Boolean(isBlocked(button, referenceCount));
 
-            dialog.querySelector('#delete-scope-modal-name-input').value = scopeName;
-            dialog.querySelector('#delete-scope-modal-name-text').textContent = scopeName;
-            dialog.querySelector('#delete-scope-modal-blocked-name-text').textContent = scopeName;
-            dialog.querySelector('#delete-scope-modal-blocked-count').textContent = referenceCount;
-            dialog.querySelector('#delete-scope-modal-message').hidden = isReferenced;
-            dialog.querySelector('#delete-scope-modal-blocked-message').hidden = !isReferenced;
-            dialog.querySelector('#delete-scope-modal-confirm').disabled = isReferenced;
-            dialog.setAttribute('aria-describedby', isReferenced ? 'delete-scope-modal-blocked-message' : 'delete-scope-modal-message');
+            const nameInput = dialog.querySelector(`#${modalId}-name-input`);
+            const nameText = dialog.querySelector(`#${modalId}-name-text`);
+            const blockedNameText = dialog.querySelector(`#${modalId}-blocked-name-text`);
+            const blockedCount = dialog.querySelector(`#${modalId}-blocked-count`);
+            const confirmMessage = dialog.querySelector(`#${modalId}-message`);
+            const blockedMessage = dialog.querySelector(`#${modalId}-blocked-message`);
+            const confirmButton = dialog.querySelector(`#${modalId}-confirm`);
+
+            if (nameInput) {
+                nameInput.value = itemName;
+            }
+            if (nameText) {
+                nameText.textContent = itemName;
+            }
+            if (blockedNameText) {
+                blockedNameText.textContent = itemName;
+            }
+            if (blockedCount) {
+                blockedCount.textContent = referenceCount;
+            }
+            if (confirmMessage) {
+                confirmMessage.hidden = blocked;
+            }
+            if (blockedMessage) {
+                blockedMessage.hidden = !blocked;
+            }
+            if (confirmButton) {
+                if (blockedConfirmMode === 'hide') {
+                    confirmButton.style.display = blocked ? 'none' : '';
+                } else {
+                    confirmButton.disabled = blocked;
+                }
+            }
+
+            dialog.setAttribute('aria-describedby', blocked ? `${modalId}-blocked-message` : `${modalId}-message`);
 
             dialog._modalTrigger = button;
-            dialog.showModal();
+            if (typeof dialog.showModal === 'function') {
+                dialog.showModal();
+            }
         });
+    });
+}
+
+function initializeScopeDeletionDialog() {
+    initializeGuardedDeleteDialog({
+        triggerSelector: '[data-action="delete-scope"]',
+        modalId: 'delete-scope-modal',
+        isBlocked: (_button, referenceCount) => referenceCount > 0,
+        blockedConfirmMode: 'disable'
     });
 }
 
 function initializeDialogCloseButtons() {
     document.querySelectorAll('[data-action="close-modal"]').forEach(button => {
-        button.addEventListener('click', () => button.closest('dialog').close());
+        button.addEventListener('click', () => {
+            const dialog = button.closest('dialog');
+            if (dialog && typeof dialog.close === 'function') {
+                dialog.close();
+            }
+        });
     });
 }
 

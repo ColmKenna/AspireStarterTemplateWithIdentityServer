@@ -54,22 +54,6 @@ public sealed class EfRoleAdministrationStore(
         };
     }
 
-    public async Task<RoleDetailsModel?> FindRoleAsync(RoleId roleId, CancellationToken cancellationToken = default)
-    {
-        string roleIdStr = roleId.Value ?? string.Empty;
-        IdentityRole? role = await _dbContext.Roles.AsNoTracking()
-            .FirstOrDefaultAsync(r => r.Id == roleIdStr, cancellationToken);
-
-        if (role is null) return null;
-
-        return new RoleDetailsModel
-        {
-            Id = RoleId.Create(role.Id),
-            Name = role.Name ?? string.Empty,
-            IsProtected = role.Name == "SysAdmin"
-        };
-    }
-
     public async Task<(RoleCreateOutcome Status, RoleId? RoleId, string? ErrorMessage)> CreateRoleAsync(
         RoleCreateInputModel input, CancellationToken cancellationToken = default)
     {
@@ -115,11 +99,11 @@ public sealed class EfRoleAdministrationStore(
         (RoleDeleteOutcome Status, string TargetName, IReadOnlyList<UserId> AffectedUserIds) outcome = (
             Status: RoleDeleteOutcome.RoleNotFound,
             TargetName: roleIdStr,
-            AffectedUserIds: Array.Empty<UserId>());
+            AffectedUserIds: []);
 
         await _dbContext.ExecuteWithRetryAsync(async ct =>
         {
-            outcome = (RoleDeleteOutcome.RoleNotFound, roleIdStr, Array.Empty<UserId>());
+            outcome = (RoleDeleteOutcome.RoleNotFound, roleIdStr, []);
 
             IdentityRole? role = await _roleManager.FindByIdAsync(roleIdStr);
             if (role is null) return;
@@ -128,7 +112,7 @@ public sealed class EfRoleAdministrationStore(
 
             if (string.Equals(role.Name, protectedRoleName, StringComparison.OrdinalIgnoreCase))
             {
-                outcome = (RoleDeleteOutcome.ProtectedRoleBlocked, targetName, Array.Empty<UserId>());
+                outcome = (RoleDeleteOutcome.ProtectedRoleBlocked, targetName, []);
                 return;
             }
 
@@ -145,7 +129,7 @@ public sealed class EfRoleAdministrationStore(
             if (!result.Succeeded)
             {
                 await transaction.RollbackAsync(ct);
-                outcome = (RoleDeleteOutcome.ValidationFailed, targetName, Array.Empty<UserId>());
+                outcome = (RoleDeleteOutcome.ValidationFailed, targetName, []);
                 return;
             }
 
@@ -161,7 +145,7 @@ public sealed class EfRoleAdministrationStore(
                     if (!stampResult.Succeeded)
                     {
                         await transaction.RollbackAsync(ct);
-                        outcome = (RoleDeleteOutcome.ValidationFailed, targetName, Array.Empty<UserId>());
+                        outcome = (RoleDeleteOutcome.ValidationFailed, targetName, []);
                         return;
                     }
                 }
@@ -174,7 +158,7 @@ public sealed class EfRoleAdministrationStore(
                 await _securityStampCacheInvalidator.InvalidateUserAsync(affectedUserId, ct);
 
             IReadOnlyList<UserId> affectedUserIds = affectedUserIdStrings.Count == 0
-                ? Array.Empty<UserId>()
+                ? []
                 : affectedUserIdStrings.Select(UserId.Create).ToList();
 
             outcome = (RoleDeleteOutcome.Succeeded, targetName, affectedUserIds);
@@ -188,7 +172,7 @@ public sealed class EfRoleAdministrationStore(
         if (string.IsNullOrWhiteSpace(filter)) return query;
 
         string? escaped = LikeExtensions.EscapeLikePattern(filter.Trim().ToUpperInvariant());
-        string pattern = $"%{escaped}%";
+        string pattern = $"{escaped}%";
 
         return query.Where(r => r.NormalizedName != null && EF.Functions.Like(r.NormalizedName, pattern));
     }

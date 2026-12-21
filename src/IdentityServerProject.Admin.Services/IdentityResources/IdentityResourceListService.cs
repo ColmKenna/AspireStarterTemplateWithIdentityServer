@@ -166,7 +166,7 @@ public sealed class IdentityResourceListService(
             return query;
 
         string? escaped = LikeExtensions.EscapeLikePattern(filter.Trim());
-        string pattern = $"%{escaped}%";
+        string pattern = $"{escaped}%";
 
         return query.Where(r => EF.Functions.Like(r.Name, pattern) ||
                                 (r.DisplayName != null && EF.Functions.Like(r.DisplayName, pattern)));

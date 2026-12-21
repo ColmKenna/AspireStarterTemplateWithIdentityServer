@@ -48,7 +48,7 @@ public sealed class ApiResourceListService(ConfigurationDbContext configurationD
             return query;
 
         string? escaped = LikeExtensions.EscapeLikePattern(filter.Trim());
-        string pattern = $"%{escaped}%";
+        string pattern = $"{escaped}%";
 
         return query.Where(r =>
             EF.Functions.Like(r.Name, pattern) ||

@@ -25,7 +25,7 @@ public class GrantsIndexIntegrationTests(AdminPageFactory<IGrantListService> fix
 
     private static ListResult<GrantListItem> EmptyResult(int pageNumber = 1, int pageSize = 10) => new()
     {
-        Items = Array.Empty<GrantListItem>(),
+        Items = [],
         TotalCount = 0,
         PageNumber = pageNumber,
         PageSize = pageSize
@@ -107,7 +107,7 @@ public class GrantsIndexIntegrationTests(AdminPageFactory<IGrantListService> fix
     {
         IGrantListService service = MockService(new ListResult<GrantListItem>
         {
-            Items = Array.Empty<GrantListItem>(),
+            Items = [],
             TotalCount = 30,
             PageNumber = 2,
             PageSize = 10

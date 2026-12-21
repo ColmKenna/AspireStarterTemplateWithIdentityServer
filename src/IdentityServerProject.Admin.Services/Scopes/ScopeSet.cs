@@ -20,7 +20,7 @@ public sealed class ScopeSet : IReadOnlyCollection<ScopeName>
             .ToArray();
     }
 
-    public static ScopeSet Empty { get; } = new(Array.Empty<ScopeName>());
+    public static ScopeSet Empty { get; } = new([]);
 
     public int Count => _scopes.Length;
 

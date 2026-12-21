@@ -911,8 +911,8 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
             userStore,
             sp.GetRequiredService<IOptions<IdentityOptions>>(),
             sp.GetRequiredService<IPasswordHasher<ApplicationUser>>(),
-            Array.Empty<IUserValidator<ApplicationUser>>(),
-            Array.Empty<IPasswordValidator<ApplicationUser>>(),
+            [],
+            [],
             normalizer,
             describer,
             sp,
@@ -920,7 +920,7 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
 
         var roleManager = new RoleManager<IdentityRole>(
             roleStore,
-            Array.Empty<IRoleValidator<IdentityRole>>(),
+            [],
             normalizer,
             describer,
             sp.GetRequiredService<ILogger<RoleManager<IdentityRole>>>());

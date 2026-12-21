@@ -721,6 +721,7 @@ test('grant revocation dialog copies the selected grant details', async () => {
 });
 
 test('identity resource dialog blocks deletion for referenced resources', async () => {
+    const adminScript = await readProjectFile('wwwroot/js/admin.js');
     const script = await readProjectFile('wwwroot/js/identity-resource-list.js');
     const dom = createDom(`
         <button data-action="delete-resource" data-delete-name="profile" data-reference-count="3" data-non-editable="false"></button>
@@ -738,6 +739,7 @@ test('identity resource dialog blocks deletion for referenced resources', async 
     dialog.showModal = () => {
     };
 
+    dom.window.eval(adminScript);
     await executeDomReadyScript(dom, script);
     dom.window.document.querySelector('[data-action="delete-resource"]').click();
 
@@ -971,4 +973,99 @@ test('identity resource template buttons toggle aria-pressed alongside active cl
     emailBtn.click();
     assert.equal(profileBtn.getAttribute('aria-pressed'), 'false');
     assert.equal(emailBtn.getAttribute('aria-pressed'), 'true');
+});
+
+test('user-details uses shared admin.js ARIA token helpers without clobbering existing tokens or leaving empty attributes', async () => {
+    const adminScript = await readProjectFile('wwwroot/js/admin.js');
+    const tabQueryScript = await readProjectFile('wwwroot/js/tab-query-sync.js');
+    const userDetailsScript = await readProjectFile('wwwroot/js/user-details.js');
+    const dom = createDom(`
+        <form id="delete-user-form">
+            <input id="deleteConfirmInput" aria-describedby="   " />
+            <span id="delete-confirm-error"></span>
+        </form>
+        <form id="delete-user-form-with-hint">
+            <input id="deleteConfirmInputWithHint" aria-describedby="delete-hint" />
+        </form>
+    `);
+
+    dom.window.eval(adminScript);
+    dom.window.eval(tabQueryScript);
+    await executeDomReadyScript(dom, userDetailsScript);
+
+    const {document} = dom.window;
+    const form = document.getElementById('delete-user-form');
+    const input = document.getElementById('deleteConfirmInput');
+    const errorEl = document.getElementById('delete-confirm-error');
+
+    // Invalid submission adds token cleanly without leading spaces or duplicates
+    input.value = 'NOPE';
+    assert.equal(dom.window.confirmDelete(form), false);
+    assert.equal(input.getAttribute('aria-describedby'), 'delete-confirm-error');
+    assert.equal(dom.window.confirmDelete(form), false);
+    assert.equal(input.getAttribute('aria-describedby'), 'delete-confirm-error');
+    assert.equal(errorEl.textContent, 'You must type DELETE to confirm.');
+
+    // Clearing last token removes aria-describedby cleanly
+    input.value = 'DELETE';
+    input.dispatchEvent(new dom.window.Event('input', {bubbles: true}));
+    assert.equal(input.hasAttribute('aria-describedby'), false);
+    assert.equal(input.hasAttribute('aria-invalid'), false);
+    assert.equal(errorEl.textContent, '');
+
+    // Preserves pre-existing tokens when adding and removing
+    const hintInput = document.getElementById('deleteConfirmInputWithHint');
+    dom.window.addDescribedByToken(hintInput, 'delete-confirm-error');
+    assert.equal(hintInput.getAttribute('aria-describedby'), 'delete-hint delete-confirm-error');
+    dom.window.removeDescribedByToken(hintInput, 'delete-confirm-error');
+    assert.equal(hintInput.getAttribute('aria-describedby'), 'delete-hint');
+
+    // Removes empty or whitespace-only aria-describedby cleanly
+    hintInput.setAttribute('aria-describedby', '   ');
+    dom.window.removeDescribedByToken(hintInput, 'delete-confirm-error');
+    assert.equal(hintInput.hasAttribute('aria-describedby'), false);
+});
+
+test('client-secrets modal close invokes dialog.close() exactly once and guards missing dialog or close method', async () => {
+    const adminScript = await readProjectFile('wwwroot/js/admin.js');
+    const secretScript = await readProjectFile('wwwroot/js/client-secrets.js');
+    const dom = createDom(`
+        <button id="open-secret-modal" data-action="revoke-secret" data-secret-id="9" data-secret-description="Prod Key"></button>
+        <dialog id="revoke-secret-modal" class="modal">
+            <input id="revoke-secret-modal-id-input" />
+            <span id="revoke-secret-modal-description-text"></span>
+            <button id="cancel-secret" data-action="close-modal"></button>
+        </dialog>
+        <button id="orphan-close" data-action="close-modal"></button>
+        <dialog id="no-close-method-dialog">
+            <button id="no-close-btn" data-action="close-modal"></button>
+        </dialog>
+    `);
+
+    const {document, Event} = dom.window;
+    const dialog = document.getElementById('revoke-secret-modal');
+    let closeCalls = 0;
+    dialog.showModal = () => {};
+    dialog.close = () => {
+        closeCalls += 1;
+        dialog.dispatchEvent(new Event('close'));
+    };
+
+    const noCloseDialog = document.getElementById('no-close-method-dialog');
+    noCloseDialog.close = undefined;
+
+    dom.window.eval(adminScript);
+    await executeDomReadyScript(dom, secretScript);
+
+    const trigger = document.getElementById('open-secret-modal');
+    trigger.click();
+    document.getElementById('cancel-secret').focus();
+    document.getElementById('cancel-secret').click();
+
+    assert.equal(closeCalls, 1);
+    assert.equal(document.activeElement, trigger);
+
+    // Orphan close button and dialog without close() do not throw
+    assert.doesNotThrow(() => document.getElementById('orphan-close').click());
+    assert.doesNotThrow(() => document.getElementById('no-close-btn').click());
 });
