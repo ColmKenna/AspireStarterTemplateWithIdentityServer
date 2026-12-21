@@ -79,28 +79,16 @@ public sealed partial class ApiResourceEditorService
     {
         var validationErrors = ApiResourceBasicsValidationErrors.Validate(name, displayName, description);
         if (validationErrors.HasErrors)
-            return await DenyValidationFailureAsync(action, name, displayName, validationErrors,
+            return await _audit.AuditDeniedAsync(
+                action,
+                AuditReasonCode.ValidationFailed,
+                name,
+                displayName ?? name,
+                "API Resource validation failed.",
+                SaveApiResourceBasicsResult.ValidationFailure(validationErrors),
                 cancellationToken);
 
         return null;
-    }
-
-    private async Task<SaveApiResourceBasicsResult?> DenyValidationFailureAsync(
-        AuditAction action,
-        string name,
-        string? displayName,
-        ApiResourceBasicsValidationErrors validationErrors,
-        CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(
-            action,
-            AuditReasonCode.ValidationFailed,
-            name,
-            displayName ?? name,
-            "API Resource validation failed.",
-            cancellationToken);
-
-        return SaveApiResourceBasicsResult.ValidationFailure(validationErrors);
     }
 
     private async Task<SaveApiResourceBasicsResult?> CheckNameCollisionAsync(
@@ -134,7 +122,14 @@ public sealed partial class ApiResourceEditorService
             .FirstOrDefaultAsync(r => r.Name == originalName, cancellationToken);
 
         if (entity is null)
-            return await DenyNotFoundAsync(action, originalName, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                action,
+                AuditReasonCode.NotFound,
+                originalName,
+                originalName,
+                $"API Resource '{originalName}' was not found.",
+                SaveApiResourceBasicsResult.NotFoundResult(),
+                cancellationToken);
 
         entity.Name = name;
         entity.DisplayName = displayName;
@@ -154,22 +149,6 @@ public sealed partial class ApiResourceEditorService
         });
 
         return null;
-    }
-
-    private async Task<SaveApiResourceBasicsResult?> DenyNotFoundAsync(
-        AuditAction action,
-        string originalName,
-        CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(
-            action,
-            AuditReasonCode.NotFound,
-            originalName,
-            originalName,
-            $"API Resource '{originalName}' was not found.",
-            cancellationToken);
-
-        return SaveApiResourceBasicsResult.NotFoundResult();
     }
 
     private async Task<SaveApiResourceBasicsResult> PersistBasicsAsync(

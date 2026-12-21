@@ -19,7 +19,9 @@ public sealed partial class UserDetailsService
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(newPassword))
-            return await DenyPasswordRequiredAsync(userId, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.ResetPassword, AuditReasonCode.ValidationFailed, userId, userId,
+                "Password is required.", PasswordResetResult.Failed("Password is required."), cancellationToken);
 
         PasswordResetOutcome outcome = await _store.ResetPasswordAsync(userId, newPassword, cancellationToken);
         switch (outcome.Status)
@@ -53,13 +55,6 @@ public sealed partial class UserDetailsService
             cancellationToken);
 
         return PasswordResetResult.Succeeded(warningMessage);
-    }
-
-    private async Task<PasswordResetResult> DenyPasswordRequiredAsync(UserId userId, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.ResetPassword, AuditReasonCode.ValidationFailed, userId, userId,
-            "Password is required.", cancellationToken);
-        return PasswordResetResult.Failed("Password is required.");
     }
 
     public Task<UserSuspendResult> SuspendUserAsync(UserActionContext context,
@@ -183,18 +178,14 @@ public sealed partial class UserDetailsService
         // Delete grants for the user as well.
         try
         {
-            IExecutionStrategy grantStrategy = _persistedGrantDbContext.Database.CreateExecutionStrategy();
-            await grantStrategy.ExecuteAsync(async () =>
+            await _persistedGrantDbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
             {
-                _persistedGrantDbContext.ChangeTracker.Clear();
-                await using IDbContextTransaction transaction =
-                    await _persistedGrantDbContext.Database.BeginTransactionAsync(cancellationToken);
                 await _persistedGrantDbContext.PersistedGrants
                     .Where(g => g.SubjectId == userId)
-                    .ExecuteDeleteAsync(cancellationToken);
+                    .ExecuteDeleteAsync(ct);
 
-                await transaction.CommitAsync(cancellationToken);
-            });
+                await transaction.CommitAsync(ct);
+            }, cancellationToken: cancellationToken);
         }
         catch (Exception ex)
         {

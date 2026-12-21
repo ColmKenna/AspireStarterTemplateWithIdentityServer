@@ -17,7 +17,9 @@ public sealed partial class UserDetailsService
     {
         UserId userId = context.Target;
         if (string.IsNullOrWhiteSpace(userId))
-            return await DenyRevokeAccessUserNotFoundAsync(userId, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.RevokeUserAccess, AuditReasonCode.NotFound, userId, userId,
+                "User not found.", UserAccessRevokeResult.Failed("User not found."), cancellationToken);
 
         string targetName = userId.Value;
         int revokedCount = 0;
@@ -29,10 +31,18 @@ public sealed partial class UserDetailsService
             targetName = rotation.TargetName;
 
             if (rotation.Status == SecurityStampRotationStatus.UserNotFound)
-                return await DenyRevokeAccessUserNotFoundAsync(userId, cancellationToken);
+                return await _audit.AuditDeniedAsync(
+                    AuditAction.RevokeUserAccess, AuditReasonCode.NotFound, userId, userId,
+                    "User not found.", UserAccessRevokeResult.Failed("User not found."), cancellationToken);
 
             if (rotation.Status == SecurityStampRotationStatus.SelfActionBlocked)
-                return await DenyRevokeAccessSelfActionAsync(userId, targetName, cancellationToken);
+            {
+                const string message =
+                    "You cannot revoke your own access from this page. Ask another administrator to do this if needed.";
+                return await _audit.AuditDeniedAsync(
+                    AuditAction.RevokeUserAccess, AuditReasonCode.SelfAction, userId, targetName,
+                    message, UserAccessRevokeResult.Failed(message), cancellationToken);
+            }
 
             (revokedCount, clientIds) = await DeletePersistedGrantsAsync(userId, cancellationToken);
 
@@ -67,24 +77,20 @@ public sealed partial class UserDetailsService
         int revokedCount = 0;
         var clientIds = new List<string>();
 
-        IExecutionStrategy grantStrategy = _persistedGrantDbContext.Database.CreateExecutionStrategy();
-        await grantStrategy.ExecuteAsync(async () =>
+        await _persistedGrantDbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
         {
-            _persistedGrantDbContext.ChangeTracker.Clear();
-            await using IDbContextTransaction transaction =
-                await _persistedGrantDbContext.Database.BeginTransactionAsync(cancellationToken);
             clientIds = await _persistedGrantDbContext.PersistedGrants
                 .Where(g => g.SubjectId == userId && g.ClientId != null && g.ClientId != "")
                 .Select(g => g.ClientId!)
                 .Distinct()
-                .ToListAsync(cancellationToken);
+                .ToListAsync(ct);
 
             revokedCount = await _persistedGrantDbContext.PersistedGrants
                 .Where(g => g.SubjectId == userId)
-                .ExecuteDeleteAsync(cancellationToken);
+                .ExecuteDeleteAsync(ct);
 
-            await transaction.CommitAsync(cancellationToken);
-        });
+            await transaction.CommitAsync(ct);
+        }, cancellationToken: cancellationToken);
 
         return (revokedCount, clientIds);
     }
@@ -113,21 +119,5 @@ public sealed partial class UserDetailsService
                 Details: $"Back-channel logout notification failed ({ex.GetType().Name})"), cancellationToken);
             return failureWarningMessage;
         }
-    }
-
-    private async Task<UserAccessRevokeResult> DenyRevokeAccessUserNotFoundAsync(UserId userId, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.RevokeUserAccess, AuditReasonCode.NotFound, userId, userId,
-            "User not found.", cancellationToken);
-        return UserAccessRevokeResult.Failed("User not found.");
-    }
-
-    private async Task<UserAccessRevokeResult> DenyRevokeAccessSelfActionAsync(UserId userId, string targetName, CancellationToken cancellationToken)
-    {
-        string message =
-            "You cannot revoke your own access from this page. Ask another administrator to do this if needed.";
-        await _audit.AuditDeniedAsync(AuditAction.RevokeUserAccess, AuditReasonCode.SelfAction, userId, targetName,
-            message, cancellationToken);
-        return UserAccessRevokeResult.Failed(message);
     }
 }

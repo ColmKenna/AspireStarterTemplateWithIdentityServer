@@ -69,28 +69,33 @@ public sealed partial class ClientDetailsService
     {
         clientId = clientId?.Trim() ?? string.Empty;
         if (clientId.Length == 0)
-            return await DenyPermissionsClientIdRequiredAsync(clientId, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.UpdatePermissions, AuditReasonCode.ValidationFailed, clientId, clientId,
+                "Client permissions validation failed.",
+                AdminMutationResult.ValidationFailure("Id", "Client ID is required."),
+                cancellationToken);
 
         IReadOnlyList<string> requestedScopes = allowedScopes.ToValues();
         if (requestedScopes.Any(scope => scope.Length > ValidationConstants.MaxScopeNameLength))
-            return await DenyPermissionsScopeTooLongAsync(clientId, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.UpdatePermissions, AuditReasonCode.ValidationFailed, clientId, clientId,
+                "Client permissions validation failed.",
+                AdminMutationResult.ValidationFailure(
+                    "Input.AllowedScopes",
+                    $"Scopes cannot exceed {ValidationConstants.MaxScopeNameLength} characters."),
+                cancellationToken);
 
         var outcome = AdminMutationResult.NotFoundResult();
         string targetName = clientId;
         try
         {
-            IExecutionStrategy strategy = _configurationDbContext.Database.CreateExecutionStrategy();
-            await strategy.ExecuteAsync(async () =>
+            await _configurationDbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
             {
-                _configurationDbContext.ChangeTracker.Clear();
-                await using IDbContextTransaction transaction =
-                    await _configurationDbContext.Database.BeginTransactionAsync(
-                        IsolationLevel.Serializable, cancellationToken);
-                Client? client = await LoadTrackedClientForPermissionsUpdateAsync(clientId, cancellationToken);
+                Client? client = await LoadTrackedClientForPermissionsUpdateAsync(clientId, ct);
                 if (client is null)
                 {
                     outcome = AdminMutationResult.NotFoundResult();
-                    await transaction.RollbackAsync(cancellationToken);
+                    await transaction.RollbackAsync(ct);
                     return;
                 }
 
@@ -107,7 +112,7 @@ public sealed partial class ClientDetailsService
                             .AsNoTracking()
                             .Where(resource => identityLookupNames.Contains(resource.Name))
                             .Select(resource => resource.Name)
-                            .ToListAsync(cancellationToken),
+                            .ToListAsync(ct),
                         StringComparer.Ordinal);
 
                 List<string> apiLookupNames = requestedScopes
@@ -122,7 +127,7 @@ public sealed partial class ClientDetailsService
                             .AsNoTracking()
                             .Where(scope => apiLookupNames.Contains(scope.Name))
                             .Select(scope => scope.Name)
-                            .ToListAsync(cancellationToken),
+                            .ToListAsync(ct),
                         StringComparer.Ordinal);
 
                 var unknownScopes = requestedScopes
@@ -133,7 +138,7 @@ public sealed partial class ClientDetailsService
                     outcome = AdminMutationResult.ValidationFailure(
                         "Input.AllowedScopes",
                         $"Unknown scope(s): {string.Join(", ", unknownScopes)}.");
-                    await transaction.RollbackAsync(cancellationToken);
+                    await transaction.RollbackAsync(ct);
                     return;
                 }
 
@@ -145,25 +150,25 @@ public sealed partial class ClientDetailsService
                     outcome = AdminMutationResult.ValidationFailure(
                         "Input.AllowedScopes",
                         "The required 'openid' identity resource is not configured.");
-                    await transaction.RollbackAsync(cancellationToken);
+                    await transaction.RollbackAsync(ct);
                     return;
                 }
 
                 Duende.IdentityServer.Models.Client proposed = client.ToModel();
                 proposed.AllowedScopes = finalScopes;
-                string? validationError = await ValidateClientAsync(proposed, cancellationToken);
+                string? validationError = await ValidateClientAsync(proposed, ct);
                 if (validationError is not null)
                 {
                     outcome = AdminMutationResult.ValidationFailure("Input.AllowedScopes", validationError);
-                    await transaction.RollbackAsync(cancellationToken);
+                    await transaction.RollbackAsync(ct);
                     return;
                 }
 
                 ReplaceCollection(client.AllowedScopes, finalScopes, scope => new ClientScope { Scope = scope });
-                await _configurationDbContext.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
+                await _configurationDbContext.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
                 outcome = AdminMutationResult.Success();
-            });
+            }, IsolationLevel.Serializable, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -172,40 +177,21 @@ public sealed partial class ClientDetailsService
         }
 
         if (!outcome.Succeeded)
-            return await DenyPermissionsFailedAsync(clientId, targetName, outcome, cancellationToken);
+        {
+            AuditReasonCode reason = outcome.Status == AdminMutationStatus.NotFound
+                ? AuditReasonCode.NotFound
+                : AuditReasonCode.ValidationFailed;
+            return await _audit.AuditDeniedAsync(
+                AuditAction.UpdatePermissions, reason, clientId, targetName,
+                outcome.ErrorMessage ?? "Client permissions validation failed.",
+                outcome, cancellationToken);
+        }
 
         await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
 
         await _auditWriter.WriteAsync(new AdminAuditEvent(
             AuditCategory.Client, AuditAction.UpdatePermissions, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
             clientId, targetName, Details: "Updated allowed scopes"), cancellationToken);
-        return outcome;
-    }
-
-    private async Task<AdminMutationResult> DenyPermissionsClientIdRequiredAsync(string clientId, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.UpdatePermissions, AuditReasonCode.ValidationFailed, clientId, clientId,
-            "Client permissions validation failed.", cancellationToken);
-        return AdminMutationResult.ValidationFailure("Id", "Client ID is required.");
-    }
-
-    private async Task<AdminMutationResult> DenyPermissionsScopeTooLongAsync(string clientId, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.UpdatePermissions, AuditReasonCode.ValidationFailed, clientId, clientId,
-            "Client permissions validation failed.", cancellationToken);
-        return AdminMutationResult.ValidationFailure(
-            "Input.AllowedScopes",
-            $"Scopes cannot exceed {ValidationConstants.MaxScopeNameLength} characters.");
-    }
-
-    private async Task<AdminMutationResult> DenyPermissionsFailedAsync(
-        string clientId, string targetName, AdminMutationResult outcome, CancellationToken cancellationToken)
-    {
-        AuditReasonCode reason = outcome.Status == AdminMutationStatus.NotFound
-            ? AuditReasonCode.NotFound
-            : AuditReasonCode.ValidationFailed;
-        await _audit.AuditDeniedAsync(AuditAction.UpdatePermissions, reason, clientId, targetName,
-            outcome.ErrorMessage ?? "Client permissions validation failed.", cancellationToken);
         return outcome;
     }
 }

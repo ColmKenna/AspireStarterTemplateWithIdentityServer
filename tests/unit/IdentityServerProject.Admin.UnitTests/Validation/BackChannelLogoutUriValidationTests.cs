@@ -214,4 +214,32 @@ public class BackChannelLogoutUriValidationTests
         Assert.False(UriValidationHelper.IsValidBackChannelLogoutUri(url, url.Length - 1, policy));
         Assert.True(UriValidationHelper.IsValidBackChannelLogoutUri(url, url.Length, policy));
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Should_ThrowArgumentOutOfRangeException_When_RequestTimeoutIsNonPositive(int seconds)
+    {
+        ArgumentOutOfRangeException ex = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new BackChannelLogoutPolicy(
+                requireHttps: true,
+                allowLoopback: false,
+                requestTimeout: TimeSpan.FromSeconds(seconds)));
+
+        Assert.Equal("requestTimeout", ex.ParamName);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Should_ThrowArgumentOutOfRangeException_When_ConnectTimeoutIsNonPositive(int seconds)
+    {
+        ArgumentOutOfRangeException ex = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new BackChannelLogoutPolicy(
+                requireHttps: true,
+                allowLoopback: false,
+                connectTimeout: TimeSpan.FromSeconds(seconds)));
+
+        Assert.Equal("connectTimeout", ex.ParamName);
+    }
 }
