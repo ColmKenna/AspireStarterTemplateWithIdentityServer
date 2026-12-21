@@ -435,4 +435,84 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
             }
         });
     }
+
+    [Fact]
+    public async Task Should_ReturnValidationFailure_When_UpdateClientTokenSettingsWithNullInput()
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientTokenSettingsService service = sp.GetRequiredService<IClientTokenSettingsService>();
+            AdminMutationResult result = await service.UpdateClientTokenSettingsAsync(
+                ClientId.Create("some-client-id"), null!);
+
+            Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+            Assert.True(result.Errors.ContainsKey("Input"));
+        });
+    }
+
+    [Fact]
+    public async Task Should_ReturnValidationFailure_When_UpdateClientTokenSettingsWithBlankClientId()
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientTokenSettingsService service = sp.GetRequiredService<IClientTokenSettingsService>();
+            AdminMutationResult result = await service.UpdateClientTokenSettingsAsync(
+                ClientId.Create("   "),
+                new ClientTokenSettingsInputModel
+                {
+                    AccessTokenLifetime = TokenLifetime.FromSeconds(3600),
+                    IdentityTokenLifetime = TokenLifetime.FromSeconds(300)
+                });
+
+            Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+            Assert.True(result.Errors.ContainsKey("Id"));
+        });
+    }
+
+    [Fact]
+    public async Task Should_UseDefaultRefreshTokenSettings_When_UpdateClientTokenSettingsWithNullRefreshTokenAndOfflineAccessEnabled()
+    {
+        string clientId = "token-settings-null-refresh-" + Guid.NewGuid().ToString("N");
+        await SeedClientAsync(new Client
+        {
+            ClientId = clientId,
+            ClientName = "Null Refresh Token Fallback Client",
+            RequireClientSecret = false,
+            RequirePkce = true,
+            AllowedGrantTypes = new[] { "authorization_code" },
+            RedirectUris = new[] { "https://example.test/callback" },
+            AccessTokenLifetime = 3600,
+            IdentityTokenLifetime = 300,
+            AllowOfflineAccess = false,
+            RefreshTokenUsage = TokenUsage.ReUse,
+            RefreshTokenExpiration = TokenExpiration.Sliding,
+            AbsoluteRefreshTokenLifetime = 86400,
+            SlidingRefreshTokenLifetime = 43200
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientTokenSettingsService service = sp.GetRequiredService<IClientTokenSettingsService>();
+            AdminMutationResult result = await service.UpdateClientTokenSettingsAsync(
+                ClientId.Create(clientId),
+                new ClientTokenSettingsInputModel
+                {
+                    AccessTokenLifetime = TokenLifetime.FromSeconds(3600),
+                    IdentityTokenLifetime = TokenLifetime.FromSeconds(300),
+                    AllowOfflineAccess = true,
+                    RefreshToken = null!
+                });
+
+            Assert.True(result.Succeeded, result.ErrorMessage);
+
+            ClientTokenSettingsModel? saved = await service.GetClientTokenSettingsAsync(ClientId.Create(clientId));
+            var defaults = new RefreshTokenSettings();
+            Assert.NotNull(saved);
+            Assert.True(saved!.AllowOfflineAccess);
+            Assert.Equal(defaults.Usage, saved.RefreshToken.Usage);
+            Assert.Equal(defaults.Expiration, saved.RefreshToken.Expiration);
+            Assert.Equal(defaults.AbsoluteLifetime.Seconds, saved.RefreshToken.AbsoluteLifetime.Seconds);
+            Assert.Equal(defaults.SlidingLifetime.Seconds, saved.RefreshToken.SlidingLifetime.Seconds);
+        });
+    }
 }
