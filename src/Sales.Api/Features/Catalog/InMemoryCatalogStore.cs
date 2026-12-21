@@ -56,11 +56,8 @@ internal sealed class InMemoryCatalogStore : ICatalogItemLookup
     public CatalogPage List(int? limit, string? cursor = null)
     {
         int effectiveLimit = limit ?? DefaultPageLimit;
-        if (effectiveLimit is < 1 or > MaxPageLimit)
-            throw new ArgumentOutOfRangeException(
-                nameof(limit),
-                effectiveLimit,
-                $"Limit must be between 1 and {MaxPageLimit}.");
+        ArgumentOutOfRangeException.ThrowIfLessThan(effectiveLimit, 1, nameof(limit));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(effectiveLimit, MaxPageLimit, nameof(limit));
 
         CatalogCursor? parsedCursor = null;
         if (cursor is not null)

@@ -7,12 +7,14 @@ namespace IdentityServerProject.Pages.Admin.Users;
 
 public sealed class DetailsModel(IUserDetailsService userDetailsService) : PageModel
 {
+    private const string UserNotFoundMessage = "User not found.";
+    private const string RoleNotFoundMessage = "Role not found.";
+    private const string DeleteConfirmationWord = "DELETE";
+
     private readonly IUserDetailsService _userDetailsService = userDetailsService;
 
     [BindProperty(SupportsGet = true)] public string Id { get; set; } = string.Empty;
-
-    [BindProperty(SupportsGet = true)] public string Tab { get; set; } = "overview";
-
+    [BindProperty(SupportsGet = true)] public string Tab { get; set; } = DetailsTab.Overview;
     public UserDetailsModel Account { get; private set; } = default!;
 
     /// <summary>
@@ -22,24 +24,16 @@ public sealed class DetailsModel(IUserDetailsService userDetailsService) : PageM
     public IReadOnlyList<string> UnassignedRoles { get; private set; } = [];
 
     [TempData] public string? StatusMessage { get; set; }
-
     [TempData] public string? ErrorMessage { get; set; }
-
     [TempData] public string? WarningMessage { get; set; }
-
     [BindProperty] public string? DeleteConfirmation { get; set; }
 
-    private string? CurrentUserId => HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
-                                     ?? HttpContext.User.FindFirstValue("sub");
+    private string? CurrentUserId =>
+        HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? HttpContext.User.FindFirstValue("sub");
 
     private UserId TargetUserId => UserId.Create(Id);
-
-    private UserId? CurrentUser => CurrentUserId is { } currentUserId
-        ? UserId.Create(currentUserId)
-        : null;
-
+    private UserId? CurrentUser => CurrentUserId is { } id ? UserId.Create(id) : null;
     private UserActionContext Context => new(TargetUserId, CurrentUser);
-
     private bool HasUserId => !string.IsNullOrWhiteSpace(Id);
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
@@ -66,164 +60,116 @@ public sealed class DetailsModel(IUserDetailsService userDetailsService) : PageM
             return NotFound();
 
         if (result.Status == UserUnlockStatus.Failed)
-        {
-            ErrorMessage = result.Errors.Count == 0
-                ? "Unable to unlock the user account."
-                : $"Unable to unlock the user account: {string.Join(" ", result.Errors)}";
-            return RedirectToUserTab("overview");
-        }
-
-        StatusMessage = "User account has been unlocked successfully.";
-        return RedirectToUserTab("overview");
-    }
-
-    public async Task<IActionResult> OnPostAddRoleAsync(string role, CancellationToken cancellationToken)
-    {
-        if (!HasUserId)
-            return NotFound();
-
-        RoleChangeResult result = await _userDetailsService.AddRoleAsync(TargetUserId, role, cancellationToken);
-        if (!result.Success)
-        {
-            if (result.ErrorMessage is "User not found." or "Role not found.")
-                return NotFound();
-
-            ErrorMessage = result.ErrorMessage;
-        }
+            ErrorMessage = UserUnlockMessages.FormatFailure(result);
         else
-            StatusMessage = $"Role '{role}' added.";
+            StatusMessage = UserUnlockMessages.Success;
 
-        return RedirectToUserTab("roles");
+        return RedirectToUserTab(DetailsTab.Overview);
     }
 
-    public async Task<IActionResult> OnPostRemoveRoleAsync(string role, CancellationToken cancellationToken)
-    {
-        if (!HasUserId)
-            return NotFound();
+    public Task<IActionResult> OnPostAddRoleAsync(string role, CancellationToken cancellationToken) =>
+        ExecuteUserMutationAsync(DetailsTab.Roles,
+            () => _userDetailsService.AddRoleAsync(TargetUserId, role, cancellationToken),
+            r => (r.Success, r.ErrorMessage),
+            _ => StatusMessage = $"Role '{role}' added.",
+            e => e is UserNotFoundMessage or RoleNotFoundMessage);
 
-        RoleChangeResult result = await _userDetailsService.RemoveRoleAsync(TargetUserId, role, cancellationToken);
-        if (!result.Success)
-        {
-            if (result.ErrorMessage == "User not found.")
-                return NotFound();
+    public Task<IActionResult> OnPostRemoveRoleAsync(string role, CancellationToken cancellationToken) =>
+        ExecuteUserMutationAsync(DetailsTab.Roles,
+            () => _userDetailsService.RemoveRoleAsync(TargetUserId, role, cancellationToken),
+            r => (r.Success, r.ErrorMessage),
+            _ => StatusMessage = $"Role '{role}' removed.");
 
-            ErrorMessage = result.ErrorMessage;
-        }
-        else
-            StatusMessage = $"Role '{role}' removed.";
+    public Task<IActionResult> OnPostAddClaimAsync(string claimType, string claimValue,
+        CancellationToken cancellationToken) =>
+        ExecuteUserMutationAsync(DetailsTab.Claims,
+            () => _userDetailsService.AddClaimAsync(TargetUserId, new UserClaim(claimType, claimValue), cancellationToken),
+            r => (r.Success, r.ErrorMessage),
+            _ => StatusMessage = "Claim added.");
 
-        return RedirectToUserTab("roles");
-    }
+    public Task<IActionResult> OnPostRemoveClaimAsync(string claimType, string claimValue,
+        CancellationToken cancellationToken) =>
+        ExecuteUserMutationAsync(DetailsTab.Claims,
+            () => _userDetailsService.RemoveClaimAsync(TargetUserId, new UserClaim(claimType, claimValue), cancellationToken),
+            r => (r.Success, r.ErrorMessage),
+            _ => StatusMessage = "Claim removed.");
 
-    public async Task<IActionResult> OnPostAddClaimAsync(string claimType, string claimValue,
-        CancellationToken cancellationToken)
-    {
-        if (!HasUserId)
-            return NotFound();
+    public Task<IActionResult> OnPostRevokeUserAccessAsync(CancellationToken cancellationToken) =>
+        ExecuteUserMutationAsync(DetailsTab.Access,
+            () => _userDetailsService.RevokeUserAccessAsync(Context, cancellationToken),
+            r => (r.Success, r.ErrorMessage),
+            r =>
+            {
+                StatusMessage = r.RevokedGrantCount == 0
+                    ? "Access was revoked. No persisted grants were present."
+                    : $"Access was revoked and {r.RevokedGrantCount} persisted grant(s) were removed.";
+                WarningMessage = r.WarningMessage;
+            });
 
-        ClaimChangeResult result =
-            await _userDetailsService.AddClaimAsync(TargetUserId, new UserClaim(claimType, claimValue),
-                cancellationToken);
-        if (!result.Success)
-        {
-            if (result.ErrorMessage == "User not found.")
-                return NotFound();
-
-            ErrorMessage = result.ErrorMessage;
-        }
-        else
-            StatusMessage = "Claim added.";
-
-        return RedirectToUserTab("claims");
-    }
-
-    public async Task<IActionResult> OnPostRemoveClaimAsync(string claimType, string claimValue,
-        CancellationToken cancellationToken)
-    {
-        if (!HasUserId)
-            return NotFound();
-
-        ClaimChangeResult result = await _userDetailsService.RemoveClaimAsync(TargetUserId,
-            new UserClaim(claimType, claimValue), cancellationToken);
-        if (!result.Success)
-        {
-            if (result.ErrorMessage == "User not found.")
-                return NotFound();
-
-            ErrorMessage = result.ErrorMessage;
-        }
-        else
-            StatusMessage = "Claim removed.";
-
-        return RedirectToUserTab("claims");
-    }
-
-    public async Task<IActionResult> OnPostRevokeUserAccessAsync(CancellationToken cancellationToken)
-    {
-        if (!HasUserId)
-            return NotFound();
-
-        UserAccessRevokeResult result = await _userDetailsService.RevokeUserAccessAsync(Context, cancellationToken);
-        if (!result.Success)
-        {
-            if (result.ErrorMessage == "User not found.")
-                return NotFound();
-
-            ErrorMessage = result.ErrorMessage;
-        }
-        else
-        {
-            StatusMessage = result.RevokedGrantCount == 0
-                ? "Access was revoked. No persisted grants were present."
-                : $"Access was revoked and {result.RevokedGrantCount} persisted grant(s) were removed.";
-            WarningMessage = result.WarningMessage;
-        }
-
-        return RedirectToUserTab("access");
-    }
-
-    public async Task<IActionResult> OnPostSuspendAsync(CancellationToken cancellationToken)
-    {
-        if (!HasUserId)
-            return NotFound();
-
-        UserSuspendResult result = await _userDetailsService.SuspendUserAsync(Context, cancellationToken);
-        if (!result.Success)
-        {
-            if (result.ErrorMessage == "User not found.")
-                return NotFound();
-            ErrorMessage = result.ErrorMessage;
-        }
-        else
-            StatusMessage = "User account has been suspended indefinitely.";
-
-        return RedirectToUserTab("danger");
-    }
+    public Task<IActionResult> OnPostSuspendAsync(CancellationToken cancellationToken) =>
+        ExecuteUserMutationAsync(DetailsTab.Danger,
+            () => _userDetailsService.SuspendUserAsync(Context, cancellationToken),
+            r => (r.Success, r.ErrorMessage),
+            _ => StatusMessage = "User account has been suspended indefinitely.");
 
     public async Task<IActionResult> OnPostDeleteAsync(CancellationToken cancellationToken)
     {
         if (!HasUserId)
             return NotFound();
 
-        if (!string.Equals(DeleteConfirmation?.Trim(), "DELETE", StringComparison.Ordinal))
+        if (!string.Equals(DeleteConfirmation?.Trim(), DeleteConfirmationWord, StringComparison.Ordinal))
         {
             ErrorMessage = "Type DELETE exactly to confirm permanent deletion.";
-            return RedirectToUserTab("danger");
+            return RedirectToUserTab(DetailsTab.Danger);
         }
 
         UserDeleteResult result = await _userDetailsService.DeleteUserAsync(Context, cancellationToken);
         if (!result.Success)
         {
-            if (result.ErrorMessage == "User not found.")
+            if (result.ErrorMessage == UserNotFoundMessage)
                 return NotFound();
             ErrorMessage = result.ErrorMessage;
-            return RedirectToUserTab("danger");
+            return RedirectToUserTab(DetailsTab.Danger);
         }
 
         StatusMessage = "User account was successfully deleted.";
         return RedirectToPage("./Index");
     }
 
+    private async Task<IActionResult> ExecuteUserMutationAsync<TResult>(
+        string tab,
+        Func<Task<TResult>> action,
+        Func<TResult, (bool Success, string? ErrorMessage)> getOutcome,
+        Action<TResult> onSuccess,
+        Func<string?, bool>? isNotFound = null)
+    {
+        if (!HasUserId)
+            return NotFound();
+
+        TResult result = await action();
+        (bool success, string? errorMessage) = getOutcome(result);
+        if (!success)
+        {
+            if (isNotFound?.Invoke(errorMessage) ?? errorMessage == UserNotFoundMessage)
+                return NotFound();
+
+            ErrorMessage = errorMessage;
+        }
+        else
+            onSuccess(result);
+
+        return RedirectToUserTab(tab);
+    }
+
     private RedirectToPageResult RedirectToUserTab(string tab) =>
         RedirectToPage(new { id = Id, tab });
+
+    private static class DetailsTab
+    {
+        public const string Overview = "overview";
+        public const string Roles = "roles";
+        public const string Claims = "claims";
+        public const string Access = "access";
+        public const string Danger = "danger";
+    }
 }

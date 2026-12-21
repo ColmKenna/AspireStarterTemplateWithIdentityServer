@@ -97,41 +97,7 @@ public sealed partial class UserDetailsService
     }
 
     public Task<UserUnlockResult> UnlockUserAsync(UserId userId, CancellationToken cancellationToken = default) =>
-        UnlockUserCoreAsync(userId, cancellationToken);
-
-    private async Task<UserUnlockResult> UnlockUserCoreAsync(UserId userId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            UserUnlockOutcome outcome = await _store.UnlockUserAsync(userId, cancellationToken);
-            UserUnlockResult result = outcome.Result;
-            string targetName = outcome.TargetName;
-
-            switch (result.Status)
-            {
-                case UserUnlockStatus.NotFound:
-                    return await _audit.AuditDeniedAsync(
-                        AuditAction.Unlock, AuditReasonCode.NotFound, userId, targetName,
-                        "User not found.", result, cancellationToken);
-
-                case UserUnlockStatus.Failed:
-                    return await _audit.AuditDeniedAsync(
-                        AuditAction.Unlock, AuditReasonCode.ValidationFailed, userId, targetName,
-                        string.Join(" ", result.Errors), result, cancellationToken);
-            }
-
-            await _audit.AuditSucceededAsync(
-                AuditAction.Unlock, userId, targetName,
-                $"Unlocked user '{targetName}'", cancellationToken);
-
-            return result;
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.Unlock, userId, userId, ex, cancellationToken);
-            throw;
-        }
-    }
+        UserUnlockWorkflow.UnlockAsync(_store, _auditWriter, userId, cancellationToken);
 
     public Task<UserDeleteResult> DeleteUserAsync(UserActionContext context,
         CancellationToken cancellationToken = default) =>

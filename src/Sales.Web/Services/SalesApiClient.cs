@@ -1,5 +1,3 @@
-using System.Net.Http.Json;
-
 namespace Sales.Web.Services;
 
 public sealed record CatalogItemDto(Guid Id, string Sku, string Name, decimal UnitPrice);
@@ -27,7 +25,7 @@ public sealed record ApiCallResult<T>(bool Succeeded, T? Value, string? ErrorMes
 public sealed class SalesPublicApiClient(HttpClient httpClient)
 {
     public const int DefaultCatalogPageLimit = 50;
-    public const string NextCursorHeaderName = "X-Next-Cursor";
+    public const string NextCursorHeaderName = SalesApiClientHelper.NextCursorHeaderName;
 
     public Task<ApiCallResult<IReadOnlyList<CatalogItemDto>>> GetCatalogItemsAsync(CancellationToken cancellationToken) =>
         GetCatalogItemsAsync(DefaultCatalogPageLimit, cursor: null, cancellationToken);
@@ -44,42 +42,18 @@ public sealed class SalesPublicApiClient(HttpClient httpClient)
             pageResult.ErrorMessage);
     }
 
-    public async Task<ApiCallResult<CatalogPageDto>> GetCatalogPageAsync(
+    public Task<ApiCallResult<CatalogPageDto>> GetCatalogPageAsync(
         int limit = DefaultCatalogPageLimit,
         string? cursor = null,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
-
-        string requestUri = string.IsNullOrEmpty(cursor)
-            ? $"/api/v1/catalog/items?limit={limit}"
-            : $"/api/v1/catalog/items?limit={limit}&cursor={Uri.EscapeDataString(cursor)}";
-
-        try
-        {
-            using HttpResponseMessage response = await httpClient.GetAsync(requestUri, cancellationToken);
-            if (!response.IsSuccessStatusCode)
-                return new ApiCallResult<CatalogPageDto>(
-                    false,
-                    new CatalogPageDto([], null),
-                    $"Catalog API returned HTTP {(int)response.StatusCode}.");
-
-            List<CatalogItemDto>? items = await response.Content.ReadFromJsonAsync<List<CatalogItemDto>>(cancellationToken);
-            string? nextCursor = response.Headers.TryGetValues(NextCursorHeaderName, out IEnumerable<string>? values)
-                ? values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))
-                : null;
-
-            return new ApiCallResult<CatalogPageDto>(true, new CatalogPageDto(items ?? [], nextCursor), null);
-        }
-        catch (HttpRequestException)
-        {
-            return new ApiCallResult<CatalogPageDto>(false, new CatalogPageDto([], null), "Sales.Api is currently unreachable.");
-        }
-        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return new ApiCallResult<CatalogPageDto>(false, new CatalogPageDto([], null), "Timed out contacting Sales.Api.");
-        }
-    }
+        CancellationToken cancellationToken = default) =>
+        SalesApiClientHelper.GetCursorPageAsync<CatalogItemDto, CatalogPageDto>(
+            httpClient,
+            "/api/v1/catalog/items",
+            "Catalog API",
+            limit,
+            cursor,
+            static (items, nextCursor) => new CatalogPageDto(items, nextCursor),
+            cancellationToken);
 
     public async Task<ApiInfoDto?> GetApiInfoAsync(CancellationToken cancellationToken)
     {
@@ -101,7 +75,7 @@ public sealed class SalesPublicApiClient(HttpClient httpClient)
 public sealed class SalesAuthorizedApiClient(HttpClient httpClient)
 {
     public const int DefaultOrdersPageLimit = 50;
-    public const string NextCursorHeaderName = "X-Next-Cursor";
+    public const string NextCursorHeaderName = SalesApiClientHelper.NextCursorHeaderName;
 
     public Task<ApiCallResult<IReadOnlyList<OrderDto>>> GetOrdersAsync(CancellationToken cancellationToken) =>
         GetOrdersAsync(DefaultOrdersPageLimit, cursor: null, cancellationToken);
@@ -118,66 +92,97 @@ public sealed class SalesAuthorizedApiClient(HttpClient httpClient)
             pageResult.ErrorMessage);
     }
 
-    public async Task<ApiCallResult<OrderPageDto>> GetOrdersPageAsync(
+    public Task<ApiCallResult<OrderPageDto>> GetOrdersPageAsync(
         int limit = DefaultOrdersPageLimit,
         string? cursor = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        SalesApiClientHelper.GetCursorPageAsync<OrderDto, OrderPageDto>(
+            httpClient,
+            "/api/v1/orders",
+            "Orders API",
+            limit,
+            cursor,
+            static (items, nextCursor) => new OrderPageDto(items, nextCursor),
+            cancellationToken);
+
+    public Task<ApiCallResult<OrderDto>> CreateOrderAsync(CreateOrderDto request, CancellationToken cancellationToken) =>
+        SalesApiClientHelper.ExecuteAsync(
+            async () =>
+            {
+                using HttpResponseMessage response = await httpClient.PostAsJsonAsync("/api/v1/orders", request, cancellationToken);
+                if (!response.IsSuccessStatusCode)
+                    return new ApiCallResult<OrderDto>(
+                        false,
+                        null,
+                        $"Could not place order (HTTP {(int)response.StatusCode}).");
+
+                OrderDto? created = await response.Content.ReadFromJsonAsync<OrderDto>(cancellationToken);
+                return created is null
+                    ? new ApiCallResult<OrderDto>(false, null, "Sales.Api returned an empty order response.")
+                    : new ApiCallResult<OrderDto>(true, created, null);
+            },
+            fallbackValue: null,
+            cancellationToken);
+}
+
+internal static class SalesApiClientHelper
+{
+    public const string NextCursorHeaderName = "X-Next-Cursor";
+
+    public static Task<ApiCallResult<TPage>> GetCursorPageAsync<TItem, TPage>(
+        HttpClient httpClient,
+        string endpointPath,
+        string apiLabel,
+        int limit,
+        string? cursor,
+        Func<IReadOnlyList<TItem>, string?, TPage> createPage,
+        CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
 
         string requestUri = string.IsNullOrEmpty(cursor)
-            ? $"/api/v1/orders?limit={limit}"
-            : $"/api/v1/orders?limit={limit}&cursor={Uri.EscapeDataString(cursor)}";
+            ? $"{endpointPath}?limit={limit}"
+            : $"{endpointPath}?limit={limit}&cursor={Uri.EscapeDataString(cursor)}";
 
-        try
-        {
-            using HttpResponseMessage response = await httpClient.GetAsync(requestUri, cancellationToken);
-            if (!response.IsSuccessStatusCode)
-                return new ApiCallResult<OrderPageDto>(
-                    false,
-                    new OrderPageDto([], null),
-                    $"Orders API returned HTTP {(int)response.StatusCode}.");
+        TPage emptyPage = createPage([], null);
 
-            List<OrderDto>? orders = await response.Content.ReadFromJsonAsync<List<OrderDto>>(cancellationToken);
-            string? nextCursor = response.Headers.TryGetValues(NextCursorHeaderName, out IEnumerable<string>? values)
-                ? values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))
-                : null;
+        return ExecuteAsync(
+            async () =>
+            {
+                using HttpResponseMessage response = await httpClient.GetAsync(requestUri, cancellationToken);
+                if (!response.IsSuccessStatusCode)
+                    return new ApiCallResult<TPage>(
+                        false,
+                        emptyPage,
+                        $"{apiLabel} returned HTTP {(int)response.StatusCode}.");
 
-            return new ApiCallResult<OrderPageDto>(true, new OrderPageDto(orders ?? [], nextCursor), null);
-        }
-        catch (HttpRequestException)
-        {
-            return new ApiCallResult<OrderPageDto>(false, new OrderPageDto([], null), "Sales.Api is currently unreachable.");
-        }
-        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return new ApiCallResult<OrderPageDto>(false, new OrderPageDto([], null), "Timed out contacting Sales.Api.");
-        }
+                List<TItem>? items = await response.Content.ReadFromJsonAsync<List<TItem>>(cancellationToken);
+                string? nextCursor = response.Headers.TryGetValues(NextCursorHeaderName, out IEnumerable<string>? values)
+                    ? values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))
+                    : null;
+
+                return new ApiCallResult<TPage>(true, createPage(items ?? [], nextCursor), null);
+            },
+            emptyPage,
+            cancellationToken);
     }
 
-    public async Task<ApiCallResult<OrderDto>> CreateOrderAsync(CreateOrderDto request, CancellationToken cancellationToken)
+    public static async Task<ApiCallResult<T>> ExecuteAsync<T>(
+        Func<Task<ApiCallResult<T>>> operation,
+        T? fallbackValue,
+        CancellationToken cancellationToken)
     {
         try
         {
-            using HttpResponseMessage response = await httpClient.PostAsJsonAsync("/api/v1/orders", request, cancellationToken);
-            if (!response.IsSuccessStatusCode)
-                return new ApiCallResult<OrderDto>(
-                    false,
-                    null,
-                    $"Could not place order (HTTP {(int)response.StatusCode}).");
-
-            OrderDto? created = await response.Content.ReadFromJsonAsync<OrderDto>(cancellationToken);
-            return created is null
-                ? new ApiCallResult<OrderDto>(false, null, "Sales.Api returned an empty order response.")
-                : new ApiCallResult<OrderDto>(true, created, null);
+            return await operation();
         }
         catch (HttpRequestException)
         {
-            return new ApiCallResult<OrderDto>(false, null, "Sales.Api is currently unreachable.");
+            return new ApiCallResult<T>(false, fallbackValue, "Sales.Api is currently unreachable.");
         }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new ApiCallResult<OrderDto>(false, null, "Timed out contacting Sales.Api.");
+            return new ApiCallResult<T>(false, fallbackValue, "Timed out contacting Sales.Api.");
         }
     }
 }

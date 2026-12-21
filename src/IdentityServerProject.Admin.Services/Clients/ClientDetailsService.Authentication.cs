@@ -1,10 +1,8 @@
-using System.Data;
 using Duende.IdentityServer.EntityFramework.Entities;
 using Duende.IdentityServer.EntityFramework.Mappers;
 using IdentityServerProject.Services.AuditLogs;
 using IdentityServerProject.Services.Validation;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Client = Duende.IdentityServer.EntityFramework.Entities.Client;
 
 namespace IdentityServerProject.Services.Clients;
@@ -63,12 +61,66 @@ public sealed partial class ClientDetailsService
             () => UpdateClientAuthenticationCoreAsync(clientId.Value, input, cancellationToken),
             cancellationToken);
 
+    private readonly record struct AuthenticationUpdateAttempt(
+        AdminMutationResult Outcome,
+        string TargetName,
+        List<string> PreviousCorsOrigins);
+
     private async Task<AdminMutationResult> UpdateClientAuthenticationCoreAsync(string clientId,
         ClientAuthenticationInputModel input, CancellationToken cancellationToken = default)
     {
         clientId = clientId?.Trim() ?? string.Empty;
+        (ClientAuthenticationInputModel validatedInput, NormalizedClientAuthentication normalizedAuth,
+            ValidationErrorDictionary errors) = ValidateAuthenticationInput(clientId, input);
+        if (errors.HasErrors)
+            return await _audit.AuditDeniedAsync(
+                AuditAction.UpdateAuthentication, AuditReasonCode.ValidationFailed, clientId, clientId,
+                "Client authentication validation failed.",
+                AdminMutationResult.ValidationFailure(errors),
+                cancellationToken);
+
+        AuthenticationUpdateAttempt attempt;
+        try
+        {
+            attempt = await _configurationDbContext.ExecuteSerializableAsync(
+                ct => TryUpdateClientAuthenticationAsync(clientId, validatedInput, normalizedAuth, ct),
+                cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            await _audit.AuditFailedAsync(AuditAction.UpdateAuthentication, clientId, clientId, ex, cancellationToken);
+            throw;
+        }
+
+        if (!attempt.Outcome.Succeeded)
+        {
+            AuditReasonCode reason = attempt.Outcome.Status == AdminMutationStatus.NotFound
+                ? AuditReasonCode.NotFound
+                : AuditReasonCode.ValidationFailed;
+            return await _audit.AuditDeniedAsync(
+                AuditAction.UpdateAuthentication, reason, clientId, attempt.TargetName,
+                attempt.Outcome.ErrorMessage ?? "Client authentication validation failed.",
+                attempt.Outcome, cancellationToken);
+        }
+
+        await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
+        List<string> affectedCorsOrigins = attempt.PreviousCorsOrigins.Concat(normalizedAuth.CorsOrigins).ToList();
+        if (affectedCorsOrigins.Count > 0)
+            await _cacheInvalidator.InvalidateCorsOriginsAsync(affectedCorsOrigins, cancellationToken);
+
+        await _audit.AuditSucceededAsync(
+            AuditAction.UpdateAuthentication, clientId, attempt.TargetName,
+            "Updated authentication settings", cancellationToken);
+        return attempt.Outcome;
+    }
+
+    private (ClientAuthenticationInputModel Input, NormalizedClientAuthentication NormalizedAuth,
+        ValidationErrorDictionary Errors) ValidateAuthenticationInput(
+            string clientId, ClientAuthenticationInputModel? input)
+    {
         var errors = new ValidationErrorDictionary();
-        if (clientId.Length == 0) errors.AddError("Id", "Client ID is required.");
+        if (clientId.Length == 0)
+            errors.AddError("Id", "Client ID is required.");
 
         if (input is null)
         {
@@ -89,102 +141,70 @@ public sealed partial class ClientDetailsService
             backChannelLogoutUri: input.BackChannelLogoutUri,
             backChannelLogoutPolicy: _backChannelLogoutPolicy);
 
-        List<string> grantTypes = normalizedAuth.GrantTypes;
-        List<string> redirectUris = normalizedAuth.RedirectUris;
-        List<string> postLogoutUris = normalizedAuth.PostLogoutRedirectUris;
-        List<string> corsOrigins = normalizedAuth.CorsOrigins;
-        string? frontChannelLogoutUri = normalizedAuth.FrontChannelLogoutUri;
-        string? backChannelLogoutUri = normalizedAuth.BackChannelLogoutUri;
+        return (input, normalizedAuth, errors);
+    }
 
-        if (errors.HasErrors)
-            return await _audit.AuditDeniedAsync(
-                AuditAction.UpdateAuthentication, AuditReasonCode.ValidationFailed, clientId, clientId,
-                "Client authentication validation failed.",
-                AdminMutationResult.ValidationFailure(errors),
-                cancellationToken);
+    private async Task<TransactionOutcome<AuthenticationUpdateAttempt>> TryUpdateClientAuthenticationAsync(
+        string clientId,
+        ClientAuthenticationInputModel input,
+        NormalizedClientAuthentication normalizedAuth,
+        CancellationToken cancellationToken)
+    {
+        Client? client = await LoadTrackedClientForAuthenticationUpdateAsync(clientId, cancellationToken);
+        if (client is null)
+            return TransactionOutcome.Rollback(
+                new AuthenticationUpdateAttempt(AdminMutationResult.NotFoundResult(), clientId, []));
 
-        var outcome = AdminMutationResult.NotFoundResult();
-        string targetName = clientId;
-        List<string> previousCorsOrigins = [];
-        try
-        {
-            await _configurationDbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
-            {
-                previousCorsOrigins = [];
-                Client? client = await LoadTrackedClientForAuthenticationUpdateAsync(clientId, ct);
-                if (client is null)
-                {
-                    outcome = AdminMutationResult.NotFoundResult();
-                    await transaction.RollbackAsync(ct);
-                    return;
-                }
+        string targetName = client.ClientName ?? clientId;
+        Duende.IdentityServer.Models.Client proposed = client.ToModel();
+        ApplyAuthenticationSettings(proposed, input, normalizedAuth);
 
-                targetName = client.ClientName ?? clientId;
-                Duende.IdentityServer.Models.Client proposed = client.ToModel();
-                proposed.RequirePkce = input.RequirePkce;
-                proposed.RequireClientSecret = input.RequireClientSecret;
-                proposed.AllowedGrantTypes = grantTypes;
-                proposed.RedirectUris = redirectUris;
-                proposed.PostLogoutRedirectUris = postLogoutUris;
-                proposed.AllowedCorsOrigins = corsOrigins;
-                proposed.FrontChannelLogoutUri = frontChannelLogoutUri;
-                proposed.FrontChannelLogoutSessionRequired = input.FrontChannelLogoutSessionRequired;
-                proposed.BackChannelLogoutUri = backChannelLogoutUri;
-                proposed.BackChannelLogoutSessionRequired = input.BackChannelLogoutSessionRequired;
-                string? validationError = await ValidateClientAsync(proposed, ct);
-                if (validationError is not null)
-                {
-                    outcome = AdminMutationResult.ValidationFailure("Input.GrantTypes", validationError);
-                    await transaction.RollbackAsync(ct);
-                    return;
-                }
+        string? validationError = await ValidateClientAsync(proposed, cancellationToken);
+        if (validationError is not null)
+            return TransactionOutcome.Rollback(new AuthenticationUpdateAttempt(
+                AdminMutationResult.ValidationFailure("Input.GrantTypes", validationError), targetName, []));
 
-                previousCorsOrigins = client.AllowedCorsOrigins.Select(o => o.Origin).ToList();
+        List<string> previousCorsOrigins = client.AllowedCorsOrigins.Select(o => o.Origin).ToList();
+        ApplyAuthenticationSettings(client, input, normalizedAuth);
+        return TransactionOutcome.Commit(
+            new AuthenticationUpdateAttempt(AdminMutationResult.Success(), targetName, previousCorsOrigins));
+    }
 
-                client.RequirePkce = input.RequirePkce;
-                client.RequireClientSecret = input.RequireClientSecret;
-                ReplaceCollection(client.AllowedGrantTypes, grantTypes,
-                    grantType => new ClientGrantType { GrantType = grantType });
-                ReplaceCollection(client.RedirectUris, redirectUris,
-                    uri => new ClientRedirectUri { RedirectUri = uri });
-                ReplaceCollection(client.PostLogoutRedirectUris, postLogoutUris,
-                    uri => new ClientPostLogoutRedirectUri { PostLogoutRedirectUri = uri });
-                ReplaceCollection(client.AllowedCorsOrigins, corsOrigins,
-                    origin => new ClientCorsOrigin { Origin = origin });
-                client.FrontChannelLogoutUri = frontChannelLogoutUri;
-                client.FrontChannelLogoutSessionRequired = input.FrontChannelLogoutSessionRequired;
-                client.BackChannelLogoutUri = backChannelLogoutUri;
-                client.BackChannelLogoutSessionRequired = input.BackChannelLogoutSessionRequired;
-                await _configurationDbContext.SaveChangesAsync(ct);
-                await transaction.CommitAsync(ct);
-                outcome = AdminMutationResult.Success();
-            }, IsolationLevel.Serializable, cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.UpdateAuthentication, clientId, clientId, ex, cancellationToken);
-            throw;
-        }
+    private static void ApplyAuthenticationSettings(
+        Duende.IdentityServer.Models.Client proposed,
+        ClientAuthenticationInputModel input,
+        NormalizedClientAuthentication normalizedAuth)
+    {
+        proposed.RequirePkce = input.RequirePkce;
+        proposed.RequireClientSecret = input.RequireClientSecret;
+        proposed.AllowedGrantTypes = normalizedAuth.GrantTypes;
+        proposed.RedirectUris = normalizedAuth.RedirectUris;
+        proposed.PostLogoutRedirectUris = normalizedAuth.PostLogoutRedirectUris;
+        proposed.AllowedCorsOrigins = normalizedAuth.CorsOrigins;
+        proposed.FrontChannelLogoutUri = normalizedAuth.FrontChannelLogoutUri;
+        proposed.FrontChannelLogoutSessionRequired = input.FrontChannelLogoutSessionRequired;
+        proposed.BackChannelLogoutUri = normalizedAuth.BackChannelLogoutUri;
+        proposed.BackChannelLogoutSessionRequired = input.BackChannelLogoutSessionRequired;
+    }
 
-        if (!outcome.Succeeded)
-        {
-            AuditReasonCode reason = outcome.Status == AdminMutationStatus.NotFound
-                ? AuditReasonCode.NotFound
-                : AuditReasonCode.ValidationFailed;
-            return await _audit.AuditDeniedAsync(
-                AuditAction.UpdateAuthentication, reason, clientId, targetName,
-                outcome.ErrorMessage ?? "Client authentication validation failed.",
-                outcome, cancellationToken);
-        }
-
-        await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
-        List<string> affectedCorsOrigins = previousCorsOrigins.Concat(corsOrigins).ToList();
-        if (affectedCorsOrigins.Count > 0)
-            await _cacheInvalidator.InvalidateCorsOriginsAsync(affectedCorsOrigins, cancellationToken);
-
-        await _audit.AuditSucceededAsync(
-            AuditAction.UpdateAuthentication, clientId, targetName,
-            "Updated authentication settings", cancellationToken);
-        return outcome;
+    private static void ApplyAuthenticationSettings(
+        Client client,
+        ClientAuthenticationInputModel input,
+        NormalizedClientAuthentication normalizedAuth)
+    {
+        client.RequirePkce = input.RequirePkce;
+        client.RequireClientSecret = input.RequireClientSecret;
+        ReplaceCollection(client.AllowedGrantTypes, normalizedAuth.GrantTypes,
+            grantType => new ClientGrantType { GrantType = grantType });
+        ReplaceCollection(client.RedirectUris, normalizedAuth.RedirectUris,
+            uri => new ClientRedirectUri { RedirectUri = uri });
+        ReplaceCollection(client.PostLogoutRedirectUris, normalizedAuth.PostLogoutRedirectUris,
+            uri => new ClientPostLogoutRedirectUri { PostLogoutRedirectUri = uri });
+        ReplaceCollection(client.AllowedCorsOrigins, normalizedAuth.CorsOrigins,
+            origin => new ClientCorsOrigin { Origin = origin });
+        client.FrontChannelLogoutUri = normalizedAuth.FrontChannelLogoutUri;
+        client.FrontChannelLogoutSessionRequired = input.FrontChannelLogoutSessionRequired;
+        client.BackChannelLogoutUri = normalizedAuth.BackChannelLogoutUri;
+        client.BackChannelLogoutSessionRequired = input.BackChannelLogoutSessionRequired;
     }
 }

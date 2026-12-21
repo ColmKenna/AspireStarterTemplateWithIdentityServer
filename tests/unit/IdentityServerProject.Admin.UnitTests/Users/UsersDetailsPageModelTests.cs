@@ -218,4 +218,172 @@ public class UsersDetailsPageModelTests
         Assert.Equal("User account was successfully deleted.", model.StatusMessage);
         service.Verify(s => s.DeleteUserAsync(new UserActionContext(UserId.Create("user-1"), UserId.Create("admin")), default), Times.Once);
     }
+
+    [Fact]
+    public async Task Should_RedirectWithFormattedError_When_OnPostUnlockFailsWithServiceErrors()
+    {
+        var service = new Mock<IUserDetailsService>();
+        service.Setup(s => s.UnlockUserAsync(UserId.Create("user-1"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserUnlockResult(UserUnlockStatus.Failed, ["Lockout error."]));
+        DetailsModel model = CreateModel(service);
+        model.Id = "user-1";
+
+        IActionResult result = await model.OnPostUnlockAsync(CancellationToken.None);
+
+        RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(result);
+        Assert.Equal("overview", redirect.RouteValues!["tab"]);
+        Assert.Equal("Unable to unlock the user account: Lockout error.", model.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Should_RedirectWithSuccessStatus_When_OnPostUnlockSucceeds()
+    {
+        var service = new Mock<IUserDetailsService>();
+        service.Setup(s => s.UnlockUserAsync(UserId.Create("user-1"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(UserUnlockResult.Succeeded);
+        DetailsModel model = CreateModel(service);
+        model.Id = "user-1";
+
+        IActionResult result = await model.OnPostUnlockAsync(CancellationToken.None);
+
+        RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(result);
+        Assert.Equal("overview", redirect.RouteValues!["tab"]);
+        Assert.Equal("User account has been unlocked successfully.", model.StatusMessage);
+        Assert.Null(model.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Should_ReturnNotFound_When_OnPostUnlockReturnsNotFound()
+    {
+        var service = new Mock<IUserDetailsService>();
+        service.Setup(s => s.UnlockUserAsync(UserId.Create("user-1"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(UserUnlockResult.NotFound);
+        DetailsModel model = CreateModel(service);
+        model.Id = "user-1";
+
+        IActionResult result = await model.OnPostUnlockAsync(CancellationToken.None);
+
+        Assert.IsType<NotFoundResult>(result);
+    }
+
+    [Theory]
+    [InlineData("unlock")]
+    [InlineData("addRole")]
+    [InlineData("removeRole")]
+    [InlineData("addClaim")]
+    [InlineData("removeClaim")]
+    [InlineData("revoke")]
+    [InlineData("suspend")]
+    [InlineData("delete")]
+    public async Task Should_ReturnNotFound_When_UserIdIsMissing(string handler)
+    {
+        var service = new Mock<IUserDetailsService>(MockBehavior.Strict);
+        DetailsModel model = CreateModel(service);
+        model.Id = " ";
+        model.DeleteConfirmation = "DELETE";
+
+        IActionResult result = handler switch
+        {
+            "unlock" => await model.OnPostUnlockAsync(CancellationToken.None),
+            "addRole" => await model.OnPostAddRoleAsync("Reader", CancellationToken.None),
+            "removeRole" => await model.OnPostRemoveRoleAsync("Reader", CancellationToken.None),
+            "addClaim" => await model.OnPostAddClaimAsync("dept", "Sales", CancellationToken.None),
+            "removeClaim" => await model.OnPostRemoveClaimAsync("dept", "Sales", CancellationToken.None),
+            "revoke" => await model.OnPostRevokeUserAccessAsync(CancellationToken.None),
+            "suspend" => await model.OnPostSuspendAsync(CancellationToken.None),
+            "delete" => await model.OnPostDeleteAsync(CancellationToken.None),
+            _ => throw new ArgumentOutOfRangeException(nameof(handler))
+        };
+
+        Assert.IsType<NotFoundResult>(result);
+    }
+
+    [Theory]
+    [InlineData("addRole")]
+    [InlineData("removeRole")]
+    [InlineData("addClaim")]
+    [InlineData("removeClaim")]
+    [InlineData("revoke")]
+    [InlineData("suspend")]
+    [InlineData("delete")]
+    public async Task Should_ReturnNotFound_When_ServiceReportsUserNotFound(string handler)
+    {
+        var service = new Mock<IUserDetailsService>();
+        service.Setup(s => s.AddRoleAsync(It.IsAny<UserId>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(RoleChangeResult.Failed("User not found."));
+        service.Setup(s => s.RemoveRoleAsync(It.IsAny<UserId>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(RoleChangeResult.Failed("User not found."));
+        service.Setup(s => s.AddClaimAsync(It.IsAny<UserId>(), It.IsAny<UserClaim>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ClaimChangeResult.Failed("User not found."));
+        service.Setup(s => s.RemoveClaimAsync(It.IsAny<UserId>(), It.IsAny<UserClaim>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ClaimChangeResult.Failed("User not found."));
+        service.Setup(s => s.RevokeUserAccessAsync(It.IsAny<UserActionContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(UserAccessRevokeResult.Failed("User not found."));
+        service.Setup(s => s.SuspendUserAsync(It.IsAny<UserActionContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(UserSuspendResult.Failed("User not found."));
+        service.Setup(s => s.DeleteUserAsync(It.IsAny<UserActionContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(UserDeleteResult.Failed("User not found."));
+
+        DetailsModel model = CreateModel(service);
+        model.Id = "user-1";
+        model.DeleteConfirmation = "DELETE";
+
+        IActionResult result = handler switch
+        {
+            "addRole" => await model.OnPostAddRoleAsync("Reader", CancellationToken.None),
+            "removeRole" => await model.OnPostRemoveRoleAsync("Reader", CancellationToken.None),
+            "addClaim" => await model.OnPostAddClaimAsync("dept", "Sales", CancellationToken.None),
+            "removeClaim" => await model.OnPostRemoveClaimAsync("dept", "Sales", CancellationToken.None),
+            "revoke" => await model.OnPostRevokeUserAccessAsync(CancellationToken.None),
+            "suspend" => await model.OnPostSuspendAsync(CancellationToken.None),
+            "delete" => await model.OnPostDeleteAsync(CancellationToken.None),
+            _ => throw new ArgumentOutOfRangeException(nameof(handler))
+        };
+
+        Assert.IsType<NotFoundResult>(result);
+    }
+
+    [Theory]
+    [InlineData("addRole", "roles", "Role error")]
+    [InlineData("removeRole", "roles", "Cannot remove role")]
+    [InlineData("addClaim", "claims", "Reserved claim")]
+    [InlineData("removeClaim", "claims", "Claim removal failed")]
+    [InlineData("suspend", "danger", "Cannot suspend self")]
+    [InlineData("delete", "danger", "Cannot delete self")]
+    public async Task Should_RedirectWithErrorMessage_When_TabHandlerFails(
+        string handler, string expectedTab, string errorMessage)
+    {
+        var service = new Mock<IUserDetailsService>();
+        service.Setup(s => s.AddRoleAsync(It.IsAny<UserId>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(RoleChangeResult.Failed(errorMessage));
+        service.Setup(s => s.RemoveRoleAsync(It.IsAny<UserId>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(RoleChangeResult.Failed(errorMessage));
+        service.Setup(s => s.AddClaimAsync(It.IsAny<UserId>(), It.IsAny<UserClaim>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ClaimChangeResult.Failed(errorMessage));
+        service.Setup(s => s.RemoveClaimAsync(It.IsAny<UserId>(), It.IsAny<UserClaim>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ClaimChangeResult.Failed(errorMessage));
+        service.Setup(s => s.SuspendUserAsync(It.IsAny<UserActionContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(UserSuspendResult.Failed(errorMessage));
+        service.Setup(s => s.DeleteUserAsync(It.IsAny<UserActionContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(UserDeleteResult.Failed(errorMessage));
+
+        DetailsModel model = CreateModel(service);
+        model.Id = "user-1";
+        model.DeleteConfirmation = "DELETE";
+
+        IActionResult result = handler switch
+        {
+            "addRole" => await model.OnPostAddRoleAsync("Reader", CancellationToken.None),
+            "removeRole" => await model.OnPostRemoveRoleAsync("Reader", CancellationToken.None),
+            "addClaim" => await model.OnPostAddClaimAsync("dept", "Sales", CancellationToken.None),
+            "removeClaim" => await model.OnPostRemoveClaimAsync("dept", "Sales", CancellationToken.None),
+            "suspend" => await model.OnPostSuspendAsync(CancellationToken.None),
+            "delete" => await model.OnPostDeleteAsync(CancellationToken.None),
+            _ => throw new ArgumentOutOfRangeException(nameof(handler))
+        };
+
+        RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(result);
+        Assert.Equal(expectedTab, redirect.RouteValues!["tab"]);
+        Assert.Equal(errorMessage, model.ErrorMessage);
+    }
 }
