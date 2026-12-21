@@ -12,13 +12,13 @@ public static class OrdersEndpoints
 {
     public const string SysAdminRole = SalesAuthPolicies.SysAdminRole;
     public const int MaxQuantity = 1000;
-    public const int DefaultPageLimit = InMemoryOrderStore.DefaultPageLimit;
-    public const int MaxPageLimit = InMemoryOrderStore.MaxPageLimit;
+    public const int DefaultPageLimit = OrderStore.DefaultPageLimit;
+    public const int MaxPageLimit = OrderStore.MaxPageLimit;
     public const string NextCursorHeaderName = CursorPaginationQueryValidator.NextCursorHeaderName;
 
     public static IServiceCollection AddOrdersFeature(this IServiceCollection services)
     {
-        services.AddSingleton<InMemoryOrderStore>();
+        services.AddScoped<OrderStore>();
         return services;
     }
 
@@ -29,19 +29,20 @@ public static class OrdersEndpoints
             .WithTags("Orders")
             .RequireAuthorization(SalesAuthPolicies.ApiScopePolicy);
 
-        group.MapGet("/", ListOrders);
-        group.MapGet("/{id:guid}", GetOrderById);
+        group.MapGet("/", ListOrdersAsync);
+        group.MapGet("/{id:guid}", GetOrderByIdAsync);
         group.MapPost("/", CreateOrderAsync);
 
         return endpoints;
     }
 
-    private static IResult ListOrders(
+    private static async Task<IResult> ListOrdersAsync(
         HttpContext httpContext,
         string? limit,
         string? cursor,
         ClaimsPrincipal user,
-        InMemoryOrderStore store)
+        OrderStore store,
+        CancellationToken cancellationToken)
     {
         string? subjectId = GetSubjectId(user);
         if (subjectId is null)
@@ -52,13 +53,13 @@ public static class OrdersEndpoints
             cursor,
             DefaultPageLimit,
             MaxPageLimit,
-            static value => InMemoryOrderStore.TryParseCursor(value, out _),
+            static value => OrderStore.TryParseCursor(value, out _),
             out int effectiveLimit);
         if (validationErrors is not null)
             return Results.ValidationProblem(validationErrors);
 
         bool isSysAdmin = user.IsInRole(SysAdminRole);
-        OrderPage page = store.ListForUser(subjectId, isSysAdmin, effectiveLimit, cursor);
+        OrderPage page = await store.ListForUserAsync(subjectId, isSysAdmin, effectiveLimit, cursor, cancellationToken);
 
         if (page.NextCursor is not null)
             httpContext.Response.Headers[NextCursorHeaderName] = page.NextCursor;
@@ -66,13 +67,17 @@ public static class OrdersEndpoints
         return Results.Ok(page.Items);
     }
 
-    private static IResult GetOrderById(Guid id, ClaimsPrincipal user, InMemoryOrderStore store)
+    private static async Task<IResult> GetOrderByIdAsync(
+        Guid id,
+        ClaimsPrincipal user,
+        OrderStore store,
+        CancellationToken cancellationToken)
     {
         string? subjectId = GetSubjectId(user);
         if (subjectId is null)
             return Results.Unauthorized();
 
-        OrderSummary? order = store.FindById(id);
+        OrderSummary? order = await store.FindByIdAsync(id, cancellationToken);
         if (order is null)
             return Results.NotFound();
 
@@ -87,7 +92,7 @@ public static class OrdersEndpoints
         CreateOrderRequest request,
         ClaimsPrincipal user,
         ICatalogItemLookup catalogLookup,
-        InMemoryOrderStore store,
+        OrderStore store,
         CancellationToken cancellationToken)
     {
         string? subjectId = GetSubjectId(user);
@@ -107,7 +112,13 @@ public static class OrdersEndpoints
                 [nameof(request.CatalogItemId)] = [$"Catalog item '{request.CatalogItemId}' was not found."]
             });
 
-        OrderSummary created = store.Create(subjectId, item.Id, item.Name, request.Quantity, item.UnitPrice);
+        OrderSummary created = await store.CreateAsync(
+            subjectId,
+            item.Id,
+            item.Name,
+            request.Quantity,
+            item.UnitPrice,
+            cancellationToken);
         return Results.Created($"/api/v1/orders/{created.Id}", created);
     }
 

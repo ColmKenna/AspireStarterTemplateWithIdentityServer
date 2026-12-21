@@ -67,8 +67,11 @@ void AddSalesSample()
         .WithEnvironment("Seed__Clients__sales-spa-bff__Secret", spaBffClientSecret)
         .WithEnvironment("Seed__TestUserPassword", testUserPassword);
 
+    var orderingDb = sqlServer.AddDatabase("OrderingDb");
     var salesApi = builder.AddDotnetProject("sales-api", "../Sales.Api/Sales.Api.csproj")
         .WithHttpsEndpoint(7202, name: "https")
+        .WithReference(orderingDb)
+        .WaitFor(sqlServer)
         .WithReference(identityServer)
         .WaitFor(identityServer)
         .WithEnvironment("Auth__Authority", "https://localhost:7201");

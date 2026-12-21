@@ -60,14 +60,17 @@ This solution provides a foundation for central authentication and authorization
                               |       Sales.Api        |
                               | (Modular Monolith API) |
                               |  Catalog  |   Orders   |
-                              +------------------------+
+                              +-----------+------------+
+                                          |
+                                          v
+                                    [ OrderingDb ]
 ```
 
 <!-- samples:end -->
 - **IdentityServerProject**: The primary authentication host running Duende IdentityServer with ASP.NET Core Identity. Houses the Razor Pages UI for account workflows (Login, Logout, Access Denied) and the `/Admin` management console.
 - **IdentityServerProject.Admin.Services**: A decoupled domain services library containing the business logic, validation, audit generation, and management operations for the admin console. It has no reference to the host's `DbContext` or user type; the host supplies adapters for the persistence ports it defines.
 <!-- samples:begin -->
-- **Sales.Api**: Public Web API hosting Catalog and Orders as feature folders (`Features/Catalog`, `Features/Orders`), with an `ICatalogItemLookup` seam so either slice can be extracted into a separate module or service later.
+- **Sales.Api**: Public Web API hosting Catalog and Orders as feature folders (`Features/Catalog`, `Features/Orders`), with an `ICatalogItemLookup` seam so either slice can be extracted into a separate module or service later. Both store their data in `OrderingDb` through EF Core.
 - **Sales.Web**: Public ASP.NET Core Razor Pages web app authenticating with OIDC (`sales-web`) and calling `Sales.Api` with automatic user access token relay.
 - **Sales.Spa.Bff & Sales.Spa.Client**: Public React + TypeScript + Vite SPA hosted behind an ASP.NET Core YARP Backend-for-Frontend (`sales-spa-bff`), keeping OAuth tokens out of the browser.
 <!-- samples:end -->
@@ -171,6 +174,26 @@ The solution separates operational, configuration, and identity data across thre
    - Duende IdentityServer configuration store (Clients, Identity Resources, API Resources, API Scopes).
 3. **`PersistedGrantDbContext`** (Database: `IdentityOperationalDb`):
    - Duende IdentityServer operational store (Authorization codes, refresh tokens, reference tokens, user consent, signing keys).
+
+<!-- samples:begin -->
+The sample API adds `OrderingDbContext` (Database: `OrderingDb`) with catalog items and orders. Copy it
+when you add a database for your own API:
+
+| Part | File |
+| :--- | :--- |
+| Entities | `src/Sales.Api/Features/Catalog/CatalogItem.cs`, `src/Sales.Api/Features/Orders/Order.cs` |
+| Context, column sizes and indexes | `src/Sales.Api/Data/OrderingDbContext.cs` |
+| Queries, paging and duplicate handling | `src/Sales.Api/Features/Catalog/CatalogStore.cs`, `src/Sales.Api/Features/Orders/OrderStore.cs` |
+| Migrating in Development and checking elsewhere | `src/Sales.Api/Data/OrderingDatabaseInitializer.cs` |
+| Database resource and connection string | `AddSalesSample` in `src/AppHost/AppHost.cs` |
+| Tests on SQLite and SQL Server | `tests/unit/Sales.Api.UnitTests`, `tests/integration/Sales.Platform.IntegrationTests/OrderingSqlServerTests.cs` |
+
+After you change the model, add a migration from the repository root:
+
+```pwsh
+dotnet ef migrations add <Name> --project src/Sales.Api
+```
+<!-- samples:end -->
 
 ---
 
@@ -380,6 +403,11 @@ Each `DbContext` has dedicated migrations under `src/IdentityServerProject/Migra
 - `Migrations/Configuration` (`ConfigurationDbContext`)
 - `Migrations/Operational` (`PersistedGrantDbContext`)
 
+<!-- samples:begin -->
+The sample API keeps its own under `src/Sales.Api/Migrations` (`OrderingDbContext`). It follows the same
+rules at startup: it migrates and adds sample catalog items in Development, and only checks elsewhere.
+<!-- samples:end -->
+
 ### First Run with .NET Aspire
 
 **In Development, nothing here is required.** The host applies pending migrations for all three
@@ -431,7 +459,15 @@ Invoke-MigrationBundle configuration IdentityConfigDb
 Invoke-MigrationBundle operational IdentityOperationalDb
 ```
 
-After all three commands report `Done.`, restart the `identityserver` resource in the Aspire
+<!-- samples:begin -->
+For the sample API, also run:
+
+```pwsh
+Invoke-MigrationBundle ordering OrderingDb
+```
+
+<!-- samples:end -->
+After every command reports `Done.`, restart the `identityserver` resource in the Aspire
 Dashboard (or restart AppHost). The bundles are idempotent, so it is safe to run them again when
 deploying a new migration.
 
@@ -582,7 +618,7 @@ required in every environment except Development and Testing.
 - [ ] `IdentityServer:IssuerUri` set to your canonical `https://` issuer URL — the host will not start without it outside Development and Testing.
 - [ ] `IdentityServer:SigningCertificatePath` and password configured — the host will not start without them.
 - [ ] `DataProtection:CertificatePath` and password configured, so the key ring is encrypted at rest.
-- [ ] All three migration bundles applied to their databases.
+- [ ] Every migration bundle applied to its database.
 - [ ] First administrator created with `--bootstrap-admin`, and the bootstrap credentials removed from configuration afterwards.
 - [ ] Real client registrations created through **Admin → Clients**, and any development placeholders deleted.
 - [ ] A Duende IdentityServer license configured if you exceed the free tier — see below.

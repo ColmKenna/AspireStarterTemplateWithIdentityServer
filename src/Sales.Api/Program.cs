@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Sales.Api.Auth;
+using Sales.Api.Data;
 using Sales.Api.Features.Catalog;
 using Sales.Api.Features.Orders;
 
@@ -43,6 +44,9 @@ builder.Services.AddAuthorization(options =>
             .RequireRole(SalesAuthPolicies.SysAdminRole)
             .RequireAssertion(context => SalesAuthPolicies.HasRequiredScope(context.User)));
 });
+
+builder.AddSqlServerDbContext<OrderingDbContext>("OrderingDb");
+builder.Services.AddHostedService<OrderingDatabaseInitializer>();
 
 builder.Services.AddCatalogFeature();
 builder.Services.AddOrdersFeature();

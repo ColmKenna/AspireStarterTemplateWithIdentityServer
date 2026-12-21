@@ -7,14 +7,14 @@ namespace Sales.Api.Features.Catalog;
 /// </summary>
 public static class CatalogEndpoints
 {
-    public const int DefaultPageLimit = InMemoryCatalogStore.DefaultPageLimit;
-    public const int MaxPageLimit = InMemoryCatalogStore.MaxPageLimit;
+    public const int DefaultPageLimit = CatalogStore.DefaultPageLimit;
+    public const int MaxPageLimit = CatalogStore.MaxPageLimit;
     public const string NextCursorHeaderName = CursorPaginationQueryValidator.NextCursorHeaderName;
 
     public static IServiceCollection AddCatalogFeature(this IServiceCollection services)
     {
-        services.AddSingleton<InMemoryCatalogStore>();
-        services.AddSingleton<ICatalogItemLookup>(sp => sp.GetRequiredService<InMemoryCatalogStore>());
+        services.AddScoped<CatalogStore>();
+        services.AddScoped<ICatalogItemLookup>(sp => sp.GetRequiredService<CatalogStore>());
         return services;
     }
 
@@ -24,32 +24,33 @@ public static class CatalogEndpoints
             .MapGroup("/api/v1/catalog")
             .WithTags("Catalog");
 
-        group.MapGet("/items", ListCatalogItems).AllowAnonymous();
+        group.MapGet("/items", ListCatalogItemsAsync).AllowAnonymous();
         group.MapGet("/items/{id:guid}", GetCatalogItemByIdAsync).AllowAnonymous();
-        group.MapPost("/items", CreateCatalogItem)
+        group.MapPost("/items", CreateCatalogItemAsync)
             .RequireAuthorization(SalesAuthPolicies.AdminApiScopePolicy);
 
         return endpoints;
     }
 
-    private static IResult ListCatalogItems(
+    private static async Task<IResult> ListCatalogItemsAsync(
         HttpContext httpContext,
         string? limit,
         string? cursor,
-        InMemoryCatalogStore store)
+        CatalogStore store,
+        CancellationToken cancellationToken)
     {
         Dictionary<string, string[]>? validationErrors = CursorPaginationQueryValidator.Validate(
             limit,
             cursor,
             DefaultPageLimit,
             MaxPageLimit,
-            static value => InMemoryCatalogStore.TryParseCursor(value, out _),
+            static value => CatalogStore.TryParseCursor(value, out _),
             out int effectiveLimit);
 
         if (validationErrors is not null)
             return Results.ValidationProblem(validationErrors);
 
-        CatalogPage page = store.List(effectiveLimit, cursor);
+        CatalogPage page = await store.ListAsync(effectiveLimit, cursor, cancellationToken);
 
         if (page.NextCursor is not null)
             httpContext.Response.Headers[NextCursorHeaderName] = page.NextCursor;
@@ -59,20 +60,27 @@ public static class CatalogEndpoints
 
     private static async Task<IResult> GetCatalogItemByIdAsync(
         Guid id,
-        InMemoryCatalogStore store,
+        CatalogStore store,
         CancellationToken cancellationToken)
     {
         CatalogItemSummary? item = await store.FindByIdAsync(id, cancellationToken);
         return item is null ? Results.NotFound() : Results.Ok(item);
     }
 
-    private static IResult CreateCatalogItem(CreateCatalogItemRequest request, InMemoryCatalogStore store)
+    private static async Task<IResult> CreateCatalogItemAsync(
+        CreateCatalogItemRequest request,
+        CatalogStore store,
+        CancellationToken cancellationToken)
     {
         Dictionary<string, string[]> errors = ValidateCreateRequest(request);
         if (errors.Count > 0)
             return Results.ValidationProblem(errors);
 
-        CatalogCreateResult result = store.TryAdd(request.Sku, request.Name, request.UnitPrice);
+        CatalogCreateResult result = await store.TryAddAsync(
+            request.Sku,
+            request.Name,
+            request.UnitPrice,
+            cancellationToken);
         if (result.IsDuplicateSku)
             return Results.Problem(
                 title: "Duplicate SKU.",
@@ -88,14 +96,17 @@ public static class CatalogEndpoints
         string sku = request.Sku?.Trim() ?? string.Empty;
         string name = request.Name?.Trim() ?? string.Empty;
 
-        if (sku.Length is 0 or > 32)
-            errors[nameof(request.Sku)] = ["SKU must be between 1 and 32 characters."];
+        if (sku.Length is 0 or > CatalogItem.MaxSkuLength)
+            errors[nameof(request.Sku)] = [$"SKU must be between 1 and {CatalogItem.MaxSkuLength} characters."];
 
-        if (name.Length is 0 or > 120)
-            errors[nameof(request.Name)] = ["Name must be between 1 and 120 characters."];
+        if (name.Length is 0 or > CatalogItem.MaxNameLength)
+            errors[nameof(request.Name)] = [$"Name must be between 1 and {CatalogItem.MaxNameLength} characters."];
 
         if (request.UnitPrice <= 0m)
             errors[nameof(request.UnitPrice)] = ["Unit price must be greater than zero."];
+        else if (request.UnitPrice > CatalogItem.MaxUnitPrice || decimal.Round(request.UnitPrice, 2) != request.UnitPrice)
+            errors[nameof(request.UnitPrice)] =
+                [$"Unit price must be at most {CatalogItem.MaxUnitPrice:0} and have no more than two decimal places."];
 
         return errors;
     }
