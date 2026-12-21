@@ -1,3 +1,13 @@
+export class ApiHttpError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiHttpError';
+    this.status = status;
+  }
+}
+
 export interface BffUser {
   isAuthenticated: boolean;
   sub: string | null;
@@ -49,8 +59,7 @@ export async function fetchBffUser(signal?: AbortSignal): Promise<BffUser> {
 
 export type ApiFieldErrors = Record<string, string[]>;
 
-export class ApiError extends Error {
-  readonly status: number;
+export class ApiError extends ApiHttpError {
   readonly title: string | null;
   readonly detail: string | null;
   readonly fieldErrors: ApiFieldErrors;
@@ -62,9 +71,8 @@ export class ApiError extends Error {
     detail: string | null = null,
     fieldErrors: ApiFieldErrors = {}
   ) {
-    super(message);
+    super(status, message);
     this.name = 'ApiError';
-    this.status = status;
     this.title = title;
     this.detail = detail;
     this.fieldErrors = fieldErrors;
