@@ -1,11 +1,9 @@
-using System.Data;
 using System.Globalization;
 using Duende.IdentityServer.EntityFramework.Entities;
 using Duende.IdentityServer.EntityFramework.Mappers;
 using IdentityServerProject.Services.AuditLogs;
 using IdentityServerProject.Services.Validation;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Client = Duende.IdentityServer.EntityFramework.Entities.Client;
 
 namespace IdentityServerProject.Services.Clients;
@@ -129,6 +127,10 @@ public sealed partial class ClientDetailsService
 
     private sealed record ClientBasicsRow(string ClientId, string? ClientName, string? Description);
 
+    private readonly record struct ToggleStatusAttempt(bool Found, bool Enabled, List<string> CorsOrigins);
+
+    private readonly record struct DeleteClientAttempt(ClientDeleteResult Outcome, List<string> CorsOrigins);
+
     public Task<bool> ToggleClientStatusAsync(ClientId clientId, CancellationToken cancellationToken = default) =>
         _audit.ExecuteAuditedAsync(
             AuditAction.SetEnabled,
@@ -143,38 +145,25 @@ public sealed partial class ClientDetailsService
             return false;
 
         string targetName = clientId;
-        bool found = false;
-        bool enabled = false;
-        List<string> corsOrigins = [];
         DateTimeOffset now = _timeProvider.GetUtcNow();
         try
         {
-            IExecutionStrategy strategy = _configurationDbContext.Database.CreateExecutionStrategy();
-            await strategy.ExecuteAsync(async () =>
+            ToggleStatusAttempt attempt = await _configurationDbContext.ExecuteSerializableAsync(async ct =>
             {
-                _configurationDbContext.ChangeTracker.Clear();
-                found = false;
-                corsOrigins = [];
-                await using IDbContextTransaction transaction =
-                    await _configurationDbContext.Database.BeginTransactionAsync(
-                        IsolationLevel.Serializable, cancellationToken);
-
                 Client? client = await _configurationDbContext.Clients
                     .AsSplitQuery()
                     .Include(c => c.Properties.Where(p => p.Key == DisabledAtPropertyKey))
                     .Include(c => c.AllowedCorsOrigins)
-                    .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken);
+                    .FirstOrDefaultAsync(c => c.ClientId == clientId, ct);
                 if (client is null)
                 {
-                    await transaction.RollbackAsync(cancellationToken);
-                    return;
+                    targetName = clientId;
+                    return TransactionOutcome.Rollback(new ToggleStatusAttempt(false, false, []));
                 }
 
-                found = true;
                 targetName = client.ClientName ?? clientId;
-                corsOrigins = client.AllowedCorsOrigins.Select(o => o.Origin).ToList();
+                List<string> corsOrigins = client.AllowedCorsOrigins.Select(o => o.Origin).ToList();
                 client.Enabled = !client.Enabled;
-                enabled = client.Enabled;
 
                 ClientProperty? disabledAtProperty =
                     client.Properties.FirstOrDefault(p => p.Key == DisabledAtPropertyKey);
@@ -189,21 +178,20 @@ public sealed partial class ClientDetailsService
                         Value = now.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)
                     });
 
-                await _configurationDbContext.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
-            });
+                return TransactionOutcome.Commit(new ToggleStatusAttempt(true, client.Enabled, corsOrigins));
+            }, cancellationToken);
 
-            if (!found)
+            if (!attempt.Found)
                 return await DenyToggleStatusNotFoundAsync(clientId, cancellationToken);
 
             await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
-            if (corsOrigins.Count > 0)
-                await _cacheInvalidator.InvalidateCorsOriginsAsync(corsOrigins, cancellationToken);
+            if (attempt.CorsOrigins.Count > 0)
+                await _cacheInvalidator.InvalidateCorsOriginsAsync(attempt.CorsOrigins, cancellationToken);
 
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.Client, AuditAction.SetEnabled, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
                 clientId, targetName,
-                Details: $"Client status changed to {(enabled ? "Enabled" : "Disabled")}"), cancellationToken);
+                Details: $"Client status changed to {(attempt.Enabled ? "Enabled" : "Disabled")}"), cancellationToken);
 
             return true;
         }
@@ -237,66 +225,55 @@ public sealed partial class ClientDetailsService
             return await DenyDeleteClientNotFoundAsync(clientId, cancellationToken);
 
         string clientName = clientId;
-        List<string> corsOrigins = [];
-        var outcome = ClientDeleteResult.Failed(
-            ClientNotFoundMessage, AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
         DateTimeOffset now = _timeProvider.GetUtcNow();
         try
         {
-            IExecutionStrategy strategy = _configurationDbContext.Database.CreateExecutionStrategy();
-            await strategy.ExecuteAsync(async () =>
+            DeleteClientAttempt attempt = await _configurationDbContext.ExecuteSerializableAsync(async ct =>
             {
-                _configurationDbContext.ChangeTracker.Clear();
-                corsOrigins = [];
-                await using IDbContextTransaction transaction =
-                    await _configurationDbContext.Database.BeginTransactionAsync(
-                        IsolationLevel.Serializable, cancellationToken);
-
                 Client? client = await _configurationDbContext.Clients
                     .AsSplitQuery()
                     .Include(c => c.Properties.Where(p => p.Key == DisabledAtPropertyKey))
                     .Include(c => c.AllowedCorsOrigins)
-                    .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken);
+                    .FirstOrDefaultAsync(c => c.ClientId == clientId, ct);
                 if (client is null)
                 {
-                    outcome = ClientDeleteResult.Failed(
-                        ClientNotFoundMessage, AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
-                    await transaction.RollbackAsync(cancellationToken);
-                    return;
+                    clientName = clientId;
+                    return TransactionOutcome.Rollback(new DeleteClientAttempt(
+                        ClientDeleteResult.Failed(ClientNotFoundMessage, AuditReasonCode.NotFound,
+                            AdminMutationStatus.NotFound),
+                        []));
                 }
 
                 clientName = client.ClientName ?? client.ClientId;
-                corsOrigins = client.AllowedCorsOrigins.Select(o => o.Origin).ToList();
                 (bool canDelete, string? deleteBlockReason) = EvaluateDeleteEligibility(client, now);
                 if (!canDelete)
                 {
                     AuditReasonCode reasonCode = client.Enabled
                         ? AuditReasonCode.ClientEnabled
                         : AuditReasonCode.RetentionPeriod;
-                    outcome = ClientDeleteResult.Failed(deleteBlockReason!, reasonCode);
-                    await transaction.RollbackAsync(cancellationToken);
-                    return;
+                    return TransactionOutcome.Rollback(new DeleteClientAttempt(
+                        ClientDeleteResult.Failed(deleteBlockReason!, reasonCode),
+                        []));
                 }
 
+                List<string> corsOrigins = client.AllowedCorsOrigins.Select(o => o.Origin).ToList();
                 _configurationDbContext.Clients.Remove(client);
-                await _configurationDbContext.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
-                outcome = ClientDeleteResult.Succeeded();
-            });
+                return TransactionOutcome.Commit(new DeleteClientAttempt(ClientDeleteResult.Succeeded(), corsOrigins));
+            }, cancellationToken);
 
-            if (!outcome.Success)
-                return await DenyDeleteClientFailedAsync(clientId, clientName, outcome, cancellationToken);
+            if (!attempt.Outcome.Success)
+                return await DenyDeleteClientFailedAsync(clientId, clientName, attempt.Outcome, cancellationToken);
 
             await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
-            if (corsOrigins.Count > 0)
-                await _cacheInvalidator.InvalidateCorsOriginsAsync(corsOrigins, cancellationToken);
+            if (attempt.CorsOrigins.Count > 0)
+                await _cacheInvalidator.InvalidateCorsOriginsAsync(attempt.CorsOrigins, cancellationToken);
 
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.Client, AuditAction.Delete, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
                 clientId, clientName,
                 Details: $"Deleted client '{clientName}'"), cancellationToken);
 
-            return outcome;
+            return attempt.Outcome;
         }
         catch (Exception ex)
         {
