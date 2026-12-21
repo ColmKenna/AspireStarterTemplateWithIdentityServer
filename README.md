@@ -196,7 +196,8 @@ Each instance gets a fresh
 side by side with another instance generated from the same template without sharing secrets or
 data. EF Core migration history is preserved rather than regenerated. See the script's own
 `Get-Help ./scripts/rename-template.ps1 -Full` for the complete parameter reference, including
-`-HttpsPort` for running two instances concurrently.
+`-HttpsPort` for moving the identity server off port 7201. The sample application, launch-profile
+HTTP and Aspire dashboard ports stay fixed, so change those too before running two instances at once.
 
 After renaming: review the diff, then follow [Getting Started](#getting-started) below, substituting
 your new prefix everywhere this README says `IdentityServerProject` — including the project paths

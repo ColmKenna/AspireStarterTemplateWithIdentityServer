@@ -29,8 +29,13 @@
     to rehearse the rename somewhere disposable.
 
 .PARAMETER HttpsPort
-    Optional. Rewrites the AppHost HTTPS endpoint (default 7201) and the matching documentation.
-    Give two generated instances different ports if you intend to run both at once.
+    Optional. Moves the identity server to this HTTPS port (default 7201), and updates everything
+    that refers to it: the AppHost endpoint, the authority used by the sample applications, launch
+    settings, tests and documentation.
+
+    The other development ports stay fixed: the sample applications (7202-7204), the launch
+    profiles' HTTP ports (7211-7214) and the Aspire dashboard. Change those by hand before running
+    two instances at once.
 
 .PARAMETER Preview
     Report every change that would be made and write nothing.
@@ -67,6 +72,9 @@ $OldPrefix = 'IdentityServerProject'
 # Match project roots only. Preserve sample data, type names and runtime service/client IDs.
 $ProjectPattern = 'IdentityServerProject|(?<!\w)Sales(?=\.(?:Api|Web|Spa\.(?:Bff|Client)|Platform\.IntegrationTests)\b)'
 $DefaultHttpsPort = 7201
+# The identity server's URL, its AppHost endpoint, and the port list in test-first-run.ps1.
+# Never the bare number, which also turns up inside hashes and lockfiles.
+$HttpsPortPattern = "(?<=localhost:|WithHttpsEndpoint\(\s*|\`$ports = @\()$DefaultHttpsPort\b"
 
 # Directory names that never hold source worth rewriting. Matched per path segment at any depth,
 # so a nested bin/ or obj/ is skipped as readily as one at the root.
@@ -238,6 +246,12 @@ foreach ($file in Get-ChildItem -LiteralPath $Root -Recurse -File -Force) {
         $content = $content -replace [regex]::Escape($OldSolutionName), "$NewPrefix.slnx"
     }
 
+    # Every reference moves together. Moving only the endpoint leaves the sample applications
+    # requesting tokens from a port nothing listens on.
+    if ($HttpsPort -ne 0) {
+        $content = $content -replace $HttpsPortPattern, "$HttpsPort"
+    }
+
     if ($content -cne $original) {
         $rewritten++
         $relative = $file.FullName.Substring($Root.Length).TrimStart([char]'/', [char]'\')
@@ -248,6 +262,7 @@ foreach ($file in Get-ChildItem -LiteralPath $Root -Recurse -File -Force) {
     }
 }
 Write-Change "$rewritten file(s) contain template references"
+if ($HttpsPort -ne 0) { Write-Change "identity server HTTPS port $DefaultHttpsPort -> $HttpsPort" }
 
 # --------------------------------------------------------------------------------------------
 # 4. Give this instance its own identity.
@@ -289,27 +304,6 @@ if (Test-Path -LiteralPath $appHostFile) {
     if ($updated -ne $content) {
         Write-Change "src/AppHost/AppHost.cs -> data volume '$VolumeName'"
         if (-not $Preview) { [System.IO.File]::WriteAllText($appHostFile, $updated, $utf8NoBom) }
-    }
-
-    if ($HttpsPort -ne 0) {
-        $content = [System.IO.File]::ReadAllText($appHostFile)
-        $updated = $content -replace "WithHttpsEndpoint\(\s*$DefaultHttpsPort\s*,", "WithHttpsEndpoint($HttpsPort,"
-        if ($updated -ne $content) {
-            Write-Change "src/AppHost/AppHost.cs -> HTTPS endpoint $HttpsPort"
-            if (-not $Preview) { [System.IO.File]::WriteAllText($appHostFile, $updated, $utf8NoBom) }
-        }
-    }
-}
-
-if ($HttpsPort -ne 0) {
-    $readme = Join-Path $Root 'README.md'
-    if (Test-Path -LiteralPath $readme) {
-        $content = [System.IO.File]::ReadAllText($readme)
-        $updated = $content -replace "https://localhost:$DefaultHttpsPort", "https://localhost:$HttpsPort"
-        if ($updated -ne $content) {
-            Write-Change "README.md -> https://localhost:$HttpsPort"
-            if (-not $Preview) { [System.IO.File]::WriteAllText($readme, $updated, $utf8NoBom) }
-        }
     }
 }
 

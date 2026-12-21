@@ -253,6 +253,15 @@ try {
     Assert-That -Condition (Select-String -LiteralPath (Join-Path $copyB 'README.md') `
             -Pattern 'https://localhost:5101' -SimpleMatch -Quiet) `
         -Because '-HttpsPort updates the README default URL'
+    $authorities = @(Select-String -LiteralPath (Join-Path $copyB 'src/AppHost/AppHost.cs') `
+            -Pattern '"Auth__Authority", "https://localhost:5101"' -SimpleMatch)
+    Assert-That -Condition ($authorities.Count -eq 3) `
+        -Because '-HttpsPort points all three sample applications at the moved identity server'
+    $stalePorts = @(Get-ChildItem -LiteralPath $copyB -Recurse -File -Force |
+        Where-Object { $_.Name -notin @('rename-template.ps1', 'test-rename.ps1') } |
+        Select-String -Pattern 'localhost:7201\b', 'WithHttpsEndpoint\(7201\b', '@\(7201\b')
+    Assert-That -Condition ($stalePorts.Count -eq 0) `
+        -Because "-HttpsPort leaves no reference to the default port $(($stalePorts | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')"
 
     Write-Host "  building $PrefixB.slnx ..."
     Push-Location $copyB
