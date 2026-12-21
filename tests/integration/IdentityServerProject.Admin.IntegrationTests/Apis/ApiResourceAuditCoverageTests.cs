@@ -192,4 +192,181 @@ public class ApiResourceAuditCoverageTests : IClassFixture<AdminWebFactory>
         Assert.Equal(AuditOutcome.Failed, entry.Outcome);
         Assert.Equal(AuditReasonCode.PersistenceFailure, entry.ReasonCode);
     }
+
+    [Fact]
+    public async Task Should_WriteDeniedAuditEvent_When_AttachScopeValidationFails()
+    {
+        string invalidResourceName = $"invalid attach {Guid.NewGuid():N}";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            AdminMutationResult result =
+                await service.AttachScopeAsync(ScopeName.Create(invalidResourceName), ScopeName.Create("   "));
+
+            Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+            Assert.True(result.Errors.ContainsKey("Name"));
+            Assert.True(result.Errors.ContainsKey("AttachScope.ScopeName"));
+        });
+
+        AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditAction.AttachScope, invalidResourceName);
+        Assert.Equal(AuditOutcome.Denied, entry.Outcome);
+        Assert.Equal(AuditReasonCode.ValidationFailed, entry.ReasonCode);
+        Assert.Equal("Scope attachment validation failed.", entry.Details);
+    }
+
+    [Fact]
+    public async Task Should_WriteDeniedAuditEvent_When_AttachScopeTargetScopeDoesNotExist()
+    {
+        string name = $"apires-audit-attach-missing-scope-{Guid.NewGuid():N}";
+        string missingScope = $"missing-scope-{Guid.NewGuid():N}";
+        await SeedApiResourceAsync(new ApiResource { Name = name, Enabled = true });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            AdminMutationResult result =
+                await service.AttachScopeAsync(ScopeName.Create(name), ScopeName.Create(missingScope));
+
+            Assert.Equal(AdminMutationStatus.NotFound, result.Status);
+        });
+
+        AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditAction.AttachScope, name);
+        Assert.Equal(AuditOutcome.Denied, entry.Outcome);
+        Assert.Equal(AuditReasonCode.NotFound, entry.ReasonCode);
+    }
+
+    [Fact]
+    public async Task Should_NotWriteDuplicateAuditEvent_When_AttachScopeIsAlreadyAttached()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string name = $"apires-audit-attach-idempotent-{tag}";
+        string scopeName = $"scope-idempotent-{tag}";
+        await SeedApiResourceAsync(new ApiResource { Name = name, Enabled = true });
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            configDb.ApiScopes.Add(new ApiScope { Name = scopeName, Enabled = true });
+            await configDb.SaveChangesAsync();
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            Assert.True((await service.AttachScopeAsync(ScopeName.Create(name), ScopeName.Create(scopeName))).Succeeded);
+            Assert.True((await service.AttachScopeAsync(ScopeName.Create(name), ScopeName.Create(scopeName))).Succeeded);
+        });
+
+        AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditAction.AttachScope, name);
+        Assert.Equal(AuditOutcome.Succeeded, entry.Outcome);
+    }
+
+    [Fact]
+    public async Task Should_WriteDeniedAuditEvent_When_CreateScopeResourceDoesNotExist()
+    {
+        string name = $"apires-audit-create-scope-missing-{Guid.NewGuid():N}";
+        string scopeName = $"scope-{Guid.NewGuid():N}";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            AdminMutationResult result = await service.CreateScopeAsync(
+                new CreateApiResourceScopeCommand(ScopeName.Create(name), scopeName, "Display"));
+
+            Assert.Equal(AdminMutationStatus.NotFound, result.Status);
+        });
+
+        AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditAction.CreateScope, name);
+        Assert.Equal(AuditOutcome.Denied, entry.Outcome);
+        Assert.Equal(AuditReasonCode.NotFound, entry.ReasonCode);
+    }
+
+    [Fact]
+    public async Task Should_WriteDeniedAuditEvent_When_CreateScopeCollidesWithExistingApiScope()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string name = $"apires-audit-create-scope-collision-{tag}";
+        string existingScope = $"existing-scope-{tag}";
+        await SeedApiResourceAsync(new ApiResource { Name = name, Enabled = true });
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            configDb.ApiScopes.Add(new ApiScope { Name = existingScope, Enabled = true });
+            await configDb.SaveChangesAsync();
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            AdminMutationResult result = await service.CreateScopeAsync(
+                new CreateApiResourceScopeCommand(ScopeName.Create(name), existingScope, "Display"));
+
+            Assert.Equal(AdminMutationStatus.Conflict, result.Status);
+            Assert.True(result.Errors.ContainsKey("CreateScope.ScopeName"));
+        });
+
+        AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditAction.CreateScope, name);
+        Assert.Equal(AuditOutcome.Denied, entry.Outcome);
+        Assert.Equal(AuditReasonCode.NameCollision, entry.ReasonCode);
+    }
+
+    [Fact]
+    public async Task Should_WriteDeniedAuditEvent_When_CreateScopeCollidesWithExistingIdentityResource()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string name = $"apires-audit-create-idres-collision-{tag}";
+        string existingIdentityResource = $"existing-idres-{tag}";
+        await SeedApiResourceAsync(new ApiResource { Name = name, Enabled = true });
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            configDb.IdentityResources.Add(new IdentityResource { Name = existingIdentityResource, Enabled = true });
+            await configDb.SaveChangesAsync();
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            AdminMutationResult result = await service.CreateScopeAsync(
+                new CreateApiResourceScopeCommand(ScopeName.Create(name), existingIdentityResource, "Display"));
+
+            Assert.Equal(AdminMutationStatus.Conflict, result.Status);
+            Assert.True(result.Errors.ContainsKey("CreateScope.ScopeName"));
+        });
+
+        AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditAction.CreateScope, name);
+        Assert.Equal(AuditOutcome.Denied, entry.Outcome);
+        Assert.Equal(AuditReasonCode.NameCollision, entry.ReasonCode);
+    }
+
+    [Fact]
+    public async Task Should_RejectInvalidOrOverlongScopeName_When_CreateScopeValidationRuns()
+    {
+        string invalidCharResource = $"apires-audit-invalid-scope-{Guid.NewGuid():N}";
+        string overlongResource = $"apires-audit-overlong-scope-{Guid.NewGuid():N}";
+        string overlongScopeName = new('s', ValidationConstants.MaxScopeNameLength + 1);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+
+            AdminMutationResult invalidCharResult = await service.CreateScopeAsync(
+                new CreateApiResourceScopeCommand(ScopeName.Create(invalidCharResource), "invalid scope!", null));
+            Assert.Equal(AdminMutationStatus.ValidationFailed, invalidCharResult.Status);
+            Assert.True(invalidCharResult.Errors.ContainsKey("CreateScope.ScopeName"));
+
+            AdminMutationResult overlongResult = await service.CreateScopeAsync(
+                new CreateApiResourceScopeCommand(ScopeName.Create(overlongResource), overlongScopeName, null));
+            Assert.Equal(AdminMutationStatus.ValidationFailed, overlongResult.Status);
+            Assert.True(overlongResult.Errors.ContainsKey("CreateScope.ScopeName"));
+        });
+
+        AuditLogEntry invalidEntry = await GetSingleAuditEntryAsync(AuditAction.CreateScope, invalidCharResource);
+        Assert.Equal(AuditOutcome.Denied, invalidEntry.Outcome);
+        Assert.Equal(AuditReasonCode.ValidationFailed, invalidEntry.ReasonCode);
+
+        AuditLogEntry overlongEntry = await GetSingleAuditEntryAsync(AuditAction.CreateScope, overlongResource);
+        Assert.Equal(AuditOutcome.Denied, overlongEntry.Outcome);
+        Assert.Equal(AuditReasonCode.ValidationFailed, overlongEntry.ReasonCode);
+    }
 }
