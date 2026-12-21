@@ -181,6 +181,7 @@ test('removeUriRow moves focus to next row input, previous row input, or add but
 });
 
 test('user-details confirmDelete shows inline error without alert() and clears when DELETE is entered', async () => {
+    const adminScript = await readFile(new URL('../wwwroot/js/admin.js', import.meta.url), 'utf8');
     const script = await readFile(new URL('../wwwroot/js/user-details.js', import.meta.url), 'utf8');
     const dom = new JSDOM(`<!doctype html><html><body>
         <p id="delete-user-desc">Once you delete a user, there is no going back.</p>
@@ -200,6 +201,7 @@ test('user-details confirmDelete shows inline error without alert() and clears w
     };
     dom.window.wireQueryStringTabs = () => {};
 
+    dom.window.eval(adminScript);
     dom.window.eval(script);
     dom.window.document.dispatchEvent(new dom.window.Event('DOMContentLoaded'));
 
