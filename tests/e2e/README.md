@@ -1,10 +1,17 @@
-# End-to-end tests
+# Browser tests
 
-Browser tests that drive the running app, for example sign-in and the `/Admin` console, through the
-AppHost. There are none yet.
+Run the development AppHost with the sample applications enabled and a trusted localhost
+certificate. Use a disposable development instance. These tests sign in with the default
+seeded accounts, inspect the customer account as administrator and create an in-memory order.
 
-Put each suite in its own project here, for example
-`tests/e2e/IdentityServerProject.Admin.EndToEndTests`, and add it to the `/tests/e2e/` folder in `Sales.slnx`.
+From this directory, install the locked dependencies and browser with Node 24:
 
-Tests that only need the app in process belong in `tests/integration`. Tests that need neither a web
-host nor a database server belong in `tests/unit`.
+```pwsh
+npm ci
+npx playwright install chromium --only-shell
+```
+
+Set `E2E_USER_PASSWORD` and `E2E_ADMIN_PASSWORD` in the test process to the values of
+`Parameters:seed-test-user-password` and `Parameters:seed-sysadmin-password` respectively.
+Run `npm test`. The suite expects IdentityServer on https://localhost:7201 and the Razor
+app on https://localhost:7203. Credentials are only filled on the local identity login page.
