@@ -49,11 +49,8 @@ internal sealed class InMemoryOrderStore(TimeProvider timeProvider)
     public OrderPage ListForUser(string subjectId, bool includeAll, int? limit = null, string? cursor = null)
     {
         int effectiveLimit = limit ?? DefaultPageLimit;
-        if (effectiveLimit is < 1 or > MaxPageLimit)
-            throw new ArgumentOutOfRangeException(
-                nameof(limit),
-                effectiveLimit,
-                $"Limit must be between 1 and {MaxPageLimit}.");
+        ArgumentOutOfRangeException.ThrowIfLessThan(effectiveLimit, 1, nameof(limit));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(effectiveLimit, MaxPageLimit, nameof(limit));
 
         OrderCursor? parsedCursor = null;
         if (cursor is not null)

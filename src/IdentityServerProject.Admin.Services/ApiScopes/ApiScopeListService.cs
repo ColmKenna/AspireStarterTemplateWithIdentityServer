@@ -70,19 +70,14 @@ public sealed class ApiScopeListService(
 
         try
         {
-            IExecutionStrategy strategy = _configurationDbContext.Database.CreateExecutionStrategy();
-            await strategy.ExecuteAsync(async () =>
+            await _configurationDbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
             {
-                _configurationDbContext.ChangeTracker.Clear();
-                await using IDbContextTransaction transaction =
-                    await _configurationDbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable,
-                        cancellationToken);
                 ApiScope? scope = await _configurationDbContext.ApiScopes
-                    .FirstOrDefaultAsync(s => s.Name == name, cancellationToken);
+                    .FirstOrDefaultAsync(s => s.Name == name, ct);
 
                 if (scope is null)
                 {
-                    await transaction.RollbackAsync(cancellationToken);
+                    await transaction.RollbackAsync(ct);
                     outcome = ApiScopeDeleteResult.NotFound;
                     deniedReason = AuditReasonCode.NotFound;
                     deniedDetails = $"API Scope '{name}' was not found.";
@@ -92,10 +87,10 @@ public sealed class ApiScopeListService(
                 targetName = scope.DisplayName ?? name;
 
                 ScopeUsageCounts referenceCounts = await _scopeUsageService.GetClientReferenceCountsAsync(
-                    ScopeSet.FromStrings(new[] { name }), cancellationToken);
+                    ScopeSet.FromStrings(new[] { name }), ct);
                 if (referenceCounts[ScopeName.Create(name)] > 0)
                 {
-                    await transaction.RollbackAsync(cancellationToken);
+                    await transaction.RollbackAsync(ct);
                     outcome = ApiScopeDeleteResult.Blocked;
                     deniedReason = AuditReasonCode.ReferencedResource;
                     deniedDetails = $"API Scope '{name}' is referenced by one or more clients.";
@@ -103,11 +98,11 @@ public sealed class ApiScopeListService(
                 }
 
                 _configurationDbContext.ApiScopes.Remove(scope);
-                await _configurationDbContext.SaveChangesAsync(cancellationToken);
+                await _configurationDbContext.SaveChangesAsync(ct);
 
-                await transaction.CommitAsync(cancellationToken);
+                await transaction.CommitAsync(ct);
                 outcome = ApiScopeDeleteResult.Deleted;
-            });
+            }, IsolationLevel.Serializable, cancellationToken);
 
             if (outcome != ApiScopeDeleteResult.Deleted)
             {

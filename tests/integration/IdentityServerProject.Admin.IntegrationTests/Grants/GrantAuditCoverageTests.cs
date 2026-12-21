@@ -4,7 +4,6 @@ using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Data;
 using IdentityServerProject.Services.AuditLogs;
 using IdentityServerProject.Services.Grants;
-using IdentityServerProject.Services.Users;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Grants;
@@ -89,60 +88,6 @@ public class GrantAuditCoverageTests : IClassFixture<AdminWebFactory>
         AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditAction.Revoke, missingKey);
         Assert.Equal(AuditOutcome.Denied, entry.Outcome);
         Assert.Equal(AuditReasonCode.NotFound, entry.ReasonCode);
-    }
-
-    [Fact]
-    public async Task RevokeGrantsBySubjectAsync_WritesOneBoundedSummaryEvent_RegardlessOfGrantCount()
-    {
-        string tag = $"grant-audit-bulk-{Guid.NewGuid():N}";
-        string subjectId = $"{tag}-subject";
-        PersistedGrant g1 = MakeGrant($"{tag}-key-1", $"{tag}-client-1", subjectId);
-        PersistedGrant g2 = MakeGrant($"{tag}-key-2", $"{tag}-client-2", subjectId);
-
-        await _factory.RunInScopeAsync(async sp =>
-        {
-            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
-            grantDb.PersistedGrants.AddRange(g1, g2);
-            await grantDb.SaveChangesAsync();
-        });
-
-        await _factory.RunInScopeAsync(async sp =>
-        {
-            IGrantListService service = sp.GetRequiredService<IGrantListService>();
-            int count = await service.RevokeGrantsBySubjectAsync(UserId.Create(subjectId));
-            Assert.Equal(2, count);
-        });
-
-        await _factory.RunInScopeAsync(async sp =>
-        {
-            ApplicationDbContext db = sp.GetRequiredService<ApplicationDbContext>();
-            var entries = db.AuditLogEntries
-                .Where(e => e.Category == AuditCategory.Grant && e.Action == AuditAction.BulkRevoke &&
-                            e.TargetId == subjectId)
-                .ToList();
-
-            // Exactly one bounded summary event, never one row per revoked grant.
-            AuditLogEntry entry = Assert.Single(entries);
-            Assert.Equal(AuditOutcome.Succeeded, entry.Outcome);
-            Assert.Contains("2", entry.Details);
-        });
-    }
-
-    [Fact]
-    public async Task RevokeGrantsBySubjectAsync_ZeroGrants_StillWritesOneSucceededEvent()
-    {
-        string tag = $"grant-audit-bulk-zero-{Guid.NewGuid():N}";
-        string subjectId = $"{tag}-subject-with-no-grants";
-
-        await _factory.RunInScopeAsync(async sp =>
-        {
-            IGrantListService service = sp.GetRequiredService<IGrantListService>();
-            int count = await service.RevokeGrantsBySubjectAsync(UserId.Create(subjectId));
-            Assert.Equal(0, count);
-        });
-
-        AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditAction.BulkRevoke, subjectId);
-        Assert.Equal(AuditOutcome.Succeeded, entry.Outcome);
     }
 
     [Fact]

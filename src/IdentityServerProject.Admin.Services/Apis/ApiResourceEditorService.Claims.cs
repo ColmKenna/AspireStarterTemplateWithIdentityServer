@@ -30,11 +30,19 @@ public sealed partial class ApiResourceEditorService
             errors.AddError("Claim.ClaimType",
                 $"Claim type cannot exceed {ValidationConstants.MaxClaimTypeLength} characters.");
         if (errors.HasErrors)
-            return await DenyClaimValidationFailureAsync(name, errors, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.AddClaim, AuditReasonCode.ValidationFailed, name, name,
+                "API Resource claim validation failed.",
+                AdminMutationResult.ValidationFailure(errors),
+                cancellationToken);
 
         ApiResource? entity = await LoadTrackedResourceWithClaimAsync(name, claimType, cancellationToken);
         if (entity is null)
-            return await DenyResourceNotFoundAsync(AuditAction.AddClaim, name, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.AddClaim, AuditReasonCode.NotFound, name, name,
+                $"API Resource '{name}' was not found.",
+                AdminMutationResult.NotFoundResult(),
+                cancellationToken);
 
         if (entity.UserClaims.All(c => c.Type != claimType))
             try
@@ -58,14 +66,6 @@ public sealed partial class ApiResourceEditorService
         return AdminMutationResult.Success();
     }
 
-    private async Task<AdminMutationResult> DenyClaimValidationFailureAsync(
-        string name, ValidationErrorDictionary errors, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.AddClaim, AuditReasonCode.ValidationFailed, name, name,
-            "API Resource claim validation failed.", cancellationToken);
-        return AdminMutationResult.ValidationFailure(errors);
-    }
-
     public Task<AdminMutationResult> RemoveClaimAsync(ScopeName name, ClaimType claimType,
         CancellationToken cancellationToken = default) =>
         _audit.ExecuteAuditedAsync(
@@ -84,7 +84,11 @@ public sealed partial class ApiResourceEditorService
         ApiResource? entity = await LoadTrackedResourceWithClaimAsync(name, claimType, cancellationToken);
         ApiResourceClaim? claim = entity?.UserClaims.FirstOrDefault(c => c.Type == claimType);
         if (entity is null || claim is null)
-            return await DenyRemoveClaimNotFoundAsync(name, claimType, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.RemoveClaim, AuditReasonCode.NotFound, name, name,
+                $"API Resource '{name}' or claim '{claimType}' was not found.",
+                AdminMutationResult.NotFoundResult(),
+                cancellationToken);
 
         try
         {
@@ -105,12 +109,5 @@ public sealed partial class ApiResourceEditorService
             await _audit.AuditFailedAsync(AuditAction.RemoveClaim, name, name, ex, cancellationToken);
             throw;
         }
-    }
-
-    private async Task<AdminMutationResult> DenyRemoveClaimNotFoundAsync(string name, string claimType, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.RemoveClaim, AuditReasonCode.NotFound, name, name,
-            $"API Resource '{name}' or claim '{claimType}' was not found.", cancellationToken);
-        return AdminMutationResult.NotFoundResult();
     }
 }

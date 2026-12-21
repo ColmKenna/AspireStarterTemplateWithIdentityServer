@@ -442,12 +442,9 @@ public sealed partial class ClientCreateService(
         return existingScopes;
     }
 
-    private async Task<ClientCreateResult> DenyAsync(AuditReasonCode reasonCode, string targetId, string targetName,
-        string details, ClientCreateResult result, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.Create, reasonCode, targetId, targetName, details, cancellationToken);
-        return result;
-    }
+    private Task<ClientCreateResult> DenyAsync(AuditReasonCode reasonCode, string targetId, string targetName,
+        string details, ClientCreateResult result, CancellationToken cancellationToken) =>
+        _audit.AuditDeniedAsync(AuditAction.Create, reasonCode, targetId, targetName, details, result, cancellationToken);
 
     private Task<ClientCreateResult> DenyClientIdInUseAsync(string clientId, string clientName,
         CancellationToken cancellationToken)

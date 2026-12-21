@@ -335,12 +335,9 @@ public sealed class IdentityResourceEditorService(
         }
     }
 
-    private async Task<TResult> DenyAsync<TResult>(AuditAction action, AuditReasonCode reasonCode,
-        string targetId, string targetName, string details, TResult result, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(action, reasonCode, targetId, targetName, details, cancellationToken);
-        return result;
-    }
+    private Task<TResult> DenyAsync<TResult>(AuditAction action, AuditReasonCode reasonCode,
+        string targetId, string targetName, string details, TResult result, CancellationToken cancellationToken) =>
+        _audit.AuditDeniedAsync(action, reasonCode, targetId, targetName, details, result, cancellationToken);
 
     private async Task<IdentityResource?> LoadIdentityResourceAsync(string name, bool asNoTracking,
         CancellationToken cancellationToken)

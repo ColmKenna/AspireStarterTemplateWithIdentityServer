@@ -1,5 +1,3 @@
-using IdentityServerProject.Services.Users;
-
 namespace IdentityServerProject.Services.Grants;
 
 /// <summary>
@@ -22,9 +20,4 @@ public interface IGrantListService
     ///     Revokes (deletes) a specific persisted grant by key.
     /// </summary>
     Task<RevokeGrantResult> RevokeGrantAsync(GrantKey key, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    ///     Revokes (deletes) all persisted grants for a specified subject ID.
-    /// </summary>
-    Task<int> RevokeGrantsBySubjectAsync(UserId subjectId, CancellationToken cancellationToken = default);
 }

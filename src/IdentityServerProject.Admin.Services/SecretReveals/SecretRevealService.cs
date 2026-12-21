@@ -14,6 +14,7 @@ public sealed class SecretRevealService : ISecretRevealService
     private const int CleanupBatchSize = 100;
     private const int HandleGenerationAttempts = 3;
     internal static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
+    private readonly CategoryAuditHelper _audit;
     private readonly IAuditWriter _auditWriter;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ILogger<SecretRevealService> _logger;
@@ -35,6 +36,7 @@ public sealed class SecretRevealService : ISecretRevealService
         _httpContextAccessor = httpContextAccessor;
         _timeProvider = timeProvider;
         _auditWriter = auditWriter;
+        _audit = new CategoryAuditHelper(auditWriter, AuditCategory.SecretReveal);
         _logger = logger;
     }
 
@@ -51,7 +53,7 @@ public sealed class SecretRevealService : ISecretRevealService
             await ThrowMissingTargetIdAsync(targetId, cancellationToken);
 
         if (string.IsNullOrEmpty(plaintext))
-            await ThrowMissingPlaintextAsync(normalizedTarget, cancellationToken);
+            await ThrowMissingPlaintextAsync(normalizedTarget, nameof(plaintext), cancellationToken);
 
         UserId actorSubjectId = ResolveActorSubjectId();
         if (actorSubjectId.IsEmpty)
@@ -105,11 +107,14 @@ public sealed class SecretRevealService : ISecretRevealService
         throw new ArgumentException("A non-empty target ID is required.", nameof(targetId));
     }
 
-    private async Task ThrowMissingPlaintextAsync(string normalizedTarget, CancellationToken cancellationToken)
+    private async Task ThrowMissingPlaintextAsync(
+        string normalizedTarget,
+        string paramName,
+        CancellationToken cancellationToken)
     {
         await AuditAsync(AuditAction.Issue, AuditOutcome.Denied, AuditReasonCode.ValidationFailed,
             normalizedTarget, "Secret reveal payload is invalid.", cancellationToken);
-        throw new ArgumentException("A non-empty plaintext value is required.", "plaintext");
+        throw new ArgumentException("A non-empty plaintext value is required.", paramName);
     }
 
     private async Task ThrowUnauthenticatedSubjectAsync(string normalizedTarget, CancellationToken cancellationToken)
@@ -127,12 +132,20 @@ public sealed class SecretRevealService : ISecretRevealService
         SecretRevealPurpose purpose = target.Purpose;
         string targetId = target.TargetId;
         string normalizedTarget = NormalizeTarget(targetId);
+        string? auditTarget = string.IsNullOrWhiteSpace(normalizedTarget) ? null : normalizedTarget;
         UserId actorSubjectId = ResolveActorSubjectId();
         if (!Enum.IsDefined(purpose)
             || normalizedTarget.Length == 0
             || actorSubjectId.IsEmpty
             || !TryDigestHandle(handle.Value, out byte[] digest))
-            return await DenyConsumeUnavailableAsync(normalizedTarget, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.Consume,
+                AuditReasonCode.WrongContext,
+                auditTarget,
+                auditTarget,
+                "Secret reveal is unavailable.",
+                SecretRevealConsumeResult.Unavailable(),
+                cancellationToken);
 
         var securityContext = SecretSecurityContext.Create(actorSubjectId, purpose, normalizedTarget);
         SecretRevealLookup lookup;
@@ -149,7 +162,22 @@ public sealed class SecretRevealService : ISecretRevealService
         }
 
         if (lookup.Status != SecretRevealLookupStatus.Revealed)
-            return await DenyLookupUnavailableAsync(lookup, normalizedTarget, cancellationToken);
+        {
+            AuditReasonCode unavailableReason = lookup.Status switch
+            {
+                SecretRevealLookupStatus.WrongContext => AuditReasonCode.WrongContext,
+                SecretRevealLookupStatus.Expired => AuditReasonCode.Expired,
+                _ => AuditReasonCode.NotFound
+            };
+            return await _audit.AuditDeniedAsync(
+                AuditAction.Consume,
+                unavailableReason,
+                auditTarget,
+                auditTarget,
+                "Secret reveal is unavailable.",
+                SecretRevealConsumeResult.Unavailable(),
+                cancellationToken);
+        }
 
         try
         {
@@ -168,27 +196,6 @@ public sealed class SecretRevealService : ISecretRevealService
                 normalizedTarget, "Consumed secret reveal payload could not be unprotected.", cancellationToken);
             return SecretRevealConsumeResult.Unavailable();
         }
-    }
-
-    private async Task<SecretRevealConsumeResult> DenyConsumeUnavailableAsync(string normalizedTarget, CancellationToken cancellationToken)
-    {
-        await AuditAsync(AuditAction.Consume, AuditOutcome.Denied, AuditReasonCode.WrongContext,
-            normalizedTarget, "Secret reveal is unavailable.", cancellationToken);
-        return SecretRevealConsumeResult.Unavailable();
-    }
-
-    private async Task<SecretRevealConsumeResult> DenyLookupUnavailableAsync(
-        SecretRevealLookup lookup, string normalizedTarget, CancellationToken cancellationToken)
-    {
-        AuditReasonCode unavailableReason = lookup.Status switch
-        {
-            SecretRevealLookupStatus.WrongContext => AuditReasonCode.WrongContext,
-            SecretRevealLookupStatus.Expired => AuditReasonCode.Expired,
-            _ => AuditReasonCode.NotFound
-        };
-        await AuditAsync(AuditAction.Consume, AuditOutcome.Denied, unavailableReason,
-            normalizedTarget, "Secret reveal is unavailable.", cancellationToken);
-        return SecretRevealConsumeResult.Unavailable();
     }
 
     private async Task TryCleanupExpiredAsync(DateTimeOffset now, CancellationToken cancellationToken)

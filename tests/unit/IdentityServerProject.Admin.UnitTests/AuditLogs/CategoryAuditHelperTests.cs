@@ -1,4 +1,5 @@
 using IdentityServerProject.Services.AuditLogs;
+using IdentityServerProject.Services.Validation;
 using Moq;
 
 namespace IdentityServerProject.Admin.UnitTests.AuditLogs;
@@ -33,6 +34,71 @@ public class CategoryAuditHelperTests
         Assert.Null(evt.TargetId);
         Assert.Equal("SysAdmin", evt.TargetName);
         Assert.Equal("A role with that name already exists.", evt.Details);
+    }
+
+    [Fact]
+    public async Task AuditDeniedAsync_Generic_WritesDeniedEventAndReturnsNonNullResult()
+    {
+        var recorded = new List<AdminAuditEvent>();
+        var writer = new Mock<IAuditWriter>();
+        writer
+            .Setup(w => w.WriteAsync(It.IsAny<AdminAuditEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<AdminAuditEvent, CancellationToken>((evt, _) => recorded.Add(evt))
+            .Returns(Task.CompletedTask);
+
+        var helper = new CategoryAuditHelper(writer.Object, AuditCategory.ApiScope);
+        AdminMutationResult expected = AdminMutationResult.NotFoundResult();
+
+        AdminMutationResult result = await helper.AuditDeniedAsync(
+            AuditAction.Update,
+            AuditReasonCode.NotFound,
+            "scope-1",
+            "Scope One",
+            "API Scope 'scope-1' was not found.",
+            expected,
+            CancellationToken.None);
+
+        Assert.Same(expected, result);
+        AdminAuditEvent evt = Assert.Single(recorded);
+        Assert.Equal(AuditCategory.ApiScope, evt.Category);
+        Assert.Equal(AuditAction.Update, evt.Action);
+        Assert.Equal(AuditOutcome.Denied, evt.Outcome);
+        Assert.Equal(AuditReasonCode.NotFound, evt.ReasonCode);
+        Assert.Equal("scope-1", evt.TargetId);
+        Assert.Equal("Scope One", evt.TargetName);
+        Assert.Equal("API Scope 'scope-1' was not found.", evt.Details);
+    }
+
+    [Fact]
+    public async Task AuditDeniedAsync_Generic_WritesDeniedEventAndReturnsNullForNullableType()
+    {
+        var recorded = new List<AdminAuditEvent>();
+        var writer = new Mock<IAuditWriter>();
+        writer
+            .Setup(w => w.WriteAsync(It.IsAny<AdminAuditEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<AdminAuditEvent, CancellationToken>((evt, _) => recorded.Add(evt))
+            .Returns(Task.CompletedTask);
+
+        var helper = new CategoryAuditHelper(writer.Object, AuditCategory.ApiResource);
+
+        string? result = await helper.AuditDeniedAsync<string?>(
+            AuditAction.UpdateBasics,
+            AuditReasonCode.ValidationFailed,
+            null,
+            null,
+            "API Resource validation failed.",
+            null,
+            CancellationToken.None);
+
+        Assert.Null(result);
+        AdminAuditEvent evt = Assert.Single(recorded);
+        Assert.Equal(AuditCategory.ApiResource, evt.Category);
+        Assert.Equal(AuditAction.UpdateBasics, evt.Action);
+        Assert.Equal(AuditOutcome.Denied, evt.Outcome);
+        Assert.Equal(AuditReasonCode.ValidationFailed, evt.ReasonCode);
+        Assert.Null(evt.TargetId);
+        Assert.Null(evt.TargetName);
+        Assert.Equal("API Resource validation failed.", evt.Details);
     }
 
     [Fact]
@@ -101,7 +167,7 @@ public class CategoryAuditHelperTests
         var ex = new InvalidOperationException("shared failure");
 
         await userHelper.AuditFailedAsync(AuditAction.DeleteUser, "user-1", "alice", ex, CancellationToken.None);
-        await grantHelper.AuditFailedAsync(AuditAction.BulkRevoke, "user-1", "user-1", ex, CancellationToken.None);
+        await grantHelper.AuditFailedAsync(AuditAction.Revoke, "user-1", "user-1", ex, CancellationToken.None);
 
         Assert.Equal(2, recorded.Count);
         Assert.Equal(AuditCategory.User, recorded[0].Category);
