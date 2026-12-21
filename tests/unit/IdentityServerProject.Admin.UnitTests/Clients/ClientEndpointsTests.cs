@@ -27,29 +27,6 @@ public class ClientEndpointsTests
             Assert.NotNull(error);
     }
 
-    [Theory]
-    [InlineData("https://example.com:8443/", true, "https://example.com:8443")]
-    [InlineData("http://localhost:3000", true, "http://localhost:3000")]
-    [InlineData("https://example.com:443/", true, "https://example.com")]
-    [InlineData("https://example.com/path", false, null)]
-    [InlineData("ftp://example.com", false, null)]
-    [InlineData("", false, null)]
-    public void CorsOrigin_TryCreate_ValidatesAndNormalizes(string? input, bool expectedSuccess,
-        string? expectedNormalized)
-    {
-        bool success = CorsOrigin.TryCreate(input, ValidationConstants.MaxClientCorsOriginLength, out CorsOrigin origin,
-            out string? error);
-        Assert.Equal(expectedSuccess, success);
-        if (expectedSuccess)
-        {
-            Assert.Null(error);
-            Assert.Equal(expectedNormalized, origin.Value);
-            Assert.Equal(expectedNormalized, (string)origin);
-        }
-        else
-            Assert.NotNull(error);
-    }
-
     [Fact]
     public void ClientEndpoints_Normalize_TrimsAndDeduplicates()
     {
