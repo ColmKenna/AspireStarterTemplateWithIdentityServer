@@ -26,7 +26,7 @@ public class ListResultTests
     {
         var result = new ListResult<int>
         {
-            Items = Array.Empty<int>(),
+            Items = [],
             TotalCount = totalCount,
             PageNumber = 1,
             PageSize = pageSize
@@ -47,7 +47,7 @@ public class ListResultTests
 
         var result = new ListResult<int>
         {
-            Items = Array.Empty<int>(),
+            Items = [],
             TotalCount = totalCount,
             PageNumber = pageNumber,
             PageSize = pageSize

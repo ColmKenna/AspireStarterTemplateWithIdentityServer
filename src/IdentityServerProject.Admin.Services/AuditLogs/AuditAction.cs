@@ -25,7 +25,6 @@ public readonly record struct AuditAction(string Value)
     public static readonly AuditAction Delete = new("Delete");
 
     // User
-    public static readonly AuditAction UpdatePassword = new("UpdatePassword");
     public static readonly AuditAction ResetPassword = new("ResetPassword");
     public static readonly AuditAction Unlock = new("Unlock");
     public static readonly AuditAction SuspendUser = new("SuspendUser");
@@ -43,7 +42,6 @@ public readonly record struct AuditAction(string Value)
 
     // Grant
     public static readonly AuditAction Revoke = new("Revoke");
-    public static readonly AuditAction BulkRevoke = new("BulkRevoke");
 
     // ApiResource
     public static readonly AuditAction AttachScope = new("AttachScope");

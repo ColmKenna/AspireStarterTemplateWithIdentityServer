@@ -182,7 +182,9 @@ public sealed partial class ClientDetailsService
             }, cancellationToken);
 
             if (!attempt.Found)
-                return await DenyToggleStatusNotFoundAsync(clientId, cancellationToken);
+                return await _audit.AuditDeniedAsync(
+                    AuditAction.SetEnabled, AuditReasonCode.NotFound, clientId, clientId,
+                    $"Client '{clientId}' was not found.", false, cancellationToken);
 
             await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
             if (attempt.CorsOrigins.Count > 0)
@@ -202,13 +204,6 @@ public sealed partial class ClientDetailsService
         }
     }
 
-    private async Task<bool> DenyToggleStatusNotFoundAsync(string clientId, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.SetEnabled, AuditReasonCode.NotFound, clientId, clientId,
-            $"Client '{clientId}' was not found.", cancellationToken);
-        return false;
-    }
-
     public Task<ClientDeleteResult>
         DeleteClientAsync(ClientId clientId, CancellationToken cancellationToken = default) =>
         _audit.ExecuteAuditedAsync(
@@ -222,7 +217,11 @@ public sealed partial class ClientDetailsService
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(clientId))
-            return await DenyDeleteClientNotFoundAsync(clientId, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.Delete, AuditReasonCode.NotFound, clientId, clientId,
+                ClientNotFoundMessage,
+                ClientDeleteResult.Failed(ClientNotFoundMessage, AuditReasonCode.NotFound, AdminMutationStatus.NotFound),
+                cancellationToken);
 
         string clientName = clientId;
         DateTimeOffset now = _timeProvider.GetUtcNow();
@@ -262,7 +261,9 @@ public sealed partial class ClientDetailsService
             }, cancellationToken);
 
             if (!attempt.Outcome.Success)
-                return await DenyDeleteClientFailedAsync(clientId, clientName, attempt.Outcome, cancellationToken);
+                return await _audit.AuditDeniedAsync(
+                    AuditAction.Delete, AuditReasonCode.From(attempt.Outcome.ReasonCode), clientId, clientName,
+                    attempt.Outcome.ErrorMessage!, attempt.Outcome, cancellationToken);
 
             await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
             if (attempt.CorsOrigins.Count > 0)
@@ -280,22 +281,6 @@ public sealed partial class ClientDetailsService
             await _audit.AuditFailedAsync(AuditAction.Delete, clientId, clientName, ex, cancellationToken);
             throw;
         }
-    }
-
-    private async Task<ClientDeleteResult> DenyDeleteClientNotFoundAsync(string clientId, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.Delete, AuditReasonCode.NotFound, clientId, clientId,
-            ClientNotFoundMessage, cancellationToken);
-        return ClientDeleteResult.Failed(
-            ClientNotFoundMessage, AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
-    }
-
-    private async Task<ClientDeleteResult> DenyDeleteClientFailedAsync(
-        string clientId, string clientName, ClientDeleteResult outcome, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.Delete, AuditReasonCode.From(outcome.ReasonCode), clientId, clientName,
-            outcome.ErrorMessage!, cancellationToken);
-        return outcome;
     }
 
     public Task<AdminMutationResult> UpdateClientBasicsAsync(ClientId clientId, string clientName, string? description,
@@ -326,12 +311,20 @@ public sealed partial class ClientDetailsService
             errors.AddError("Input.Description",
                 $"Description cannot exceed {ValidationConstants.MaxDescriptionLength} characters.");
         if (errors.HasErrors)
-            return await DenyBasicsValidationFailureAsync(clientId, trimmedName, errors, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.UpdateBasics, AuditReasonCode.ValidationFailed, clientId, trimmedName,
+                "Client basics validation failed.",
+                AdminMutationResult.ValidationFailure(errors),
+                cancellationToken);
 
         Client? client = await LoadTrackedClientForScalarUpdateAsync(clientId, cancellationToken);
 
         if (client is null)
-            return await DenyBasicsClientNotFoundAsync(clientId, trimmedName, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.UpdateBasics, AuditReasonCode.NotFound, clientId, trimmedName,
+                $"Client '{clientId}' was not found.",
+                AdminMutationResult.NotFoundResult(),
+                cancellationToken);
 
         try
         {
@@ -340,7 +333,11 @@ public sealed partial class ClientDetailsService
             proposed.Description = trimmedDescription;
             string? validationError = await ValidateClientAsync(proposed, cancellationToken);
             if (validationError is not null)
-                return await DenyBasicsInvalidConfigurationAsync(clientId, trimmedName, validationError, cancellationToken);
+                return await _audit.AuditDeniedAsync(
+                    AuditAction.UpdateBasics, AuditReasonCode.ValidationFailed, clientId, trimmedName,
+                    "Client basics validation failed.",
+                    AdminMutationResult.ValidationFailure("Input.ClientName", validationError),
+                    cancellationToken);
 
             client.ClientName = trimmedName;
             client.Description = trimmedDescription;
@@ -361,29 +358,5 @@ public sealed partial class ClientDetailsService
             await _audit.AuditFailedAsync(AuditAction.UpdateBasics, clientId, trimmedName, ex, cancellationToken);
             throw;
         }
-    }
-
-    private async Task<AdminMutationResult> DenyBasicsValidationFailureAsync(
-        string clientId, string trimmedName, ValidationErrorDictionary errors, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.UpdateBasics, AuditReasonCode.ValidationFailed, clientId, trimmedName,
-            "Client basics validation failed.", cancellationToken);
-        return AdminMutationResult.ValidationFailure(errors);
-    }
-
-    private async Task<AdminMutationResult> DenyBasicsClientNotFoundAsync(
-        string clientId, string trimmedName, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.UpdateBasics, AuditReasonCode.NotFound, clientId, trimmedName,
-            $"Client '{clientId}' was not found.", cancellationToken);
-        return AdminMutationResult.NotFoundResult();
-    }
-
-    private async Task<AdminMutationResult> DenyBasicsInvalidConfigurationAsync(
-        string clientId, string trimmedName, string validationError, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.UpdateBasics, AuditReasonCode.ValidationFailed, clientId, trimmedName,
-            "Client basics validation failed.", cancellationToken);
-        return AdminMutationResult.ValidationFailure("Input.ClientName", validationError);
     }
 }

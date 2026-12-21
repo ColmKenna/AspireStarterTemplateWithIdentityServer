@@ -97,26 +97,25 @@ public sealed partial class ClientDetailsService
         string? backChannelLogoutUri = normalizedAuth.BackChannelLogoutUri;
 
         if (errors.HasErrors)
-            return await DenyAuthenticationValidationFailureAsync(clientId, errors, cancellationToken);
+            return await _audit.AuditDeniedAsync(
+                AuditAction.UpdateAuthentication, AuditReasonCode.ValidationFailed, clientId, clientId,
+                "Client authentication validation failed.",
+                AdminMutationResult.ValidationFailure(errors),
+                cancellationToken);
 
         var outcome = AdminMutationResult.NotFoundResult();
         string targetName = clientId;
         List<string> previousCorsOrigins = [];
         try
         {
-            IExecutionStrategy strategy = _configurationDbContext.Database.CreateExecutionStrategy();
-            await strategy.ExecuteAsync(async () =>
+            await _configurationDbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
             {
-                _configurationDbContext.ChangeTracker.Clear();
                 previousCorsOrigins = [];
-                await using IDbContextTransaction transaction =
-                    await _configurationDbContext.Database.BeginTransactionAsync(
-                        IsolationLevel.Serializable, cancellationToken);
-                Client? client = await LoadTrackedClientForAuthenticationUpdateAsync(clientId, cancellationToken);
+                Client? client = await LoadTrackedClientForAuthenticationUpdateAsync(clientId, ct);
                 if (client is null)
                 {
                     outcome = AdminMutationResult.NotFoundResult();
-                    await transaction.RollbackAsync(cancellationToken);
+                    await transaction.RollbackAsync(ct);
                     return;
                 }
 
@@ -132,11 +131,11 @@ public sealed partial class ClientDetailsService
                 proposed.FrontChannelLogoutSessionRequired = input.FrontChannelLogoutSessionRequired;
                 proposed.BackChannelLogoutUri = backChannelLogoutUri;
                 proposed.BackChannelLogoutSessionRequired = input.BackChannelLogoutSessionRequired;
-                string? validationError = await ValidateClientAsync(proposed, cancellationToken);
+                string? validationError = await ValidateClientAsync(proposed, ct);
                 if (validationError is not null)
                 {
                     outcome = AdminMutationResult.ValidationFailure("Input.GrantTypes", validationError);
-                    await transaction.RollbackAsync(cancellationToken);
+                    await transaction.RollbackAsync(ct);
                     return;
                 }
 
@@ -156,10 +155,10 @@ public sealed partial class ClientDetailsService
                 client.FrontChannelLogoutSessionRequired = input.FrontChannelLogoutSessionRequired;
                 client.BackChannelLogoutUri = backChannelLogoutUri;
                 client.BackChannelLogoutSessionRequired = input.BackChannelLogoutSessionRequired;
-                await _configurationDbContext.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
+                await _configurationDbContext.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
                 outcome = AdminMutationResult.Success();
-            });
+            }, IsolationLevel.Serializable, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -168,7 +167,15 @@ public sealed partial class ClientDetailsService
         }
 
         if (!outcome.Succeeded)
-            return await DenyAuthenticationFailedAsync(clientId, targetName, outcome, cancellationToken);
+        {
+            AuditReasonCode reason = outcome.Status == AdminMutationStatus.NotFound
+                ? AuditReasonCode.NotFound
+                : AuditReasonCode.ValidationFailed;
+            return await _audit.AuditDeniedAsync(
+                AuditAction.UpdateAuthentication, reason, clientId, targetName,
+                outcome.ErrorMessage ?? "Client authentication validation failed.",
+                outcome, cancellationToken);
+        }
 
         await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
         List<string> affectedCorsOrigins = previousCorsOrigins.Concat(corsOrigins).ToList();
@@ -178,25 +185,6 @@ public sealed partial class ClientDetailsService
         await _auditWriter.WriteAsync(new AdminAuditEvent(
             AuditCategory.Client, AuditAction.UpdateAuthentication, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
             clientId, targetName, Details: "Updated authentication settings"), cancellationToken);
-        return outcome;
-    }
-
-    private async Task<AdminMutationResult> DenyAuthenticationValidationFailureAsync(
-        string clientId, ValidationErrorDictionary errors, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.UpdateAuthentication, AuditReasonCode.ValidationFailed, clientId, clientId,
-            "Client authentication validation failed.", cancellationToken);
-        return AdminMutationResult.ValidationFailure(errors);
-    }
-
-    private async Task<AdminMutationResult> DenyAuthenticationFailedAsync(
-        string clientId, string targetName, AdminMutationResult outcome, CancellationToken cancellationToken)
-    {
-        AuditReasonCode reason = outcome.Status == AdminMutationStatus.NotFound
-            ? AuditReasonCode.NotFound
-            : AuditReasonCode.ValidationFailed;
-        await _audit.AuditDeniedAsync(AuditAction.UpdateAuthentication, reason, clientId, targetName,
-            outcome.ErrorMessage ?? "Client authentication validation failed.", cancellationToken);
         return outcome;
     }
 }

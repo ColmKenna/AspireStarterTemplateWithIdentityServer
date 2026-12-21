@@ -15,7 +15,7 @@ public sealed class ScopeUsageService(ConfigurationDbContext configurationDbCont
 
         IReadOnlyList<string> names = scopeNames.ToValues();
         if (names.Count == 0)
-            return new ScopeUsageCounts(Array.Empty<KeyValuePair<ScopeName, int>>());
+            return new ScopeUsageCounts([]);
 
         Dictionary<string, int> counts = await _configurationDbContext.Set<ClientScope>()
             .AsNoTracking()

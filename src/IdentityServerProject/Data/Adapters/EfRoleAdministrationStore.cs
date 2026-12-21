@@ -54,33 +54,14 @@ public sealed class EfRoleAdministrationStore(
         };
     }
 
-    public async Task<RoleDetailsModel?> FindRoleAsync(RoleId roleId, CancellationToken cancellationToken = default)
-    {
-        string roleIdStr = roleId.Value ?? string.Empty;
-        IdentityRole? role = await _dbContext.Roles.AsNoTracking()
-            .FirstOrDefaultAsync(r => r.Id == roleIdStr, cancellationToken);
-
-        if (role is null) return null;
-
-        return new RoleDetailsModel
-        {
-            Id = RoleId.Create(role.Id),
-            Name = role.Name ?? string.Empty,
-            IsProtected = role.Name == "SysAdmin"
-        };
-    }
-
     public async Task<(RoleCreateOutcome Status, RoleId? RoleId, string? ErrorMessage)> CreateRoleAsync(
         RoleCreateInputModel input, CancellationToken cancellationToken = default)
     {
         (RoleCreateOutcome Status, RoleId? RoleId, string? ErrorMessage) outcome = (
             Status: RoleCreateOutcome.NameCollision, RoleId: null, ErrorMessage: null);
 
-        IExecutionStrategy strategy = _dbContext.Database.CreateExecutionStrategy();
-        await strategy.ExecuteAsync(async () =>
+        await _dbContext.ExecuteWithRetryAsync(async ct =>
         {
-            _dbContext.ChangeTracker.Clear();
-
             IdentityRole? existingRole = await _roleManager.FindByNameAsync(input.Name);
             if (existingRole is not null)
             {
@@ -89,24 +70,24 @@ public sealed class EfRoleAdministrationStore(
             }
 
             await using IDbContextTransaction transaction =
-                await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+                await _dbContext.Database.BeginTransactionAsync(ct);
 
             var newRole = new IdentityRole(input.Name);
             IdentityResult result = await _roleManager.CreateAsync(newRole);
 
             if (!result.Succeeded)
             {
-                await transaction.RollbackAsync(cancellationToken);
+                await transaction.RollbackAsync(ct);
                 string errorMessage = string.Join(" ", result.Errors.Select(e => e.Description));
                 outcome = (RoleCreateOutcome.ValidationFailed, null, errorMessage);
                 return;
             }
 
-            await _dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            await _dbContext.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
 
             outcome = (RoleCreateOutcome.Succeeded, RoleId.Create(newRole.Id), null);
-        });
+        }, cancellationToken);
 
         return outcome;
     }
@@ -118,13 +99,11 @@ public sealed class EfRoleAdministrationStore(
         (RoleDeleteOutcome Status, string TargetName, IReadOnlyList<UserId> AffectedUserIds) outcome = (
             Status: RoleDeleteOutcome.RoleNotFound,
             TargetName: roleIdStr,
-            AffectedUserIds: Array.Empty<UserId>());
+            AffectedUserIds: []);
 
-        IExecutionStrategy strategy = _dbContext.Database.CreateExecutionStrategy();
-        await strategy.ExecuteAsync(async () =>
+        await _dbContext.ExecuteWithRetryAsync(async ct =>
         {
-            _dbContext.ChangeTracker.Clear();
-            outcome = (RoleDeleteOutcome.RoleNotFound, roleIdStr, Array.Empty<UserId>());
+            outcome = (RoleDeleteOutcome.RoleNotFound, roleIdStr, []);
 
             IdentityRole? role = await _roleManager.FindByIdAsync(roleIdStr);
             if (role is null) return;
@@ -133,24 +112,24 @@ public sealed class EfRoleAdministrationStore(
 
             if (string.Equals(role.Name, protectedRoleName, StringComparison.OrdinalIgnoreCase))
             {
-                outcome = (RoleDeleteOutcome.ProtectedRoleBlocked, targetName, Array.Empty<UserId>());
+                outcome = (RoleDeleteOutcome.ProtectedRoleBlocked, targetName, []);
                 return;
             }
 
             await using IDbContextTransaction transaction =
-                await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+                await _dbContext.Database.BeginTransactionAsync(ct);
 
             List<string> affectedUserIdStrings = await _dbContext.UserRoles
                 .Where(ur => ur.RoleId == role.Id)
                 .Select(ur => ur.UserId)
                 .Distinct()
-                .ToListAsync(cancellationToken);
+                .ToListAsync(ct);
 
             IdentityResult result = await _roleManager.DeleteAsync(role);
             if (!result.Succeeded)
             {
-                await transaction.RollbackAsync(cancellationToken);
-                outcome = (RoleDeleteOutcome.ValidationFailed, targetName, Array.Empty<UserId>());
+                await transaction.RollbackAsync(ct);
+                outcome = (RoleDeleteOutcome.ValidationFailed, targetName, []);
                 return;
             }
 
@@ -158,32 +137,32 @@ public sealed class EfRoleAdministrationStore(
             {
                 List<ApplicationUser> affectedUsers = await _dbContext.Users
                     .Where(u => batch.Contains(u.Id))
-                    .ToListAsync(cancellationToken);
+                    .ToListAsync(ct);
 
                 foreach (ApplicationUser user in affectedUsers)
                 {
                     IdentityResult stampResult = await _userManager.UpdateSecurityStampAsync(user);
                     if (!stampResult.Succeeded)
                     {
-                        await transaction.RollbackAsync(cancellationToken);
-                        outcome = (RoleDeleteOutcome.ValidationFailed, targetName, Array.Empty<UserId>());
+                        await transaction.RollbackAsync(ct);
+                        outcome = (RoleDeleteOutcome.ValidationFailed, targetName, []);
                         return;
                     }
                 }
             }
 
-            await _dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            await _dbContext.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
 
             foreach (string affectedUserId in affectedUserIdStrings)
-                await _securityStampCacheInvalidator.InvalidateUserAsync(affectedUserId, cancellationToken);
+                await _securityStampCacheInvalidator.InvalidateUserAsync(affectedUserId, ct);
 
             IReadOnlyList<UserId> affectedUserIds = affectedUserIdStrings.Count == 0
-                ? Array.Empty<UserId>()
+                ? []
                 : affectedUserIdStrings.Select(UserId.Create).ToList();
 
             outcome = (RoleDeleteOutcome.Succeeded, targetName, affectedUserIds);
-        });
+        }, cancellationToken);
 
         return outcome;
     }

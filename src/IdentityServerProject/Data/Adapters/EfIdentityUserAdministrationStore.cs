@@ -227,7 +227,8 @@ public sealed class EfIdentityUserAdministrationStore(
 
                     throw;
                 }
-            });
+            },
+            cancellationToken);
     }
 
     public Task<RoleRemovalOutcome> RemoveRoleAsync(
@@ -240,7 +241,7 @@ public sealed class EfIdentityUserAdministrationStore(
         string userIdValue = userId.Value ?? string.Empty;
         string? actingUserIdValue = actingUserId?.Value;
 
-        return ExecuteWithRetryAsync(async () =>
+        return _dbContext.ExecuteWithRetryAsync(async ct =>
         {
             ApplicationUser? user = await _userManager.FindByIdAsync(userIdValue);
             if (user is null)
@@ -255,30 +256,30 @@ public sealed class EfIdentityUserAdministrationStore(
             if (!isProtectedRole)
             {
                 bool isMember = await _dbContext.UserRoles.AnyAsync(
-                    ur => ur.UserId == user.Id && ur.RoleId == roleEntity.Id, cancellationToken);
+                    ur => ur.UserId == user.Id && ur.RoleId == roleEntity.Id, ct);
                 if (!isMember)
                     return new RoleRemovalOutcome(RoleRemovalStatus.Succeeded, targetName, false, null);
             }
 
             await using IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(
                 isProtectedRole ? IsolationLevel.Serializable : IsolationLevel.ReadCommitted,
-                cancellationToken);
+                ct);
 
             if (isProtectedRole)
             {
                 bool isMember = await _dbContext.UserRoles.AnyAsync(
-                    ur => ur.UserId == user.Id && ur.RoleId == roleEntity.Id, cancellationToken);
+                    ur => ur.UserId == user.Id && ur.RoleId == roleEntity.Id, ct);
                 if (!isMember)
                 {
-                    await transaction.RollbackAsync(cancellationToken);
+                    await transaction.RollbackAsync(ct);
                     return new RoleRemovalOutcome(RoleRemovalStatus.Succeeded, targetName, false, null);
                 }
 
                 RoleRemovalStatus? blockedStatus = await FindProtectedRoleRemovalBlockAsync(
-                    user, roleEntity, protectedRoleName, actingUserIdValue, cancellationToken);
+                    user, roleEntity, protectedRoleName, actingUserIdValue, ct);
                 if (blockedStatus is not null)
                 {
-                    await transaction.RollbackAsync(cancellationToken);
+                    await transaction.RollbackAsync(ct);
                     return new RoleRemovalOutcome(blockedStatus.Value, targetName, false, null);
                 }
             }
@@ -286,18 +287,18 @@ public sealed class EfIdentityUserAdministrationStore(
             IdentityResult result = await _userManager.RemoveFromRoleAsync(user, roleEntity.Name!);
             if (!result.Succeeded)
             {
-                await transaction.RollbackAsync(cancellationToken);
+                await transaction.RollbackAsync(ct);
                 _dbContext.ChangeTracker.Clear();
                 return new RoleRemovalOutcome(RoleRemovalStatus.ValidationFailed, targetName, false,
                     FormatIdentityErrors(result));
             }
 
             if (_dbContext.ChangeTracker.HasChanges())
-                await _dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            await _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken);
+                await _dbContext.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            await _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, ct);
             return new RoleRemovalOutcome(RoleRemovalStatus.Succeeded, targetName, true, null);
-        });
+        }, cancellationToken);
     }
 
     /// <summary>
@@ -355,7 +356,8 @@ public sealed class EfIdentityUserAdministrationStore(
                         ? new ClaimMutationOutcome(ClaimMutationStatus.AlreadyExists, targetName, null)
                         : null;
                 },
-                onCommitted: () => _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken)));
+                onCommitted: () => _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken)),
+            cancellationToken);
     }
 
     public Task<ClaimMutationOutcome> RemoveClaimAsync(
@@ -378,7 +380,8 @@ public sealed class EfIdentityUserAdministrationStore(
                 () => new ClaimMutationOutcome(ClaimMutationStatus.Applied, targetName, null),
                 error => new ClaimMutationOutcome(ClaimMutationStatus.ValidationFailed, targetName, error),
                 cancellationToken,
-                onCommitted: () => _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken)));
+                onCommitted: () => _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken)),
+            cancellationToken);
     }
 
     public Task<SecurityStampRotationOutcome> RotateSecurityStampAsync(
@@ -387,22 +390,19 @@ public sealed class EfIdentityUserAdministrationStore(
         string userIdValue = context.Target.Value ?? string.Empty;
         string? actingUserIdValue = context.ActingUser?.Value;
 
-        return ExecuteWithRetryAsync(async () =>
+        return _dbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
         {
-            await using IDbContextTransaction transaction =
-                await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-
             ApplicationUser? user = await _userManager.FindByIdAsync(userIdValue);
             if (user is null)
             {
-                await transaction.RollbackAsync(cancellationToken);
+                await transaction.RollbackAsync(ct);
                 return new SecurityStampRotationOutcome(SecurityStampRotationStatus.UserNotFound, userIdValue);
             }
 
             string targetName = user.UserName ?? user.Id;
             if (IsSelfAction(actingUserIdValue, user.Id))
             {
-                await transaction.RollbackAsync(cancellationToken);
+                await transaction.RollbackAsync(ct);
                 return new SecurityStampRotationOutcome(SecurityStampRotationStatus.SelfActionBlocked, targetName);
             }
 
@@ -410,10 +410,10 @@ public sealed class EfIdentityUserAdministrationStore(
             if (!stampResult.Succeeded)
                 throw new InvalidOperationException("The user's security stamp could not be updated.");
 
-            await transaction.CommitAsync(cancellationToken);
-            await _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken);
+            await transaction.CommitAsync(ct);
+            await _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, ct);
             return new SecurityStampRotationOutcome(SecurityStampRotationStatus.Succeeded, targetName);
-        });
+        }, cancellationToken: cancellationToken);
     }
 
     public Task<PasswordResetOutcome> ResetPasswordAsync(
@@ -433,7 +433,8 @@ public sealed class EfIdentityUserAdministrationStore(
                 () => new PasswordResetOutcome(PasswordResetStatus.Succeeded, targetName, null),
                 error => new PasswordResetOutcome(PasswordResetStatus.ValidationFailed, targetName, error),
                 cancellationToken,
-                onCommitted: () => _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken)));
+                onCommitted: () => _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken)),
+            cancellationToken);
     }
 
     public Task<UserSuspendOutcome> SuspendUserAsync(
@@ -452,7 +453,8 @@ public sealed class EfIdentityUserAdministrationStore(
                         () => _userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue),
                         () => new UserSuspendOutcome(UserSuspendStatus.Succeeded, targetName),
                         _ => new UserSuspendOutcome(UserSuspendStatus.ValidationFailed, targetName),
-                        cancellationToken));
+                        cancellationToken),
+            cancellationToken);
     }
 
     public Task<UserDeleteOutcome> DeleteUserAsync(
@@ -474,32 +476,23 @@ public sealed class EfIdentityUserAdministrationStore(
                         () => new UserDeleteOutcome(UserDeleteStatus.Succeeded, targetName),
                         _ => new UserDeleteOutcome(UserDeleteStatus.ValidationFailed, targetName),
                         cancellationToken,
-                        onCommitted: () => _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken)));
-    }
-
-    private Task<TOutcome> ExecuteWithRetryAsync<TOutcome>(Func<Task<TOutcome>> action)
-    {
-        IExecutionStrategy strategy = _dbContext.Database.CreateExecutionStrategy();
-        return strategy.ExecuteAsync(async () =>
-        {
-            // A retry must not reuse entities or membership state from the failed attempt.
-            _dbContext.ChangeTracker.Clear();
-            return await action();
-        });
+                        onCommitted: () => _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken)),
+            cancellationToken);
     }
 
     private Task<TOutcome> ExecuteWithUserAsync<TOutcome>(
         string userId,
         Func<TOutcome> notFoundOutcome,
-        Func<ApplicationUser, string, Task<TOutcome>> action) =>
-        ExecuteWithRetryAsync(async () =>
+        Func<ApplicationUser, string, Task<TOutcome>> action,
+        CancellationToken cancellationToken) =>
+        _dbContext.ExecuteWithRetryAsync(async _ =>
         {
             ApplicationUser? user = await _userManager.FindByIdAsync(userId);
             if (user is null) return notFoundOutcome();
 
             string targetName = user.UserName ?? user.Id;
             return await action(user, targetName);
-        });
+        }, cancellationToken);
 
     private async Task<TOutcome> ExecuteIdentityTransactionAsync<TOutcome>(
         Func<Task<IdentityResult>> mutation,

@@ -1,7 +1,5 @@
 using System.Data;
 using Duende.IdentityServer.EntityFramework.DbContexts;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace IdentityServerProject.Services;
 
@@ -21,27 +19,18 @@ internal static class ConfigurationStoreTransactionRunner
         Func<CancellationToken, Task<TransactionOutcome<TResult>>> action,
         CancellationToken cancellationToken)
     {
-        IExecutionStrategy strategy = dbContext.Database.CreateExecutionStrategy();
-        return strategy.ExecuteAsync(
-            (dbContext, action),
-            static async (_, state, ct) =>
+        return dbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
+        {
+            TransactionOutcome<TResult> outcome = await action(ct);
+            if (!outcome.ShouldCommit)
             {
-                state.dbContext.ChangeTracker.Clear();
-                await using IDbContextTransaction transaction =
-                    await state.dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-
-                TransactionOutcome<TResult> outcome = await state.action(ct);
-                if (!outcome.ShouldCommit)
-                {
-                    await transaction.RollbackAsync(ct);
-                    return outcome.Result;
-                }
-
-                await state.dbContext.SaveChangesAsync(ct);
-                await transaction.CommitAsync(ct);
+                await transaction.RollbackAsync(ct);
                 return outcome.Result;
-            },
-            verifySucceeded: null,
-            cancellationToken);
+            }
+
+            await dbContext.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return outcome.Result;
+        }, IsolationLevel.Serializable, cancellationToken);
     }
 }

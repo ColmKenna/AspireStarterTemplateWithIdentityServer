@@ -9,7 +9,7 @@
             .Select(error => error.ErrorMessage)
             .Where(message => !string.IsNullOrWhiteSpace(message))
             .ToArray()
-        : Array.Empty<string>();
+        : [];
     var hasErrors = errorMessages.Length > 0;
 }
 

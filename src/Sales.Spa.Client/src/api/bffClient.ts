@@ -36,13 +36,6 @@ export interface OrderSummary {
   createdAtUtc: string;
 }
 
-export interface ApiInfo {
-  service: string;
-  architecture: string;
-  modules: string[];
-  serverTimeUtc: string;
-}
-
 export async function fetchBffUser(signal?: AbortSignal): Promise<BffUser> {
   const response = await fetch('/bff/user', {
     credentials: 'same-origin',

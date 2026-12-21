@@ -26,7 +26,7 @@ public class ApisIndexIntegrationTests(AdminPageFactory<IApiResourceListService>
 
     private static ListResult<ApiResourceListItem> EmptyResult(int pageNumber = 1, int pageSize = 10) => new()
     {
-        Items = Array.Empty<ApiResourceListItem>(),
+        Items = [],
         TotalCount = 0,
         PageNumber = pageNumber,
         PageSize = pageSize

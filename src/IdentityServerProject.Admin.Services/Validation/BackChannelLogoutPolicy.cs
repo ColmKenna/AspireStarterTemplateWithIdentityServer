@@ -59,12 +59,16 @@ public sealed class BackChannelLogoutPolicy
         AllowLoopback = allowLoopback;
 
         TimeSpan resolvedRequestTimeout = requestTimeout ?? DefaultRequestTimeout;
-        if (resolvedRequestTimeout <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(requestTimeout), "Request timeout must be positive.");
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(
+            resolvedRequestTimeout,
+            TimeSpan.Zero,
+            nameof(requestTimeout));
 
         TimeSpan resolvedConnectTimeout = connectTimeout ?? DefaultConnectTimeout;
-        if (resolvedConnectTimeout <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(connectTimeout), "Connect timeout must be positive.");
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(
+            resolvedConnectTimeout,
+            TimeSpan.Zero,
+            nameof(connectTimeout));
 
         RequestTimeout = resolvedRequestTimeout;
         ConnectTimeout = resolvedConnectTimeout <= resolvedRequestTimeout

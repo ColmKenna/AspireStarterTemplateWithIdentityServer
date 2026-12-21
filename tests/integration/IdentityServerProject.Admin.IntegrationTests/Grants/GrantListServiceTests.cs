@@ -207,40 +207,6 @@ public class GrantListServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task Should_RemoveAllSubjectGrants_When_RevokeGrantsBySubject()
-    {
-        string tag = $"grant-revoke-subject-{Guid.NewGuid():N}";
-        string subjectId = $"{tag}-user-multi";
-        PersistedGrant g1 = MakeGrant($"{tag}-key-1", $"{tag}-client-1", subjectId);
-        PersistedGrant g2 = MakeGrant($"{tag}-key-2", $"{tag}-client-2", subjectId);
-
-        await SeedAsync(new[] { g1, g2 });
-
-        _factory.PersistedGrantCommands.Reset();
-
-        await _factory.RunInScopeAsync(async sp =>
-        {
-            IGrantListService service = sp.GetRequiredService<IGrantListService>();
-            int count = await service.RevokeGrantsBySubjectAsync(UserId.Create(subjectId));
-
-            Assert.Equal(2, count);
-        });
-
-        var persistedGrantDeletes = _factory.PersistedGrantCommands.Commands
-            .Where(command => command.Contains("DELETE FROM \"PersistedGrants\"", StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        Assert.Single(persistedGrantDeletes);
-        Assert.Contains("WHERE", persistedGrantDeletes[0], StringComparison.OrdinalIgnoreCase);
-
-        await _factory.RunInScopeAsync(async sp =>
-        {
-            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
-            var existing = grantDb.PersistedGrants.Where(g => g.SubjectId == subjectId).ToList();
-            Assert.Empty(existing);
-        });
-    }
-
-    [Fact]
     public async Task Should_OrderDeterministicallyByIdDescending_When_GetGrantsWithIdenticalCreationTime()
     {
         string tag = $"grant-tiebreak-{Guid.NewGuid():N}";

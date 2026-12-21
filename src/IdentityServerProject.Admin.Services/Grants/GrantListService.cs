@@ -174,42 +174,6 @@ public sealed class GrantListService(
         }
     }
 
-    public Task<int> RevokeGrantsBySubjectAsync(UserId subjectId, CancellationToken cancellationToken = default) =>
-        _audit.ExecuteAuditedAsync(
-            AuditAction.BulkRevoke,
-            subjectId.Value ?? string.Empty,
-            subjectId.Value ?? string.Empty,
-            () => RevokeGrantsBySubjectCoreAsync(subjectId, cancellationToken),
-            cancellationToken);
-
-    private async Task<int> RevokeGrantsBySubjectCoreAsync(UserId subjectId,
-        CancellationToken cancellationToken = default)
-    {
-        string subjectIdStr = subjectId.Value ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(subjectIdStr))
-            // Internal misuse guard, not a real admin action attempt - nothing to audit.
-            return 0;
-
-        try
-        {
-            int revokedCount = await _persistedGrantDbContext.PersistedGrants
-                .Where(g => g.SubjectId == subjectIdStr)
-                .ExecuteDeleteAsync(cancellationToken);
-
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.Grant, AuditAction.BulkRevoke, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                subjectIdStr, subjectIdStr,
-                Details: $"Revoked {revokedCount} persisted grant(s) for subject '{subjectIdStr}'"), cancellationToken);
-
-            return revokedCount;
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.BulkRevoke, subjectIdStr, subjectIdStr, ex, cancellationToken);
-            throw;
-        }
-    }
-
     private sealed record GrantListRow(
         string Key,
         string Type,
