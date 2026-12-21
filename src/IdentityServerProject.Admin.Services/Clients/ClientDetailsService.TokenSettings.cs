@@ -30,13 +30,7 @@ public sealed partial class ClientDetailsService
             IdentityTokenLifetime = TokenLifetime.FromSeconds(client.IdentityTokenLifetime),
             RequireConsent = client.RequireConsent,
             AllowOfflineAccess = client.AllowOfflineAccess,
-            RefreshToken = new RefreshTokenSettings
-            {
-                Usage = (TokenUsage)client.RefreshTokenUsage,
-                Expiration = (TokenExpiration)client.RefreshTokenExpiration,
-                AbsoluteLifetime = TokenLifetime.FromSeconds(client.AbsoluteRefreshTokenLifetime),
-                SlidingLifetime = TokenLifetime.FromSeconds(client.SlidingRefreshTokenLifetime)
-            }
+            RefreshToken = ToRefreshTokenSettings(client)
         };
     }
 
@@ -53,36 +47,7 @@ public sealed partial class ClientDetailsService
         ClientTokenSettingsInputModel input, CancellationToken cancellationToken = default)
     {
         clientId = clientId?.Trim() ?? string.Empty;
-        var errors = new ValidationErrorDictionary();
-        if (clientId.Length == 0) errors.AddError("Id", "Client ID is required.");
-        if (input is null)
-            errors.AddError("Input", "Token settings are required.");
-        else
-        {
-            if (!input.AccessTokenLifetime.IsValidAccessToken)
-                errors.AddError("Input.AccessTokenLifetime",
-                    $"Access Token Lifetime must be between {ValidationConstants.MinAccessTokenLifetime} and {ValidationConstants.MaxAccessTokenLifetime} seconds.");
-            if (!input.IdentityTokenLifetime.IsValidIdentityToken)
-                errors.AddError("Input.IdentityTokenLifetime",
-                    $"Identity Token Lifetime must be between {ValidationConstants.MinIdentityTokenLifetime} and {ValidationConstants.MaxIdentityTokenLifetime} seconds.");
-
-            if (input.AllowOfflineAccess)
-            {
-                RefreshTokenSettings refresh = input.RefreshToken ?? new RefreshTokenSettings();
-                if (!refresh.IsAbsoluteLifetimeValid)
-                    errors.AddError("Input.AbsoluteRefreshTokenLifetime",
-                        $"Absolute Refresh Token Lifetime must be between {ValidationConstants.MinRefreshTokenLifetime} and {ValidationConstants.MaxAbsoluteRefreshTokenLifetime} seconds.");
-
-                if (!refresh.IsSlidingLifetimeValid)
-                    errors.AddError("Input.SlidingRefreshTokenLifetime",
-                        $"Sliding Refresh Token Lifetime must be between {ValidationConstants.MinRefreshTokenLifetime} and {ValidationConstants.MaxSlidingRefreshTokenLifetime} seconds.");
-
-                if (!refresh.IsSlidingValid)
-                    errors.AddError("Input.SlidingRefreshTokenLifetime",
-                        "Sliding Refresh Token Lifetime cannot exceed the Absolute Refresh Token Lifetime.");
-            }
-        }
-
+        ValidationErrorDictionary errors = ValidateTokenSettingsInput(clientId, input);
         if (errors.HasErrors)
             return await _audit.AuditDeniedAsync(
                 AuditAction.UpdateTokenSettings, AuditReasonCode.ValidationFailed, clientId, clientId,
@@ -91,7 +56,6 @@ public sealed partial class ClientDetailsService
                 cancellationToken);
 
         Client? client = await LoadTrackedClientForScalarUpdateAsync(clientId, cancellationToken);
-
         if (client is null)
             return await _audit.AuditDeniedAsync(
                 AuditAction.UpdateTokenSettings, AuditReasonCode.NotFound, clientId, clientId,
@@ -103,17 +67,7 @@ public sealed partial class ClientDetailsService
         {
             RefreshTokenSettings refresh = input!.RefreshToken ?? new RefreshTokenSettings();
             Duende.IdentityServer.Models.Client proposed = client.ToModel();
-            proposed.AccessTokenLifetime = input.AccessTokenLifetime.Seconds;
-            proposed.IdentityTokenLifetime = input.IdentityTokenLifetime.Seconds;
-            proposed.RequireConsent = input.RequireConsent;
-            proposed.AllowOfflineAccess = input.AllowOfflineAccess;
-            if (input.AllowOfflineAccess)
-            {
-                proposed.RefreshTokenUsage = refresh.Usage;
-                proposed.RefreshTokenExpiration = refresh.Expiration;
-                proposed.AbsoluteRefreshTokenLifetime = refresh.AbsoluteLifetime.Seconds;
-                proposed.SlidingRefreshTokenLifetime = refresh.SlidingLifetime.Seconds;
-            }
+            ApplyTokenSettings(proposed, input, refresh);
 
             string? validationError = await ValidateClientAsync(proposed, cancellationToken);
             if (validationError is not null)
@@ -123,29 +77,8 @@ public sealed partial class ClientDetailsService
                     AdminMutationResult.ValidationFailure("Input.AccessTokenLifetime", validationError),
                     cancellationToken);
 
-            var oldValues = new ClientTokenSettingsAuditValue(
-                TokenLifetime.FromSeconds(client.AccessTokenLifetime),
-                TokenLifetime.FromSeconds(client.IdentityTokenLifetime),
-                client.RequireConsent,
-                client.AllowOfflineAccess,
-                new RefreshTokenSettings
-                {
-                    Usage = (TokenUsage)client.RefreshTokenUsage,
-                    Expiration = (TokenExpiration)client.RefreshTokenExpiration,
-                    AbsoluteLifetime = TokenLifetime.FromSeconds(client.AbsoluteRefreshTokenLifetime),
-                    SlidingLifetime = TokenLifetime.FromSeconds(client.SlidingRefreshTokenLifetime)
-                });
-            client.AccessTokenLifetime = input.AccessTokenLifetime.Seconds;
-            client.IdentityTokenLifetime = input.IdentityTokenLifetime.Seconds;
-            client.RequireConsent = input.RequireConsent;
-            client.AllowOfflineAccess = input.AllowOfflineAccess;
-            if (input.AllowOfflineAccess)
-            {
-                client.RefreshTokenUsage = (int)refresh.Usage;
-                client.RefreshTokenExpiration = (int)refresh.Expiration;
-                client.AbsoluteRefreshTokenLifetime = refresh.AbsoluteLifetime.Seconds;
-                client.SlidingRefreshTokenLifetime = refresh.SlidingLifetime.Seconds;
-            }
+            ClientTokenSettingsAuditValue oldValues = ToAuditValue(client);
+            ApplyTokenSettings(client, input, refresh);
 
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
@@ -156,19 +89,7 @@ public sealed partial class ClientDetailsService
                 AuditReasonCode.Succeeded,
                 clientId, client.ClientName ?? clientId,
                 oldValues,
-                new ClientTokenSettingsAuditValue(
-                    TokenLifetime.FromSeconds(client.AccessTokenLifetime),
-                    TokenLifetime.FromSeconds(client.IdentityTokenLifetime),
-                    client.RequireConsent,
-                    client.AllowOfflineAccess,
-                    new RefreshTokenSettings
-                    {
-                        Usage = (TokenUsage)client.RefreshTokenUsage,
-                        Expiration = (TokenExpiration)client.RefreshTokenExpiration,
-                        AbsoluteLifetime = TokenLifetime.FromSeconds(client.AbsoluteRefreshTokenLifetime),
-                        SlidingLifetime = TokenLifetime.FromSeconds(client.SlidingRefreshTokenLifetime)
-                    }
-                ),
+                ToAuditValue(client),
                 "Updated token and consent settings"), cancellationToken);
 
             return AdminMutationResult.Success();
@@ -180,4 +101,89 @@ public sealed partial class ClientDetailsService
             throw;
         }
     }
+
+    private static ValidationErrorDictionary ValidateTokenSettingsInput(
+        string clientId, ClientTokenSettingsInputModel? input)
+    {
+        var errors = new ValidationErrorDictionary();
+        if (clientId.Length == 0)
+            errors.AddError("Id", "Client ID is required.");
+        if (input is null)
+        {
+            errors.AddError("Input", "Token settings are required.");
+            return errors;
+        }
+
+        if (!input.AccessTokenLifetime.IsValidAccessToken)
+            errors.AddError("Input.AccessTokenLifetime",
+                $"Access Token Lifetime must be between {ValidationConstants.MinAccessTokenLifetime} and {ValidationConstants.MaxAccessTokenLifetime} seconds.");
+        if (!input.IdentityTokenLifetime.IsValidIdentityToken)
+            errors.AddError("Input.IdentityTokenLifetime",
+                $"Identity Token Lifetime must be between {ValidationConstants.MinIdentityTokenLifetime} and {ValidationConstants.MaxIdentityTokenLifetime} seconds.");
+
+        if (!input.AllowOfflineAccess)
+            return errors;
+
+        RefreshTokenSettings refresh = input.RefreshToken ?? new RefreshTokenSettings();
+        if (!refresh.IsAbsoluteLifetimeValid)
+            errors.AddError("Input.AbsoluteRefreshTokenLifetime",
+                $"Absolute Refresh Token Lifetime must be between {ValidationConstants.MinRefreshTokenLifetime} and {ValidationConstants.MaxAbsoluteRefreshTokenLifetime} seconds.");
+
+        if (!refresh.IsSlidingLifetimeValid)
+            errors.AddError("Input.SlidingRefreshTokenLifetime",
+                $"Sliding Refresh Token Lifetime must be between {ValidationConstants.MinRefreshTokenLifetime} and {ValidationConstants.MaxSlidingRefreshTokenLifetime} seconds.");
+
+        if (!refresh.IsSlidingValid)
+            errors.AddError("Input.SlidingRefreshTokenLifetime",
+                "Sliding Refresh Token Lifetime cannot exceed the Absolute Refresh Token Lifetime.");
+
+        return errors;
+    }
+
+    private static void ApplyTokenSettings(
+        Duende.IdentityServer.Models.Client proposed, ClientTokenSettingsInputModel input, RefreshTokenSettings refresh)
+    {
+        proposed.AccessTokenLifetime = input.AccessTokenLifetime.Seconds;
+        proposed.IdentityTokenLifetime = input.IdentityTokenLifetime.Seconds;
+        proposed.RequireConsent = input.RequireConsent;
+        proposed.AllowOfflineAccess = input.AllowOfflineAccess;
+        if (!input.AllowOfflineAccess)
+            return;
+
+        proposed.RefreshTokenUsage = refresh.Usage;
+        proposed.RefreshTokenExpiration = refresh.Expiration;
+        proposed.AbsoluteRefreshTokenLifetime = refresh.AbsoluteLifetime.Seconds;
+        proposed.SlidingRefreshTokenLifetime = refresh.SlidingLifetime.Seconds;
+    }
+
+    private static void ApplyTokenSettings(
+        Client client, ClientTokenSettingsInputModel input, RefreshTokenSettings refresh)
+    {
+        client.AccessTokenLifetime = input.AccessTokenLifetime.Seconds;
+        client.IdentityTokenLifetime = input.IdentityTokenLifetime.Seconds;
+        client.RequireConsent = input.RequireConsent;
+        client.AllowOfflineAccess = input.AllowOfflineAccess;
+        if (!input.AllowOfflineAccess)
+            return;
+
+        client.RefreshTokenUsage = (int)refresh.Usage;
+        client.RefreshTokenExpiration = (int)refresh.Expiration;
+        client.AbsoluteRefreshTokenLifetime = refresh.AbsoluteLifetime.Seconds;
+        client.SlidingRefreshTokenLifetime = refresh.SlidingLifetime.Seconds;
+    }
+
+    private static RefreshTokenSettings ToRefreshTokenSettings(Client client) => new()
+    {
+        Usage = (TokenUsage)client.RefreshTokenUsage,
+        Expiration = (TokenExpiration)client.RefreshTokenExpiration,
+        AbsoluteLifetime = TokenLifetime.FromSeconds(client.AbsoluteRefreshTokenLifetime),
+        SlidingLifetime = TokenLifetime.FromSeconds(client.SlidingRefreshTokenLifetime)
+    };
+
+    private static ClientTokenSettingsAuditValue ToAuditValue(Client client) => new(
+        TokenLifetime.FromSeconds(client.AccessTokenLifetime),
+        TokenLifetime.FromSeconds(client.IdentityTokenLifetime),
+        client.RequireConsent,
+        client.AllowOfflineAccess,
+        ToRefreshTokenSettings(client));
 }
