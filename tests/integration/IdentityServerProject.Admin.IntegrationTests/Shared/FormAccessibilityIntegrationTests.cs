@@ -634,4 +634,218 @@ public class FormAccessibilityIntegrationTests(AdminWebFactory fixture) : IClass
         Assert.NotNull(resDoc.GetElementById("new-claim-type-help"));
         Assert.False(string.IsNullOrWhiteSpace(resDoc.GetElementById("new-claim-type-error")?.TextContent));
     }
+
+    [Fact]
+    public async Task Should_ActivateGenerateTabAndAnnounceError_When_ClientsSecretsGeneratePostFails()
+    {
+        AdminWebFactory factory = CreateFactory();
+        string clientId = $"secrets-a11y-{Guid.NewGuid():N}";
+        await factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext db = sp.GetRequiredService<ConfigurationDbContext>();
+            db.Clients.Add(new Client { ClientId = clientId, ClientName = "Secrets A11y Client", Enabled = true });
+            await db.SaveChangesAsync();
+        });
+
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        (string token, string? cookie) = await GetAntiForgeryAsync(client, $"/Admin/Clients/Secrets/{clientId}");
+
+        using HttpResponseMessage post = await PostFormAsync(
+            client,
+            $"/Admin/Clients/Secrets/{clientId}?handler=Generate",
+            token,
+            cookie,
+            new Dictionary<string, string>
+            {
+                ["Description"] = new string('s', 2500)
+            });
+
+        Assert.Equal(HttpStatusCode.OK, post.StatusCode);
+        IDocument doc = await GetDocumentAsync(post);
+
+        IHtmlCollection<IElement> tabs = doc.QuerySelectorAll("#client-secrets-tabs > ck-tab");
+        Assert.Equal(2, tabs.Length);
+        Assert.Null(tabs[0].GetAttribute("active"));
+        Assert.Equal("active", tabs[1].GetAttribute("active"));
+
+        IElement? summary = tabs[1].QuerySelector(".validation-summary.validation-summary-errors[role='alert']");
+        Assert.NotNull(summary);
+        Assert.False(string.IsNullOrWhiteSpace(summary!.TextContent));
+        AssertInvalidControlHasValidErrorLink(doc, "input[name='Description']");
+    }
+
+    [Fact]
+    public async Task Should_ActivateConsentTabAndShowInlineError_When_TokenSettingsRefreshLifetimeInvalid()
+    {
+        AdminWebFactory factory = CreateFactory();
+        string clientId = $"token-tab-a11y-{Guid.NewGuid():N}";
+        await factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext db = sp.GetRequiredService<ConfigurationDbContext>();
+            db.Clients.Add(new Client { ClientId = clientId, ClientName = "Token Tab Client", Enabled = true });
+            await db.SaveChangesAsync();
+        });
+
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        (string token, string? cookie) = await GetAntiForgeryAsync(client, $"/Admin/Clients/TokenSettings/{clientId}");
+
+        using HttpResponseMessage post = await PostFormAsync(
+            client,
+            $"/Admin/Clients/TokenSettings/{clientId}",
+            token,
+            cookie,
+            new Dictionary<string, string>
+            {
+                ["Input.AccessTokenLifetime"] = "3600",
+                ["Input.IdentityTokenLifetime"] = "300",
+                ["Input.AllowOfflineAccess"] = "true",
+                ["Input.RefreshTokenUsage"] = "1",
+                ["Input.RefreshTokenExpiration"] = "1",
+                ["Input.AbsoluteRefreshTokenLifetime"] = "10",
+                ["Input.SlidingRefreshTokenLifetime"] = "1296000"
+            });
+
+        Assert.Equal(HttpStatusCode.OK, post.StatusCode);
+        IDocument doc = await GetDocumentAsync(post);
+
+        IHtmlCollection<IElement> tabs = doc.QuerySelectorAll("#client-token-settings-tabs > ck-tab");
+        Assert.Equal(2, tabs.Length);
+        Assert.Null(tabs[0].GetAttribute("active"));
+        Assert.Equal("active", tabs[1].GetAttribute("active"));
+        AssertInvalidControlHasValidErrorLink(doc, "input[name='Input.AbsoluteRefreshTokenLifetime']");
+    }
+
+    [Fact]
+    public async Task Should_MarkInputNameInvalidWithInlineError_When_CreatingDuplicateApiScopeOrIdentityResource()
+    {
+        AdminWebFactory factory = CreateFactory();
+        string scopeName = $"dup.scope.{Guid.NewGuid():N}";
+        string resourceName = $"dup.resource.{Guid.NewGuid():N}";
+        await factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext db = sp.GetRequiredService<ConfigurationDbContext>();
+            db.ApiScopes.Add(new ApiScope { Name = scopeName, DisplayName = "Existing Scope", Enabled = true });
+            db.IdentityResources.Add(new IdentityResource { Name = resourceName, DisplayName = "Existing Resource", Enabled = true });
+            await db.SaveChangesAsync();
+        });
+
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        (string scopeToken, string? scopeCookie) = await GetAntiForgeryAsync(client, "/Admin/ApiScopes/Create");
+        using HttpResponseMessage scopePost = await PostFormAsync(client, "/Admin/ApiScopes/Create", scopeToken, scopeCookie, new Dictionary<string, string>
+        {
+            ["Input.Name"] = scopeName
+        });
+        Assert.Equal(HttpStatusCode.OK, scopePost.StatusCode);
+        IDocument scopeDoc = await GetDocumentAsync(scopePost);
+        AssertInvalidControlHasValidErrorLink(scopeDoc, "input[name='Input.Name']");
+        Assert.False(string.IsNullOrWhiteSpace(scopeDoc.GetElementById("scope-name-error")?.TextContent));
+
+        (string resToken, string? resCookie) = await GetAntiForgeryAsync(client, "/Admin/IdentityResources/Create");
+        using HttpResponseMessage resPost = await PostFormAsync(client, "/Admin/IdentityResources/Create", resToken, resCookie, new Dictionary<string, string>
+        {
+            ["Input.Name"] = resourceName
+        });
+        Assert.Equal(HttpStatusCode.OK, resPost.StatusCode);
+        IDocument resDoc = await GetDocumentAsync(resPost);
+        AssertInvalidControlHasValidErrorLink(resDoc, "input[name='Input.Name']");
+        Assert.False(string.IsNullOrWhiteSpace(resDoc.GetElementById("resource-name-error")?.TextContent));
+    }
+
+    [Fact]
+    public async Task Should_ShowInlineScopeDisplayNameErrorAndTabValidationSummaries_When_ApisEditorCreateScopeFails()
+    {
+        AdminWebFactory factory = CreateFactory();
+        string apiName = $"scopes-a11y-{Guid.NewGuid():N}";
+        await factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext db = sp.GetRequiredService<ConfigurationDbContext>();
+            db.ApiResources.Add(new ApiResource { Name = apiName, DisplayName = "Scopes A11y API", Enabled = true });
+            await db.SaveChangesAsync();
+        });
+
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        (string token, string? cookie) = await GetAntiForgeryAsync(client, $"/Admin/Apis/Editor?name={apiName}&tab=scopes");
+
+        using HttpResponseMessage post = await PostFormAsync(
+            client,
+            $"/Admin/Apis/Editor?handler=CreateScope&name={apiName}",
+            token,
+            cookie,
+            new Dictionary<string, string>
+            {
+                ["CreateScope.ScopeName"] = $"{apiName}.read",
+                ["CreateScope.ScopeDisplayName"] = new string('d', 300)
+            });
+
+        Assert.Equal(HttpStatusCode.OK, post.StatusCode);
+        IDocument doc = await GetDocumentAsync(post);
+
+        IElement? scopesTab = doc.QuerySelector("#api-resource-editor-tabs > ck-tab[data-tab='scopes']");
+        Assert.NotNull(scopesTab);
+        Assert.Equal("active", scopesTab!.GetAttribute("active"));
+        AssertInvalidControlHasValidErrorLink(doc, "input[name='CreateScope.ScopeDisplayName']");
+        Assert.False(string.IsNullOrWhiteSpace(doc.GetElementById("new-scope-display-name-error")?.TextContent));
+    }
+
+    [Fact]
+    public async Task Should_RenderRoleAlertValidationSummariesOnSecretsScopesAndClaimsForms_When_ApisEditorHasModelLevelError()
+    {
+        var mockApiService = new Mock<IdentityServerProject.Services.Apis.IApiResourceEditorService>();
+        var editorModel = new IdentityServerProject.Services.Apis.ApiResourceEditorModel
+        {
+            IsNew = false,
+            Name = "summary.api",
+            DisplayName = "Summary API",
+            Description = "Summary description",
+            Enabled = true,
+            Secrets = [],
+            Scopes = [],
+            Claims = []
+        };
+        mockApiService.Setup(s => s.GetForEditAsync(
+                IdentityServerProject.Services.Scopes.ScopeName.Create("summary.api"),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(editorModel);
+        mockApiService.Setup(s => s.GetAllApiScopeNamesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(["summary.existing"]);
+        mockApiService.Setup(s => s.AddSecretAsync(
+                It.IsAny<IdentityServerProject.Services.Apis.AddApiResourceSecretCommand>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(IdentityServerProject.Services.Apis.ApiResourceAddSecretResult.ValidationFailure(
+                string.Empty, "Secret generation blocked by policy."));
+
+        WebApplicationFactory<Program> factory = CreateFactory().WithWebHostBuilder(b =>
+            b.ConfigureTestServices(s => s.AddSingleton(mockApiService.Object)));
+        _disposables.Add(factory);
+
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        (string token, string? cookie) = await GetAntiForgeryAsync(client, "/Admin/Apis/Editor?name=summary.api&tab=secrets");
+
+        using HttpResponseMessage post = await PostFormAsync(
+            client,
+            "/Admin/Apis/Editor?handler=AddSecret&name=summary.api",
+            token,
+            cookie,
+            new Dictionary<string, string>
+            {
+                ["Secret.Description"] = "Test"
+            });
+
+        Assert.Equal(HttpStatusCode.OK, post.StatusCode);
+        IDocument doc = await GetDocumentAsync(post);
+
+        IElement? secretsTab = doc.QuerySelector("#api-resource-editor-tabs > ck-tab[data-tab='secrets']");
+        Assert.NotNull(secretsTab);
+        Assert.Equal("active", secretsTab!.GetAttribute("active"));
+
+        IElement? secretsSummary = doc.QuerySelector("ck-tab[data-tab='secrets'] form .validation-summary.validation-summary-errors[role='alert']");
+        IElement? scopesSummary = doc.QuerySelector("ck-tab[data-tab='scopes'] form .validation-summary.validation-summary-errors[role='alert']");
+        IElement? claimsSummary = doc.QuerySelector("ck-tab[data-tab='claims'] form .validation-summary.validation-summary-errors[role='alert']");
+
+        Assert.NotNull(secretsSummary);
+        Assert.NotNull(scopesSummary);
+        Assert.NotNull(claimsSummary);
+        Assert.Contains("Secret generation blocked by policy.", secretsSummary!.TextContent);
+    }
 }

@@ -116,4 +116,23 @@ public class ModelStateExtensionsTests
 
         Assert.Equal(["Invalid client ID."], modelState["ClientId"]!.Errors.Select(e => e.ErrorMessage).ToArray());
     }
+
+    [Fact]
+    public void FieldKey_FormatsPrefixedAndUnprefixedKeys()
+    {
+        Assert.Equal("Input.Name", ModelStateExtensions.FieldKey("Input", "Name"));
+        Assert.Equal("Name", ModelStateExtensions.FieldKey(string.Empty, "Name"));
+    }
+
+    [Fact]
+    public void AddFieldError_RecordsErrorUnderPrefixedKey()
+    {
+        var modelState = new ModelStateDictionary();
+
+        modelState.AddFieldError("Input", "Name", "Scope name already exists.");
+
+        Assert.False(modelState.ContainsKey("Name"));
+        Assert.Equal(["Scope name already exists."],
+            modelState["Input.Name"]!.Errors.Select(e => e.ErrorMessage).ToArray());
+    }
 }

@@ -812,4 +812,25 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
             Assert.DoesNotContain("claim2", model.Claims);
         });
     }
+
+    [Fact]
+    public async Task Should_RecordErrorUnderCreateScopeScopeDisplayName_When_CreateScopeDisplayNameExceedsMaxLength()
+    {
+        string name = $"{Guid.NewGuid():N}-scope-display-api";
+        await SeedApiResourceAsync(new ApiResource { Name = name, Enabled = true });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            AdminMutationResult result = await service.CreateScopeAsync(
+                new CreateApiResourceScopeCommand(
+                    ScopeName.Create(name),
+                    $"{name}.read",
+                    new string('d', ValidationConstants.MaxDisplayNameLength + 1)));
+
+            Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+            Assert.False(result.Errors.ContainsKey("CreateScope.DisplayName"));
+            Assert.True(result.Errors.ContainsKey("CreateScope.ScopeDisplayName"));
+        });
+    }
 }
