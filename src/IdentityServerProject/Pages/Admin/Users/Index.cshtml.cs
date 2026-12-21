@@ -43,15 +43,9 @@ public sealed class IndexModel : PageModel
         if (result.Status == UserUnlockStatus.NotFound)
             return NotFound();
 
-        if (result.Status == UserUnlockStatus.Failed)
-        {
-            StatusMessage = result.Errors.Count == 0
-                ? "Unable to unlock the user account."
-                : $"Unable to unlock the user account: {string.Join(" ", result.Errors)}";
-            return RedirectToPage(new { Filter, PageNumber });
-        }
-
-        StatusMessage = "User account has been unlocked successfully.";
+        StatusMessage = result.Status == UserUnlockStatus.Failed
+            ? UserUnlockMessages.FormatFailure(result)
+            : UserUnlockMessages.Success;
         return RedirectToPage(new { Filter, PageNumber });
     }
 }
