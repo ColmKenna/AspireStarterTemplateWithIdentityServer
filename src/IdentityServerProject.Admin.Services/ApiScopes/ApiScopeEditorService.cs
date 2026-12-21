@@ -54,17 +54,24 @@ public sealed class ApiScopeEditorService(
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(name))
-            return await DenyMissingNameAsync(name, displayName, cancellationToken);
+            return await DenyAsync(AuditAction.Create, AuditReasonCode.ValidationFailed, name, displayName ?? name,
+                "Scope name is required.",
+                AdminMutationResult.ValidationFailure(string.Empty, "Scope name is required."), cancellationToken);
 
         if (!ScopeValidationHelper.IsValidScopeName(name))
-            return await DenyInvalidNameAsync(name, displayName, cancellationToken);
+            return await DenyAsync(AuditAction.Create, AuditReasonCode.ValidationFailed, name, displayName ?? name,
+                "Scope name contains invalid characters. Spaces are not allowed.",
+                AdminMutationResult.ValidationFailure(string.Empty,
+                    "Scope name contains invalid characters. Spaces are not allowed."), cancellationToken);
 
         bool scopeNameIsInUse = await _configurationDbContext.ApiScopes
             .AsNoTracking()
             .AnyAsync(s => s.Name == name, cancellationToken);
 
         if (scopeNameIsInUse)
-            return await DenyNameCollisionAsync(name, displayName, "A scope with this name already exists.",
+            return await DenyAsync(AuditAction.Create, AuditReasonCode.NameCollision, name, displayName ?? name,
+                "A scope with this name already exists.",
+                AdminMutationResult.ConflictResult(string.Empty, "A scope with this name already exists."),
                 cancellationToken);
 
         bool identityResourceNameIsInUse = await _configurationDbContext.IdentityResources
@@ -72,8 +79,10 @@ public sealed class ApiScopeEditorService(
             .AnyAsync(r => r.Name == name, cancellationToken);
 
         if (identityResourceNameIsInUse)
-            return await DenyNameCollisionAsync(name, displayName,
-                "An identity resource with this name already exists.", cancellationToken);
+            return await DenyAsync(AuditAction.Create, AuditReasonCode.NameCollision, name, displayName ?? name,
+                "An identity resource with this name already exists.",
+                AdminMutationResult.ConflictResult(string.Empty, "An identity resource with this name already exists."),
+                cancellationToken);
 
         try
         {
@@ -102,27 +111,6 @@ public sealed class ApiScopeEditorService(
             await _audit.AuditFailedAsync(AuditAction.Create, name, displayName ?? name, ex, cancellationToken);
             throw;
         }
-    }
-
-    private async Task<AdminMutationResult> DenyMissingNameAsync(
-        string name,
-        string? displayName,
-        CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.ValidationFailed, name, displayName ?? name,
-            "Scope name is required.", cancellationToken);
-        return AdminMutationResult.ValidationFailure(string.Empty, "Scope name is required.");
-    }
-
-    private async Task<AdminMutationResult> DenyInvalidNameAsync(
-        string name,
-        string? displayName,
-        CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.ValidationFailed, name, displayName ?? name,
-            "Scope name contains invalid characters. Spaces are not allowed.", cancellationToken);
-        return AdminMutationResult.ValidationFailure(string.Empty,
-            "Scope name contains invalid characters. Spaces are not allowed.");
     }
 
     public Task<bool> UpdateBasicsAsync(
@@ -197,7 +185,8 @@ public sealed class ApiScopeEditorService(
         CancellationToken cancellationToken = default)
     {
         if (!claimType.IsValid)
-            return await DenyInvalidClaimTypeAsync(name, cancellationToken);
+            return await DenyAsync(AuditAction.AddClaim, AuditReasonCode.ValidationFailed, name, name,
+                "Claim type is required and must not exceed the maximum length.", false, cancellationToken);
 
         ApiScope? entity = await LoadScopeAsync(name, asNoTracking: false, cancellationToken);
         if (entity is null)
@@ -228,13 +217,6 @@ public sealed class ApiScopeEditorService(
         }
     }
 
-    private async Task<bool> DenyInvalidClaimTypeAsync(string name, CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.AddClaim, AuditReasonCode.ValidationFailed, name, name,
-            "Claim type is required and must not exceed the maximum length.", cancellationToken);
-        return false;
-    }
-
     public Task<bool> RemoveClaimAsync(ScopeName name, ClaimType claimType,
         CancellationToken cancellationToken = default) =>
         _audit.ExecuteAuditedAsync(
@@ -250,7 +232,8 @@ public sealed class ApiScopeEditorService(
         ApiScope? entity = await LoadScopeAsync(name, asNoTracking: false, cancellationToken);
         ApiScopeClaim? claim = entity?.UserClaims.FirstOrDefault(c => c.Type == claimType.Value);
         if (entity is null || claim is null)
-            return await DenyClaimNotFoundAsync(name, claimType, cancellationToken);
+            return await DenyAsync(AuditAction.RemoveClaim, AuditReasonCode.NotFound, name, name,
+                $"API Scope '{name}' or claim '{claimType}' was not found.", false, cancellationToken);
 
         try
         {
@@ -271,14 +254,6 @@ public sealed class ApiScopeEditorService(
             await _audit.AuditFailedAsync(AuditAction.RemoveClaim, name, name, ex, cancellationToken);
             throw;
         }
-    }
-
-    private async Task<bool> DenyClaimNotFoundAsync(string name, ClaimType claimType,
-        CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(AuditAction.RemoveClaim, AuditReasonCode.NotFound, name, name,
-            $"API Scope '{name}' or claim '{claimType}' was not found.", cancellationToken);
-        return false;
     }
 
     private async Task<ApiScope?> LoadScopeAsync(string name, bool asNoTracking, CancellationToken cancellationToken)
@@ -308,22 +283,15 @@ public sealed class ApiScopeEditorService(
         };
     }
 
-    private async Task<AdminMutationResult> DenyNameCollisionAsync(
-        string name,
-        string? displayName,
-        string message,
-        CancellationToken cancellationToken)
+    private async Task<TResult> DenyAsync<TResult>(AuditAction action, AuditReasonCode reasonCode,
+        string targetId, string targetName, string details, TResult result, CancellationToken cancellationToken)
     {
-        await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.NameCollision, name, displayName ?? name,
-            message, cancellationToken);
-        return AdminMutationResult.ConflictResult(string.Empty, message);
+        await _audit.AuditDeniedAsync(action, reasonCode, targetId, targetName, details, cancellationToken);
+        return result;
     }
 
-    private async Task<bool> HandleScopeNotFoundAsync(AuditAction action, string name,
-        CancellationToken cancellationToken)
-    {
-        await _audit.AuditDeniedAsync(action, AuditReasonCode.NotFound, name, name,
-            $"API Scope '{name}' was not found.", cancellationToken);
-        return false;
-    }
+    private Task<bool> HandleScopeNotFoundAsync(AuditAction action, string name,
+        CancellationToken cancellationToken) =>
+        DenyAsync(action, AuditReasonCode.NotFound, name, name,
+            $"API Scope '{name}' was not found.", false, cancellationToken);
 }
