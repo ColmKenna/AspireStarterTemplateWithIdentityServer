@@ -2,10 +2,11 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import {
   BffUser,
   CatalogItem,
+  DEFAULT_CATALOG_PAGE_LIMIT,
   OrderSummary,
   createOrder,
   fetchBffUser,
-  getCatalogItems,
+  getCatalogPage,
   getOrders
 } from './api/bffClient';
 import { DataTable, DataTableColumn } from './components/DataTable';
@@ -34,6 +35,8 @@ function isAbortError(err: unknown): boolean {
 export default function App() {
   const [user, setUser] = useState<BffUser | null>(null);
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const [catalogNextCursor, setCatalogNextCursor] = useState<string | null>(null);
+  const [loadingMoreCatalog, setLoadingMoreCatalog] = useState<boolean>(false);
   const [orders, setOrders] = useState<OrderSummary[]>([]);
   const [selectedItemId, setSelectedItemId] = useState<string>('');
   const [quantity, setQuantity] = useState<number>(1);
@@ -43,6 +46,7 @@ export default function App() {
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string>('');
   const statusFrameRef = useRef<number | null>(null);
+  const loadMoreAbortRef = useRef<AbortController | null>(null);
 
   const announceStatus = useCallback((message: string) => {
     if (statusFrameRef.current !== null) {
@@ -67,6 +71,8 @@ export default function App() {
         window.cancelAnimationFrame(statusFrameRef.current);
         statusFrameRef.current = null;
       }
+      loadMoreAbortRef.current?.abort();
+      loadMoreAbortRef.current = null;
     };
   }, []);
 
@@ -86,12 +92,13 @@ export default function App() {
 
     async function loadCatalog() {
       try {
-        const items = await getCatalogItems(signal);
+        const page = await getCatalogPage({ limit: DEFAULT_CATALOG_PAGE_LIMIT, signal });
         if (signal.aborted) return;
 
-        setCatalog(items);
-        if (items.length > 0) {
-          setSelectedItemId((current) => current || items[0].id);
+        setCatalog(page.items);
+        setCatalogNextCursor(page.nextCursor);
+        if (page.items.length > 0) {
+          setSelectedItemId((current) => current || page.items[0].id);
         }
       } catch (err) {
         if (!signal.aborted && !isAbortError(err)) {
@@ -137,6 +144,46 @@ export default function App() {
       controller.abort();
     };
   }, [announceStatus]);
+
+  async function handleLoadMoreCatalog() {
+    if (!catalogNextCursor || loadingMoreCatalog) return;
+
+    loadMoreAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadMoreAbortRef.current = controller;
+
+    setLoadingMoreCatalog(true);
+    setError(null);
+    announceStatus('Loading more catalog items...');
+    try {
+      const page = await getCatalogPage({
+        limit: DEFAULT_CATALOG_PAGE_LIMIT,
+        cursor: catalogNextCursor,
+        signal: controller.signal
+      });
+      if (controller.signal.aborted) return;
+
+      setCatalog((prev) => {
+        const existingIds = new Set(prev.map((item) => item.id));
+        const nextItems = page.items.filter((item) => !existingIds.has(item.id));
+        return nextItems.length === 0 ? prev : [...prev, ...nextItems];
+      });
+      setCatalogNextCursor(page.nextCursor);
+      announceStatus(`Loaded ${page.items.length} more catalog items.`);
+    } catch (err) {
+      if (!controller.signal.aborted && !isAbortError(err)) {
+        setError(err instanceof Error ? err.message : 'Unable to load more catalog items.');
+        announceStatus('');
+      }
+    } finally {
+      if (loadMoreAbortRef.current === controller) {
+        loadMoreAbortRef.current = null;
+      }
+      if (!controller.signal.aborted) {
+        setLoadingMoreCatalog(false);
+      }
+    }
+  }
 
   async function handleOrderSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -201,13 +248,27 @@ export default function App() {
           ) : catalog.length === 0 ? (
             <p>No catalog items available.</p>
           ) : (
-            <DataTable
-              caption="Public catalog items"
-              ariaLabelledBy="catalog-heading"
-              columns={catalogColumns}
-              rows={catalog}
-              getRowKey={(item) => item.id}
-            />
+            <>
+              <DataTable
+                caption="Public catalog items"
+                ariaLabelledBy="catalog-heading"
+                columns={catalogColumns}
+                rows={catalog}
+                getRowKey={(item) => item.id}
+              />
+              {catalogNextCursor && (
+                <div className="pagination">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => void handleLoadMoreCatalog()}
+                    disabled={loadingMoreCatalog}
+                  >
+                    {loadingMoreCatalog ? 'Loading more...' : 'Load more catalog items'}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </section>
 
@@ -248,6 +309,16 @@ export default function App() {
                 <button type="submit" className="btn btn-primary" disabled={submitting}>
                   {submitting ? 'Placing...' : 'Create Order'}
                 </button>
+                {catalogNextCursor && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => void handleLoadMoreCatalog()}
+                    disabled={loadingMoreCatalog}
+                  >
+                    {loadingMoreCatalog ? 'Loading more...' : 'Load more items'}
+                  </button>
+                )}
               </form>
 
               {orders.length === 0 ? (

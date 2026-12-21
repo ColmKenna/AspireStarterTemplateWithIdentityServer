@@ -1,8 +1,10 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -14,10 +16,11 @@ using Sales.Api;
 using Sales.Api.Features.Catalog;
 using Sales.Api.Features.Orders;
 using Sales.Web.Services;
+using Xunit.Abstractions;
 
 namespace Sales.Platform.IntegrationTests;
 
-public sealed class SalesApiIntegrationTests
+public sealed class SalesApiIntegrationTests(ITestOutputHelper output)
 {
     private static WebApplicationFactory<SalesApiEntryPoint> CreateAuthenticatedFactory() =>
         new WebApplicationFactory<SalesApiEntryPoint>().WithWebHostBuilder(builder =>
@@ -394,5 +397,170 @@ public sealed class SalesApiIntegrationTests
         Assert.Equal("alice", me.GetProperty("name").GetString());
         Assert.Equal("SysAdmin", Assert.Single(me.GetProperty("roles").EnumerateArray()).GetString());
         Assert.Equal("api", Assert.Single(me.GetProperty("scopes").EnumerateArray()).GetString());
+    }
+
+    [Fact]
+    public async Task Should_EnforceDefaultLimitAndPaginateAllItemsInAscendingSkuOrder_When_CatalogEndpoint()
+    {
+        await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
+        using HttpClient adminClient = factory.CreateClient();
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName, "admin|api|SysAdmin");
+        using HttpClient publicClient = factory.CreateClient();
+
+        // Seed 60 additional items (total 63 items > DefaultPageLimit 50)
+        for (int i = 0; i < 60; i++)
+        {
+            using HttpResponseMessage createResp = await adminClient.PostAsJsonAsync(
+                "/api/v1/catalog/items",
+                new { Sku = $"SKU-P{i:D3}", Name = $"Paginated Item {i}", UnitPrice = 10m + i });
+            Assert.Equal(HttpStatusCode.Created, createResp.StatusCode);
+        }
+
+        // Default call returns at most 50 items and emits X-Next-Cursor
+        using HttpResponseMessage defaultResp = await publicClient.GetAsync("/api/v1/catalog/items");
+        Assert.Equal(HttpStatusCode.OK, defaultResp.StatusCode);
+        List<CatalogItemSummary>? firstPage = await defaultResp.Content.ReadFromJsonAsync<List<CatalogItemSummary>>();
+        Assert.NotNull(firstPage);
+        Assert.Equal(CatalogEndpoints.DefaultPageLimit, firstPage!.Count);
+        string firstCursor = Assert.Single(defaultResp.Headers.GetValues(CatalogEndpoints.NextCursorHeaderName));
+
+        // Follow cursor to collect remaining items
+        using HttpResponseMessage secondResp = await publicClient.GetAsync(
+            $"/api/v1/catalog/items?cursor={Uri.EscapeDataString(firstCursor)}");
+        Assert.Equal(HttpStatusCode.OK, secondResp.StatusCode);
+        List<CatalogItemSummary>? secondPage = await secondResp.Content.ReadFromJsonAsync<List<CatalogItemSummary>>();
+        Assert.NotNull(secondPage);
+        Assert.Equal(13, secondPage!.Count);
+        Assert.False(secondResp.Headers.Contains(CatalogEndpoints.NextCursorHeaderName));
+
+        string[] allSkus = firstPage.Concat(secondPage).Select(i => i.Sku).ToArray();
+        Assert.Equal(63, allSkus.Length);
+        Assert.Equal(63, allSkus.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        for (int i = 1; i < allSkus.Length; i++)
+            Assert.True(StringComparer.OrdinalIgnoreCase.Compare(allSkus[i - 1], allSkus[i]) < 0);
+
+        // Order creation succeeds for an item on page 2 (beyond the first 50 items)
+        using HttpClient aliceClient = factory.CreateClient();
+        aliceClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName, "alice|api");
+        CatalogItemSummary page2Item = secondPage[^1];
+        using HttpResponseMessage orderResp = await aliceClient.PostAsJsonAsync(
+            "/api/v1/orders",
+            new CreateOrderRequest(page2Item.Id, 2));
+        Assert.Equal(HttpStatusCode.Created, orderResp.StatusCode);
+        OrderSummary? createdOrder = await orderResp.Content.ReadFromJsonAsync<OrderSummary>();
+        Assert.NotNull(createdOrder);
+        Assert.Equal(page2Item.Id, createdOrder!.CatalogItemId);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/catalog/items?limit=0")]
+    [InlineData("/api/v1/catalog/items?limit=-5")]
+    [InlineData("/api/v1/catalog/items?limit=201")]
+    [InlineData("/api/v1/catalog/items?limit=abc")]
+    [InlineData("/api/v1/catalog/items?limit=")]
+    [InlineData("/api/v1/catalog/items?cursor=not-a-valid-cursor!")]
+    [InlineData("/api/v1/catalog/items?cursor=")]
+    public async Task Should_ReturnBadRequestForInvalidLimitOrCursor_When_CatalogEndpoint(string requestUrl)
+    {
+        await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
+        using HttpClient client = factory.CreateClient();
+
+        using HttpResponseMessage response = await client.GetAsync(requestUrl);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Should_RequestBoundedPagesAndFollowNextCursor_When_SalesPublicApiClient()
+    {
+        await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
+        using HttpClient httpClient = factory.CreateClient();
+
+        var apiClient = new SalesPublicApiClient(httpClient);
+        ApiCallResult<CatalogPageDto> page1 = await apiClient.GetCatalogPageAsync(limit: 2, cancellationToken: CancellationToken.None);
+        Assert.True(page1.Succeeded);
+        Assert.Equal(2, page1.Value!.Items.Count);
+        Assert.NotNull(page1.Value.NextCursor);
+
+        ApiCallResult<CatalogPageDto> page2 = await apiClient.GetCatalogPageAsync(
+            limit: 2,
+            cursor: page1.Value.NextCursor,
+            cancellationToken: CancellationToken.None);
+        Assert.True(page2.Succeeded);
+        Assert.Single(page2.Value!.Items);
+        Assert.Null(page2.Value.NextCursor);
+    }
+
+    [Fact]
+    [Trait("Category", "Benchmark")]
+    public async Task Should_BoundPayloadAndResponseTime_When_BenchmarkingOneThousandCatalogItemsHttp()
+    {
+        const int totalItems = 1_000;
+        const int iterations = 100;
+
+        await using WebApplicationFactory<SalesApiEntryPoint> factory = CreateAuthenticatedFactory();
+        using HttpClient adminClient = factory.CreateClient();
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName, "admin|api|SysAdmin");
+        using HttpClient publicClient = factory.CreateClient();
+
+        List<CatalogItemSummary> allItems = [];
+        for (int i = 0; i < totalItems - 3; i++)
+        {
+            using HttpResponseMessage resp = await adminClient.PostAsJsonAsync(
+                "/api/v1/catalog/items",
+                new { Sku = $"SKU-B{i:D5}", Name = $"Benchmark Product {i:D5}", UnitPrice = 29.99m + (i % 50) });
+            Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
+        }
+
+        // Collect all 1,000 items to compute exact baseline full-catalog JSON payload size
+        string? cursor = null;
+        do
+        {
+            string url = cursor is null
+                ? "/api/v1/catalog/items?limit=200"
+                : $"/api/v1/catalog/items?limit=200&cursor={Uri.EscapeDataString(cursor)}";
+            using HttpResponseMessage resp = await publicClient.GetAsync(url);
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+            allItems.AddRange((await resp.Content.ReadFromJsonAsync<List<CatalogItemSummary>>())!);
+            cursor = resp.Headers.TryGetValues(CatalogEndpoints.NextCursorHeaderName, out IEnumerable<string>? values)
+                ? values.FirstOrDefault()
+                : null;
+        } while (cursor is not null);
+
+        Assert.Equal(totalItems, allItems.Count);
+        byte[] baselineFullPayload = JsonSerializer.SerializeToUtf8Bytes(
+            allItems,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        // Warm up endpoint
+        using (HttpResponseMessage warm = await publicClient.GetAsync("/api/v1/catalog/items"))
+            Assert.Equal(HttpStatusCode.OK, warm.StatusCode);
+
+        // Measure baseline serialization + sorting equivalent vs paginated HTTP endpoint
+        var baselineSw = Stopwatch.StartNew();
+        for (int i = 0; i < iterations; i++)
+        {
+            CatalogItemSummary[] sorted = allItems.OrderBy(x => x.Sku, StringComparer.OrdinalIgnoreCase).ToArray();
+            _ = JsonSerializer.SerializeToUtf8Bytes(sorted, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        }
+        baselineSw.Stop();
+
+        long pagedPayloadBytes = 0;
+        var postFixSw = Stopwatch.StartNew();
+        for (int i = 0; i < iterations; i++)
+        {
+            using HttpResponseMessage resp = await publicClient.GetAsync("/api/v1/catalog/items");
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+            byte[] body = await resp.Content.ReadAsByteArrayAsync();
+            pagedPayloadBytes = body.Length;
+        }
+        postFixSw.Stop();
+
+        output.WriteLine($"HTTP GET /api/v1/catalog/items benchmark ({totalItems:N0} items, {iterations}x):");
+        output.WriteLine($"  Baseline (1,000 items, sort+serialize) : {baselineSw.Elapsed.TotalMilliseconds:F2} ms, {baselineFullPayload.Length:N0} bytes/response");
+        output.WriteLine($"  Post-fix (50 items, full HTTP call)    : {postFixSw.Elapsed.TotalMilliseconds:F2} ms, {pagedPayloadBytes:N0} bytes/response");
+
+        Assert.True(
+            pagedPayloadBytes * 15 < baselineFullPayload.Length,
+            $"Expected paginated payload ({pagedPayloadBytes} bytes) to be >15x smaller than baseline ({baselineFullPayload.Length} bytes).");
     }
 }

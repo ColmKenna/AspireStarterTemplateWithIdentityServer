@@ -362,4 +362,105 @@ public sealed class SalesWebIntegrationTests
         Assert.Contains("Order 22222222-2222-2222-2222-222222222201 created for Sales Starter Pack.",
             await client.GetStringAsync(response.Headers.Location));
     }
+
+    [Fact]
+    public async Task Should_RenderBoundedCatalogPagesAndPaginationControls_When_CatalogHasNextCursor()
+    {
+        var handler = new PaginatedStubCatalogHandler();
+        await using WebApplicationFactory<SalesWebEntryPoint> factory = CreateWebFactory(authenticateUser: true)
+            .WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureTestServices(services =>
+                {
+                    services.AddHttpClient<SalesPublicApiClient>(client =>
+                            client.BaseAddress = new Uri("https://sales-api.test"))
+                        .ConfigurePrimaryHttpMessageHandler(() => handler);
+                });
+            });
+
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+
+        // Page 1 of /
+        string homePage1Html = await client.GetStringAsync("/");
+        Assert.Contains("SKU-100", homePage1Html);
+        Assert.DoesNotContain("SKU-200", homePage1Html);
+        Assert.Contains("aria-label=\"Catalog pagination\"", homePage1Html);
+        Assert.Contains("cursor=page-2-token", homePage1Html);
+        Assert.Contains("Next page", homePage1Html);
+        Assert.DoesNotContain("First page", homePage1Html);
+
+        // Page 2 of /
+        string homePage2Html = await client.GetStringAsync("/?cursor=page-2-token");
+        Assert.Contains("SKU-200", homePage2Html);
+        Assert.DoesNotContain("SKU-100", homePage2Html);
+        Assert.Contains("First page", homePage2Html);
+        Assert.DoesNotContain("Next page", homePage2Html);
+
+        // Page 1 of /Orders
+        string ordersPage1Html = await client.GetStringAsync("/Orders");
+        Assert.Contains("SKU-100", ordersPage1Html);
+        Assert.DoesNotContain("SKU-200", ordersPage1Html);
+        Assert.Contains("catalogCursor=page-2-token", ordersPage1Html);
+        Assert.Contains("Next catalog page", ordersPage1Html);
+
+        // Page 2 of /Orders
+        string ordersPage2Html = await client.GetStringAsync("/Orders?catalogCursor=page-2-token");
+        Assert.Contains("SKU-200", ordersPage2Html);
+        Assert.DoesNotContain("SKU-100", ordersPage2Html);
+        Assert.Contains("First catalog page", ordersPage2Html);
+        Assert.DoesNotContain("Next catalog page", ordersPage2Html);
+    }
+
+    private sealed class PaginatedStubCatalogHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.AbsolutePath == "/api/v1/catalog/items")
+            {
+                string query = request.RequestUri.Query;
+                if (query.Contains("cursor=page-2-token", StringComparison.Ordinal))
+                {
+                    CatalogItemSummary[] page2 =
+                    [
+                        new(Guid.Parse("11111111-1111-1111-1111-111111111102"), "SKU-200", "Sales Pro Seat", 149.00m)
+                    ];
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = JsonContent.Create(page2)
+                    });
+                }
+
+                CatalogItemSummary[] page1 =
+                [
+                    new(SampleCatalogItemId, "SKU-100", "Sales Starter Pack", 49.00m)
+                ];
+                var response = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(page1)
+                };
+                response.Headers.Add(SalesPublicApiClient.NextCursorHeaderName, "page-2-token");
+                return Task.FromResult(response);
+            }
+
+            if (request.RequestUri?.AbsolutePath == "/api/v1/info")
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new
+                    {
+                        service = "Sales.Api",
+                        architecture = "modular-monolith",
+                        modules = new[] { "Catalog", "Orders" },
+                        serverTimeUtc = DateTimeOffset.UtcNow
+                    })
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+    }
 }

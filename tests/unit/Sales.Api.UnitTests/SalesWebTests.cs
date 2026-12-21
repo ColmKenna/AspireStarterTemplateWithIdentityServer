@@ -65,7 +65,43 @@ public class SalesWebTests
         Assert.Equal("Sales.Api returned an empty order response.", created.ErrorMessage);
     }
 
+    [Fact]
+    public async Task Should_ReadNextCursorAndForwardQueryParameters_When_GetCatalogPageAsync()
+    {
+        string? capturedUri = null;
+        using var http = new HttpClient(new DelegateHandler(request =>
+        {
+            capturedUri = request.RequestUri?.PathAndQuery;
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """[{"id":"11111111-1111-1111-1111-111111111101","sku":"SKU-100","name":"Starter","unitPrice":49.00}]""",
+                    System.Text.Encoding.UTF8,
+                    "application/json")
+            };
+            response.Headers.Add(SalesPublicApiClient.NextCursorHeaderName, "cursor-token-2");
+            return response;
+        }))
+        {
+            BaseAddress = new Uri("https://sales.test")
+        };
+
+        var client = new SalesPublicApiClient(http);
+        ApiCallResult<CatalogPageDto> result = await client.GetCatalogPageAsync(limit: 25, cursor: "cursor-token-1", CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal("/api/v1/catalog/items?limit=25&cursor=cursor-token-1", capturedUri);
+        Assert.Single(result.Value!.Items);
+        Assert.Equal("cursor-token-2", result.Value.NextCursor);
+    }
+
     private static HttpClient Client(string failure) => new(new Handler(failure)) { BaseAddress = new Uri("https://sales.test") };
+
+    private sealed class DelegateHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(responder(request));
+    }
 
     private sealed class Handler(string failure) : HttpMessageHandler
     {
