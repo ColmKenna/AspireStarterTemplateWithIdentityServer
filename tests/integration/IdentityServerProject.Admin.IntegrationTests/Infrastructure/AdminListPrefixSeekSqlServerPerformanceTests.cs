@@ -229,7 +229,7 @@ public sealed class AdminListPrefixSeekSqlServerPerformanceTests(
                         .AddInterceptors(capture)
                         .Options;
                     await using var db = new ApplicationDbContext(intercepted);
-                    var store = new EfRoleAdministrationStore(db, roleManager: null!, userManager: null!);
+                    var store = new EfRoleAdministrationStore(db, roleManager: null!);
                     ListResult<RoleListItem> result = await store.GetRolesAsync(new ListQuery("target-prefix", Pagination.From(1, 20)));
                     Assert.Equal(2, result.TotalCount);
                     return capture.Commands.Take(2).ToList();

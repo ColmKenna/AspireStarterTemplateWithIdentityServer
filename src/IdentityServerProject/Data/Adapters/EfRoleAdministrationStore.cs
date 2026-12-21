@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using IdentityServerProject.Security;
 using IdentityServerProject.Services;
 using IdentityServerProject.Services.Roles;
@@ -11,7 +12,6 @@ namespace IdentityServerProject.Data.Adapters;
 public sealed class EfRoleAdministrationStore(
     ApplicationDbContext dbContext,
     RoleManager<IdentityRole> roleManager,
-    UserManager<ApplicationUser> userManager,
     ISecurityStampCacheInvalidator? securityStampCacheInvalidator = null) : IRoleAdministrationStore
 {
     private const int UserQueryBatchSize = 500;
@@ -19,7 +19,6 @@ public sealed class EfRoleAdministrationStore(
     private readonly RoleManager<IdentityRole> _roleManager = roleManager;
     private readonly ISecurityStampCacheInvalidator _securityStampCacheInvalidator =
         securityStampCacheInvalidator ?? NoOpSecurityStampCacheInvalidator.Instance;
-    private readonly UserManager<ApplicationUser> _userManager = userManager;
 
     public async Task<ListResult<RoleListItem>> GetRolesAsync(
         ListQuery query,
@@ -135,23 +134,22 @@ public sealed class EfRoleAdministrationStore(
 
             foreach (string[] batch in affectedUserIdStrings.Chunk(UserQueryBatchSize))
             {
-                List<ApplicationUser> affectedUsers = await _dbContext.Users
-                    .Where(u => batch.Contains(u.Id))
-                    .ToListAsync(ct);
+                // A fresh CSPRNG security stamp and concurrency stamp are generated per chunk so the
+                // same pure-LINQ ExecuteUpdateAsync translates identically on SQL Server and SQLite
+                // without provider-specific raw SQL. Every affected user's stamps rotate away from
+                // their prior values, and SecurityStamp is never exposed outside encrypted cookies.
+                string newSecurityStamp = GenerateSecurityStamp();
+                string newConcurrencyStamp = Guid.NewGuid().ToString();
 
-                foreach (ApplicationUser user in affectedUsers)
-                {
-                    IdentityResult stampResult = await _userManager.UpdateSecurityStampAsync(user);
-                    if (!stampResult.Succeeded)
-                    {
-                        await transaction.RollbackAsync(ct);
-                        outcome = (RoleDeleteOutcome.ValidationFailed, targetName, []);
-                        return;
-                    }
-                }
+                await _dbContext.Users
+                    .Where(u => batch.Contains(u.Id))
+                    .ExecuteUpdateAsync(
+                        setters => setters
+                            .SetProperty(u => u.SecurityStamp, newSecurityStamp)
+                            .SetProperty(u => u.ConcurrencyStamp, newConcurrencyStamp),
+                        ct);
             }
 
-            await _dbContext.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
 
             foreach (string affectedUserId in affectedUserIdStrings)
@@ -166,6 +164,9 @@ public sealed class EfRoleAdministrationStore(
 
         return outcome;
     }
+
+    private static string GenerateSecurityStamp() =>
+        Convert.ToHexString(RandomNumberGenerator.GetBytes(20));
 
     private static IQueryable<IdentityRole> ApplyFilter(IQueryable<IdentityRole> query, string? filter)
     {

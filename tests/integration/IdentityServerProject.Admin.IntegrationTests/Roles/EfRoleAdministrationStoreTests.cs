@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Data;
@@ -7,8 +8,12 @@ using IdentityServerProject.Services;
 using IdentityServerProject.Services.Roles;
 using IdentityServerProject.Services.Users;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Moq;
 using PersistedGrant = Duende.IdentityServer.EntityFramework.Entities.PersistedGrant;
 
@@ -105,8 +110,7 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
         await using var interceptedDb = new ApplicationDbContext(options);
         var store = new EfRoleAdministrationStore(
             interceptedDb,
-            sp.GetRequiredService<RoleManager<IdentityRole>>(),
-            sp.GetRequiredService<UserManager<ApplicationUser>>());
+            sp.GetRequiredService<RoleManager<IdentityRole>>());
 
         await store.GetRolesAsync(new ListQuery("  role%_[]  ", Pagination.From(1, 20)));
 
@@ -152,6 +156,9 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
             string stamp1Before = (await userManager.GetSecurityStampAsync(member1))!;
             string stamp2Before = (await userManager.GetSecurityStampAsync(member2))!;
             string unaffectedStampBefore = (await userManager.GetSecurityStampAsync(unaffected))!;
+            string concurrency1Before = member1.ConcurrencyStamp!;
+            string concurrency2Before = member2.ConcurrencyStamp!;
+            string unaffectedConcurrencyBefore = unaffected.ConcurrencyStamp!;
 
             var evictedUserIds = new List<string>();
             bool transactionActiveDuringEviction = false;
@@ -166,7 +173,7 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
                 })
                 .Returns(Task.CompletedTask);
 
-            var store = new EfRoleAdministrationStore(dbContext, roleManager, userManager, invalidator.Object);
+            var store = new EfRoleAdministrationStore(dbContext, roleManager, invalidator.Object);
 
             var deleted = await store.DeleteRoleAsync(RoleId.Create(role.Id), "SysAdmin");
 
@@ -182,13 +189,20 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
                 evictedUserIds.OrderBy(x => x));
 
             dbContext.ChangeTracker.Clear();
-            string stamp1After = (await dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == member1.Id)).SecurityStamp!;
-            string stamp2After = (await dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == member2.Id)).SecurityStamp!;
-            string unaffectedStampAfter = (await dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == unaffected.Id)).SecurityStamp!;
+            ApplicationUser member1After = await dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == member1.Id);
+            ApplicationUser member2After = await dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == member2.Id);
+            ApplicationUser unaffectedAfter = await dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == unaffected.Id);
 
-            Assert.NotEqual(stamp1Before, stamp1After);
-            Assert.NotEqual(stamp2Before, stamp2After);
-            Assert.Equal(unaffectedStampBefore, unaffectedStampAfter);
+            Assert.False(string.IsNullOrWhiteSpace(member1After.SecurityStamp));
+            Assert.False(string.IsNullOrWhiteSpace(member2After.SecurityStamp));
+            Assert.False(string.IsNullOrWhiteSpace(member1After.ConcurrencyStamp));
+            Assert.False(string.IsNullOrWhiteSpace(member2After.ConcurrencyStamp));
+            Assert.NotEqual(stamp1Before, member1After.SecurityStamp);
+            Assert.NotEqual(stamp2Before, member2After.SecurityStamp);
+            Assert.NotEqual(concurrency1Before, member1After.ConcurrencyStamp);
+            Assert.NotEqual(concurrency2Before, member2After.ConcurrencyStamp);
+            Assert.Equal(unaffectedStampBefore, unaffectedAfter.SecurityStamp);
+            Assert.Equal(unaffectedConcurrencyBefore, unaffectedAfter.ConcurrencyStamp);
             Assert.Null(await roleManager.FindByIdAsync(role.Id));
         });
 
@@ -197,39 +211,252 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
         factory.RunInScopeAsync(async sp =>
         {
             string tag = Guid.NewGuid().ToString("N");
-            var dbContext = sp.GetRequiredService<ApplicationDbContext>();
-            var roleManager = sp.GetRequiredService<RoleManager<IdentityRole>>();
-            var realUserManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            await using var connection = new SqliteConnection("DataSource=:memory:");
+            await connection.OpenAsync();
+
+            var failingInterceptor = new FailingAspNetUsersUpdateInterceptor(failOnAttempt: 2);
+            DbContextOptions<ApplicationDbContext> options = new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseSqlite(connection)
+                .AddInterceptors(failingInterceptor)
+                .Options;
+
+            await using var interceptedDb = new ApplicationDbContext(options);
+            await interceptedDb.Database.EnsureCreatedAsync();
+
+            using var roleStore = new RoleStore<IdentityRole>(interceptedDb);
+            using var roleManager = new RoleManager<IdentityRole>(
+                roleStore,
+                [new RoleValidator<IdentityRole>()],
+                sp.GetRequiredService<ILookupNormalizer>(),
+                sp.GetRequiredService<IdentityErrorDescriber>(),
+                sp.GetRequiredService<ILogger<RoleManager<IdentityRole>>>());
 
             var role = new IdentityRole($"DeleteFail-{tag}");
             Assert.True((await roleManager.CreateAsync(role)).Succeeded);
 
-            var member = new ApplicationUser { UserName = $"failmember-{tag}", Email = $"fm-{tag}@sales.local" };
-            Assert.True((await realUserManager.CreateAsync(member, "Password123!")).Succeeded);
-            Assert.True((await realUserManager.AddToRoleAsync(member, role.Name!)).Succeeded);
+            const int memberCount = 505;
+            var initialStamps = new Dictionary<string, (string SecurityStamp, string ConcurrencyStamp)>(memberCount);
+            var users = new List<ApplicationUser>(memberCount);
+            var userRoles = new List<IdentityUserRole<string>>(memberCount);
+
+            for (int i = 0; i < memberCount; i++)
+            {
+                string securityStamp = $"initial-stamp-{i}-{tag}";
+                string concurrencyStamp = $"initial-concurrency-{i}-{tag}";
+                var user = new ApplicationUser
+                {
+                    Id = $"fail-user-{i:D4}-{tag}",
+                    UserName = $"failmember-{i}-{tag}",
+                    NormalizedUserName = $"FAILMEMBER-{i}-{tag}",
+                    Email = $"fm-{i}-{tag}@sales.local",
+                    NormalizedEmail = $"FM-{i}-{tag}@SALES.LOCAL",
+                    SecurityStamp = securityStamp,
+                    ConcurrencyStamp = concurrencyStamp
+                };
+                users.Add(user);
+                userRoles.Add(new IdentityUserRole<string> { UserId = user.Id, RoleId = role.Id });
+                initialStamps[user.Id] = (securityStamp, concurrencyStamp);
+            }
+
+            interceptedDb.Users.AddRange(users);
+            interceptedDb.UserRoles.AddRange(userRoles);
+            await interceptedDb.SaveChangesAsync();
+            interceptedDb.ChangeTracker.Clear();
 
             var invalidator = new Mock<ISecurityStampCacheInvalidator>();
-            var userStoreMock = new Mock<IUserStore<ApplicationUser>>();
-            var failingUserManager = new Mock<UserManager<ApplicationUser>>(
-                userStoreMock.Object, null!, null!, null!, null!, null!, null!, null!, null!);
-            failingUserManager
-                .Setup(m => m.UpdateSecurityStampAsync(It.IsAny<ApplicationUser>()))
-                .ReturnsAsync(IdentityResult.Failed(new IdentityError { Description = "Stamp update failed." }));
+            var store = new EfRoleAdministrationStore(interceptedDb, roleManager, invalidator.Object);
 
-            var store = new EfRoleAdministrationStore(dbContext, roleManager, failingUserManager.Object, invalidator.Object);
+            failingInterceptor.Enable();
 
-            var deleted = await store.DeleteRoleAsync(RoleId.Create(role.Id), "SysAdmin");
+            InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => store.DeleteRoleAsync(RoleId.Create(role.Id), "SysAdmin"));
+            Assert.Contains("Simulated AspNetUsers update failure", ex.Message, StringComparison.Ordinal);
 
-            Assert.Equal(RoleDeleteOutcome.ValidationFailed, deleted.Status);
-            Assert.Empty(deleted.AffectedUserIds);
             invalidator.Verify(
                 i => i.InvalidateUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
                 Times.Never);
 
+            interceptedDb.ChangeTracker.Clear();
+            Assert.NotNull(await interceptedDb.Roles.AsNoTracking().SingleOrDefaultAsync(r => r.Id == role.Id));
+            Assert.Equal(memberCount, await interceptedDb.UserRoles.AsNoTracking().CountAsync(ur => ur.RoleId == role.Id));
+
+            // Every member — including the 500 updated in chunk 1 before chunk 2 failed — must be rolled back.
+            var persistedUsers = await interceptedDb.Users
+                .AsNoTracking()
+                .Where(u => initialStamps.Keys.Contains(u.Id))
+                .Select(u => new { u.Id, u.SecurityStamp, u.ConcurrencyStamp })
+                .ToListAsync();
+            Assert.Equal(memberCount, persistedUsers.Count);
+            foreach (var persisted in persistedUsers)
+            {
+                (string expectedSecurityStamp, string expectedConcurrencyStamp) = initialStamps[persisted.Id];
+                Assert.Equal(expectedSecurityStamp, persisted.SecurityStamp);
+                Assert.Equal(expectedConcurrencyStamp, persisted.ConcurrencyStamp);
+            }
+        });
+
+    [Fact]
+    public Task Should_ExecuteConstantSqlCommandsPerChunk_When_DeleteRoleWithManyMembers() =>
+        factory.RunInScopeAsync(async sp =>
+        {
+            string tag = Guid.NewGuid().ToString("N");
+            var dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            var roleManager = sp.GetRequiredService<RoleManager<IdentityRole>>();
+            var store = sp.GetRequiredService<IRoleAdministrationStore>();
+
+            var role = new IdentityRole($"ConstSql-{tag}");
+            Assert.True((await roleManager.CreateAsync(role)).Succeeded);
+
+            const int memberCount = 60;
+            var initialStamps = new Dictionary<string, (string SecurityStamp, string ConcurrencyStamp)>(memberCount);
+            var users = new List<ApplicationUser>(memberCount);
+            var userRoles = new List<IdentityUserRole<string>>(memberCount);
+
+            for (int i = 0; i < memberCount; i++)
+            {
+                string securityStamp = $"const-stamp-{i}-{tag}";
+                string concurrencyStamp = $"const-concurrency-{i}-{tag}";
+                var user = new ApplicationUser
+                {
+                    Id = $"const-user-{i:D4}-{tag}",
+                    UserName = $"constmember-{i}-{tag}",
+                    NormalizedUserName = $"CONSTMEMBER-{i}-{tag}",
+                    Email = $"cm-{i}-{tag}@sales.local",
+                    NormalizedEmail = $"CM-{i}-{tag}@SALES.LOCAL",
+                    SecurityStamp = securityStamp,
+                    ConcurrencyStamp = concurrencyStamp
+                };
+                users.Add(user);
+                userRoles.Add(new IdentityUserRole<string> { UserId = user.Id, RoleId = role.Id });
+                initialStamps[user.Id] = (securityStamp, concurrencyStamp);
+            }
+
+            dbContext.Users.AddRange(users);
+            dbContext.UserRoles.AddRange(userRoles);
+            await dbContext.SaveChangesAsync();
             dbContext.ChangeTracker.Clear();
-            Assert.NotNull(await dbContext.Roles.AsNoTracking().SingleOrDefaultAsync(r => r.Id == role.Id));
-            Assert.True(await dbContext.UserRoles.AsNoTracking()
-                .AnyAsync(ur => ur.RoleId == role.Id && ur.UserId == member.Id));
+
+            ConfigurationDbCommandCounter capture = factory.IdentityCommands.BeginCapture();
+
+            var deleted = await store.DeleteRoleAsync(RoleId.Create(role.Id), "SysAdmin");
+
+            Assert.Equal(RoleDeleteOutcome.Succeeded, deleted.Status);
+            Assert.Equal(memberCount, deleted.AffectedUserIds.Count);
+            Assert.Empty(dbContext.ChangeTracker.Entries<ApplicationUser>());
+
+            // 1 FindByIdAsync SELECT before the transaction + 3 statements inside the transaction:
+            // SELECT distinct UserId from AspNetUserRoles, DELETE AspNetRoles, and 1 chunked UPDATE AspNetUsers.
+            Assert.Equal(4, capture.Commands.Count);
+            int userUpdates = capture.Commands.Count(sql =>
+                sql.TrimStart().StartsWith("UPDATE", StringComparison.OrdinalIgnoreCase) &&
+                sql.Contains("AspNetUsers", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal(1, userUpdates);
+
+            var persistedUsers = await dbContext.Users
+                .AsNoTracking()
+                .Where(u => initialStamps.Keys.Contains(u.Id))
+                .Select(u => new { u.Id, u.SecurityStamp, u.ConcurrencyStamp })
+                .ToListAsync();
+            Assert.Equal(memberCount, persistedUsers.Count);
+            foreach (var persisted in persistedUsers)
+            {
+                (string priorSecurityStamp, string priorConcurrencyStamp) = initialStamps[persisted.Id];
+                Assert.False(string.IsNullOrWhiteSpace(persisted.SecurityStamp));
+                Assert.False(string.IsNullOrWhiteSpace(persisted.ConcurrencyStamp));
+                Assert.NotEqual(priorSecurityStamp, persisted.SecurityStamp);
+                Assert.NotEqual(priorConcurrencyStamp, persisted.ConcurrencyStamp);
+            }
+        });
+
+    [Fact]
+    public Task Should_RotateAllChunksWithoutTrackingUsers_When_DeleteRoleExceedsBatchSize() =>
+        factory.RunInScopeAsync(async sp =>
+        {
+            string tag = Guid.NewGuid().ToString("N");
+            var dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            var roleManager = sp.GetRequiredService<RoleManager<IdentityRole>>();
+            var store = sp.GetRequiredService<IRoleAdministrationStore>();
+
+            var role = new IdentityRole($"MultiChunk-{tag}");
+            Assert.True((await roleManager.CreateAsync(role)).Succeeded);
+
+            const int memberCount = 550;
+            var initialStamps = new Dictionary<string, (string SecurityStamp, string ConcurrencyStamp)>(memberCount);
+            var users = new List<ApplicationUser>(memberCount + 1);
+            var userRoles = new List<IdentityUserRole<string>>(memberCount);
+
+            for (int i = 0; i < memberCount; i++)
+            {
+                string securityStamp = $"chunk-stamp-{i}-{tag}";
+                string concurrencyStamp = $"chunk-concurrency-{i}-{tag}";
+                var user = new ApplicationUser
+                {
+                    Id = $"chunk-user-{i:D4}-{tag}",
+                    UserName = $"chunkmember-{i}-{tag}",
+                    NormalizedUserName = $"CHUNKMEMBER-{i}-{tag}",
+                    Email = $"chunk-{i}-{tag}@sales.local",
+                    NormalizedEmail = $"CHUNK-{i}-{tag}@SALES.LOCAL",
+                    SecurityStamp = securityStamp,
+                    ConcurrencyStamp = concurrencyStamp
+                };
+                users.Add(user);
+                userRoles.Add(new IdentityUserRole<string> { UserId = user.Id, RoleId = role.Id });
+                initialStamps[user.Id] = (securityStamp, concurrencyStamp);
+            }
+
+            string unaffectedStampBefore = $"unaffected-stamp-{tag}";
+            string unaffectedConcurrencyBefore = $"unaffected-concurrency-{tag}";
+            var unaffected = new ApplicationUser
+            {
+                Id = $"chunk-unaffected-{tag}",
+                UserName = $"chunkunaffected-{tag}",
+                NormalizedUserName = $"CHUNKUNAFFECTED-{tag}",
+                Email = $"chunk-u-{tag}@sales.local",
+                NormalizedEmail = $"CHUNK-U-{tag}@SALES.LOCAL",
+                SecurityStamp = unaffectedStampBefore,
+                ConcurrencyStamp = unaffectedConcurrencyBefore
+            };
+            users.Add(unaffected);
+
+            dbContext.Users.AddRange(users);
+            dbContext.UserRoles.AddRange(userRoles);
+            await dbContext.SaveChangesAsync();
+            dbContext.ChangeTracker.Clear();
+
+            ConfigurationDbCommandCounter capture = factory.IdentityCommands.BeginCapture();
+
+            var deleted = await store.DeleteRoleAsync(RoleId.Create(role.Id), "SysAdmin");
+
+            Assert.Equal(RoleDeleteOutcome.Succeeded, deleted.Status);
+            Assert.Equal(memberCount, deleted.AffectedUserIds.Count);
+            Assert.Empty(dbContext.ChangeTracker.Entries<ApplicationUser>());
+
+            // 1 FindByIdAsync + 1 SELECT distinct UserIds + 1 DELETE role + 2 chunked UPDATE AspNetUsers (500 + 50).
+            Assert.Equal(5, capture.Commands.Count);
+            int userUpdates = capture.Commands.Count(sql =>
+                sql.TrimStart().StartsWith("UPDATE", StringComparison.OrdinalIgnoreCase) &&
+                sql.Contains("AspNetUsers", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal(2, userUpdates);
+
+            var persistedUsers = await dbContext.Users
+                .AsNoTracking()
+                .Where(u => initialStamps.Keys.Contains(u.Id))
+                .Select(u => new { u.Id, u.SecurityStamp, u.ConcurrencyStamp })
+                .ToListAsync();
+            Assert.Equal(memberCount, persistedUsers.Count);
+            foreach (var persisted in persistedUsers)
+            {
+                (string priorSecurityStamp, string priorConcurrencyStamp) = initialStamps[persisted.Id];
+                Assert.False(string.IsNullOrWhiteSpace(persisted.SecurityStamp));
+                Assert.False(string.IsNullOrWhiteSpace(persisted.ConcurrencyStamp));
+                Assert.NotEqual(priorSecurityStamp, persisted.SecurityStamp);
+                Assert.NotEqual(priorConcurrencyStamp, persisted.ConcurrencyStamp);
+            }
+
+            ApplicationUser unaffectedAfter = await dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == unaffected.Id);
+            Assert.Equal(unaffectedStampBefore, unaffectedAfter.SecurityStamp);
+            Assert.Equal(unaffectedConcurrencyBefore, unaffectedAfter.ConcurrencyStamp);
+            Assert.Null(await dbContext.Roles.AsNoTracking().SingleOrDefaultAsync(r => r.Id == role.Id));
         });
 
     [Fact]
@@ -311,4 +538,44 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
                 call.ClientIds is not null &&
                 call.ClientIds.Contains($"client-a-{tag}"));
         });
+
+    private sealed class FailingAspNetUsersUpdateInterceptor(int failOnAttempt) : DbCommandInterceptor
+    {
+        private bool _enabled;
+        private int _updateAttempts;
+
+        public void Enable() => _enabled = true;
+
+        public override InterceptionResult<int> NonQueryExecuting(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<int> result)
+        {
+            ThrowIfTargetUpdate(command);
+            return result;
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            ThrowIfTargetUpdate(command);
+            return ValueTask.FromResult(result);
+        }
+
+        private void ThrowIfTargetUpdate(DbCommand command)
+        {
+            if (!_enabled) return;
+
+            if (command.CommandText.TrimStart().StartsWith("UPDATE", StringComparison.OrdinalIgnoreCase) &&
+                command.CommandText.Contains("AspNetUsers", StringComparison.OrdinalIgnoreCase))
+            {
+                int attempt = Interlocked.Increment(ref _updateAttempts);
+                if (attempt == failOnAttempt)
+                    throw new InvalidOperationException("Simulated AspNetUsers update failure during stamp rotation.");
+            }
+        }
+    }
 }
