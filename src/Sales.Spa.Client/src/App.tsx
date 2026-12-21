@@ -145,11 +145,13 @@ export default function App() {
 
       <main id="main-content" className="container main-content" tabIndex={-1}>
         <StatusAnnouncer ref={statusAnnouncerRef} />
-        {error && (
-          <div className="alert-error" role="alert">
-            {error}
-          </div>
-        )}
+        <div
+          className={error ? 'alert-error' : 'visually-hidden'}
+          role="alert"
+          aria-atomic="true"
+        >
+          {error ?? ''}
+        </div>
 
         <section className="card" aria-busy={catalogLoading}>
           <h1 id="catalog-heading">Public Catalog</h1>
