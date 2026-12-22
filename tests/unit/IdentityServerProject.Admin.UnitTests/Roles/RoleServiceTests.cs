@@ -561,6 +561,87 @@ public class RoleServiceTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task Should_DeleteGrantsAcrossMultipleBatchesAndDeduplicateClientIds_When_MoreThan500UsersAffected()
+    {
+        const int totalAffected = 505;
+        UserId[] affectedUsers = Enumerable.Range(1, totalAffected)
+            .Select(i => UserId.Create($"batch-user-{i:D4}"))
+            .ToArray();
+        UserId batch1User = affectedUsers[0];
+        UserId batch2User = affectedUsers[502];
+        UserId unaffectedUser = UserId.Create("unaffected-user");
+
+        _persistedGrantDbContext.PersistedGrants.AddRange(
+            new PersistedGrant
+            {
+                Key = "b1-g1",
+                Type = "refresh_token",
+                SubjectId = batch1User.Value,
+                ClientId = "client-a",
+                CreationTime = DateTime.UtcNow,
+                Data = "{}"
+            },
+            new PersistedGrant
+            {
+                Key = "b1-g2",
+                Type = "reference_token",
+                SubjectId = batch1User.Value,
+                ClientId = "client-a",
+                CreationTime = DateTime.UtcNow,
+                Data = "{}"
+            },
+            new PersistedGrant
+            {
+                Key = "b1-g3",
+                Type = "refresh_token",
+                SubjectId = batch1User.Value,
+                ClientId = "client-b",
+                CreationTime = DateTime.UtcNow,
+                Data = "{}"
+            },
+            new PersistedGrant
+            {
+                Key = "b2-g1",
+                Type = "refresh_token",
+                SubjectId = batch2User.Value,
+                ClientId = "client-c",
+                CreationTime = DateTime.UtcNow,
+                Data = "{}"
+            },
+            new PersistedGrant
+            {
+                Key = "keep-g1",
+                Type = "refresh_token",
+                SubjectId = unaffectedUser.Value,
+                ClientId = "client-keep",
+                CreationTime = DateTime.UtcNow,
+                Data = "{}"
+            });
+        await _persistedGrantDbContext.SaveChangesAsync();
+
+        _storeMock.Setup(s => s.DeleteRoleAsync(RoleId.Create("role-large"), "SysAdmin", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((RoleDeleteOutcome.Succeeded, "LargeRole", affectedUsers));
+
+        var notified = new ConcurrentDictionary<string, IReadOnlyCollection<string>>(StringComparer.Ordinal);
+        _backChannelLogoutMock
+            .Setup(b => b.SendLogoutNotificationsAsync(It.IsAny<LogoutNotificationContext>(), It.IsAny<CancellationToken>()))
+            .Callback<LogoutNotificationContext, CancellationToken>((ctx, _) =>
+                notified[ctx.SubjectId!] = ctx.ClientIds?.ToList() ?? [])
+            .Returns(Task.CompletedTask);
+
+        AdminMutationResult result = await _sut.DeleteRoleAsync(RoleId.Create("role-large"));
+
+        Assert.True(result.Succeeded);
+        Assert.False(await _persistedGrantDbContext.PersistedGrants.AsNoTracking().AnyAsync(g => g.SubjectId == batch1User.Value));
+        Assert.False(await _persistedGrantDbContext.PersistedGrants.AsNoTracking().AnyAsync(g => g.SubjectId == batch2User.Value));
+        Assert.True(await _persistedGrantDbContext.PersistedGrants.AsNoTracking().AnyAsync(g => g.SubjectId == unaffectedUser.Value));
+
+        Assert.Equal(totalAffected, notified.Count);
+        Assert.Equal(["client-a", "client-b"], notified[batch1User.Value].Order().ToArray());
+        Assert.Equal(["client-c"], notified[batch2User.Value].ToArray());
+    }
+
     private static void UpdateMax(ref int target, int value)
     {
         int initial;
