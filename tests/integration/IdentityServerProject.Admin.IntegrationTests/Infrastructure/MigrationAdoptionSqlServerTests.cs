@@ -1,5 +1,6 @@
 using System.Globalization;
 using Duende.IdentityServer.EntityFramework.DbContexts;
+using Duende.IdentityServer.EntityFramework.Entities;
 using Duende.IdentityServer.EntityFramework.Options;
 using IdentityServerProject.Data;
 using Microsoft.Data.SqlClient;
@@ -105,6 +106,66 @@ public sealed class MigrationAdoptionSqlServerTests(Task02SqlServerFactory facto
                         "SELECT CASE WHEN OBJECT_ID(N'dbo.__EFMigrationsHistory', N'U') IS NULL THEN 0 ELSE 1 END AS Value")
                     .SingleAsync();
                 Assert.Equal(0, historyExists);
+            }
+            finally
+            {
+                await context.Database.EnsureDeletedAsync();
+            }
+    }
+
+    [Fact]
+    public async Task Should_AddOpenIdScope_When_NewConfigurationDatabaseIsMigrated()
+    {
+        await WithConfigurationDatabaseAsync(async context =>
+        {
+            await context.Database.MigrateAsync();
+
+            IdentityResource openId = await context.IdentityResources
+                .Include(resource => resource.UserClaims)
+                .SingleAsync();
+            Assert.Equal("openid", openId.Name);
+            Assert.True(openId.Enabled);
+            Assert.True(openId.Required);
+            Assert.True(openId.ShowInDiscoveryDocument);
+            Assert.True(openId.NonEditable);
+            Assert.Equal("sub", Assert.Single(openId.UserClaims).Type);
+        });
+    }
+
+    [Fact]
+    public async Task Should_KeepExistingOpenIdScope_When_ConfigurationDatabaseIsUpgraded()
+    {
+        await WithConfigurationDatabaseAsync(async context =>
+        {
+            await context.GetService<IMigrator>().MigrateAsync("20261221111500_AddAdminListDisplayNameIndexes");
+            context.IdentityResources.Add(new IdentityResource
+            {
+                Name = "openid",
+                DisplayName = "Chosen by an operator",
+                UserClaims = [new IdentityResourceClaim { Type = "sub" }]
+            });
+            await context.SaveChangesAsync();
+            context.ChangeTracker.Clear();
+
+            await context.Database.MigrateAsync();
+
+            IdentityResource openId = await context.IdentityResources
+                .Include(resource => resource.UserClaims)
+                .SingleAsync();
+            Assert.Equal("Chosen by an operator", openId.DisplayName);
+            Assert.Single(openId.UserClaims);
+        });
+    }
+
+    private async Task WithConfigurationDatabaseAsync(Func<ConfigurationDbContext, Task> test)
+    {
+        string connectionString = factory.BuildConnectionString($"OpenId_{Guid.NewGuid():N}");
+        (DbContext context, ServiceProvider? provider) = CreateContext("ConfigurationDbContext", connectionString);
+        await using (context)
+        using (provider)
+            try
+            {
+                await test((ConfigurationDbContext)context);
             }
             finally
             {
