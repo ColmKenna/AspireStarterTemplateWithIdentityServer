@@ -50,7 +50,7 @@ export async function fetchBffUser(signal?: AbortSignal): Promise<BffUser> {
   return (await response.json()) as BffUser;
 }
 
-export type ApiFieldErrors = Record<string, string[]>;
+type ApiFieldErrors = Record<string, string[]>;
 
 export class ApiError extends ApiHttpError {
   readonly title: string | null;
@@ -86,66 +86,80 @@ function readNonEmptyString(value: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-export async function parseApiError(response: Response, path: string): Promise<ApiError> {
-  const fallbackMessage = `API request to ${path} failed (HTTP ${response.status}).`;
-
+async function readErrorBodyObject(response: Response): Promise<Record<string, unknown> | null> {
   let text = '';
   try {
     text = await response.text();
   } catch {
-    return new ApiError(fallbackMessage, response.status);
+    return null;
   }
 
   if (!text.trim()) {
-    return new ApiError(fallbackMessage, response.status);
+    return null;
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return new ApiError(fallbackMessage, response.status);
+    return null;
   }
 
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
+  }
+
+  return parsed as Record<string, unknown>;
+}
+
+function extractFieldErrorMessages(rawValue: unknown): string[] {
+  if (Array.isArray(rawValue)) {
+    return rawValue
+      .map(readNonEmptyString)
+      .filter((msg): msg is string => msg !== null);
+  }
+
+  const msg = readNonEmptyString(rawValue);
+  return msg ? [msg] : [];
+}
+
+function extractFieldErrors(rawErrors: unknown): ApiFieldErrors {
+  if (!rawErrors || typeof rawErrors !== 'object' || Array.isArray(rawErrors)) {
+    return {};
+  }
+
+  const fieldErrors: ApiFieldErrors = {};
+  for (const [rawKey, rawValue] of Object.entries(rawErrors as Record<string, unknown>)) {
+    const normalizedKey = normalizeFieldErrorKey(rawKey);
+    if (!normalizedKey) continue;
+
+    const messages = extractFieldErrorMessages(rawValue);
+    if (messages.length === 0) continue;
+
+    const existing = fieldErrors[normalizedKey] ?? [];
+    fieldErrors[normalizedKey] = [...existing, ...messages];
+  }
+
+  return fieldErrors;
+}
+
+export async function parseApiError(response: Response, path: string): Promise<ApiError> {
+  const fallbackMessage = `API request to ${path} failed (HTTP ${response.status}).`;
+  const body = await readErrorBodyObject(response);
+  if (!body) {
     return new ApiError(fallbackMessage, response.status);
   }
 
-  const body = parsed as Record<string, unknown>;
   const title = readNonEmptyString(body.title);
   const detail = readNonEmptyString(body.detail);
-  const fieldErrors: ApiFieldErrors = {};
-
-  if (body.errors && typeof body.errors === 'object' && !Array.isArray(body.errors)) {
-    for (const [rawKey, rawValue] of Object.entries(body.errors as Record<string, unknown>)) {
-      const normalizedKey = normalizeFieldErrorKey(rawKey);
-      if (!normalizedKey) continue;
-
-      const messages: string[] = [];
-      if (Array.isArray(rawValue)) {
-        for (const entry of rawValue) {
-          const msg = readNonEmptyString(entry);
-          if (msg) messages.push(msg);
-        }
-      } else {
-        const msg = readNonEmptyString(rawValue);
-        if (msg) messages.push(msg);
-      }
-
-      if (messages.length > 0) {
-        const existing = fieldErrors[normalizedKey] ?? [];
-        fieldErrors[normalizedKey] = [...existing, ...messages];
-      }
-    }
-  }
-
+  const fieldErrors = extractFieldErrors(body.errors);
   const firstFieldMessage = Object.values(fieldErrors).flat()[0] ?? null;
   const message = detail ?? title ?? firstFieldMessage ?? fallbackMessage;
 
   return new ApiError(message, response.status, title, detail, fieldErrors);
 }
 
-export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+async function fetchBffResponse(path: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
   headers.set('X-CSRF', '1');
   if (init?.body && !headers.has('Content-Type')) {
@@ -162,27 +176,22 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     throw await parseApiError(response, path);
   }
 
-  return (await response.json()) as T;
+  return response;
 }
 
-export interface CursorPageOptions {
+interface CursorPageOptions {
   limit?: number;
   cursor?: string | null;
   signal?: AbortSignal;
 }
 
-export interface CursorPage<T> {
+interface CursorPage<T> {
   items: T[];
   nextCursor: string | null;
 }
 
-export type CatalogPageOptions = CursorPageOptions;
-export type CatalogPage = CursorPage<CatalogItem>;
 export const DEFAULT_CATALOG_PAGE_LIMIT = 50;
-
-export type OrdersPageOptions = CursorPageOptions;
-export type OrdersPage = CursorPage<OrderSummary>;
-export const DEFAULT_ORDERS_PAGE_LIMIT = 50;
+const DEFAULT_ORDERS_PAGE_LIMIT = 50;
 
 function buildCursorPagePath(
   basePath: string,
@@ -204,40 +213,33 @@ async function fetchCursorPage<T>(
   options?: CursorPageOptions
 ): Promise<CursorPage<T>> {
   const path = buildCursorPagePath(basePath, defaultLimit, options);
-  const headers = new Headers();
-  headers.set('X-CSRF', '1');
-
-  const response = await fetch(path, {
-    credentials: 'same-origin',
-    headers,
-    ...(options?.signal ? { signal: options.signal } : {})
-  });
-
-  if (!response.ok) {
-    throw await parseApiError(response, path);
-  }
+  const response = await fetchBffResponse(
+    path,
+    options?.signal ? { signal: options.signal } : undefined
+  );
 
   const items = (await response.json()) as T[];
   const nextCursor = response.headers.get('X-Next-Cursor');
   return { items, nextCursor };
 }
 
-export function getCatalogPage(options?: CatalogPageOptions): Promise<CatalogPage> {
+export function getCatalogPage(options?: CursorPageOptions): Promise<CursorPage<CatalogItem>> {
   return fetchCursorPage<CatalogItem>('/api/v1/catalog/items', DEFAULT_CATALOG_PAGE_LIMIT, options);
 }
 
-export function getOrdersPage(options?: OrdersPageOptions): Promise<OrdersPage> {
+export function getOrdersPage(options?: CursorPageOptions): Promise<CursorPage<OrderSummary>> {
   return fetchCursorPage<OrderSummary>('/api/v1/orders', DEFAULT_ORDERS_PAGE_LIMIT, options);
 }
 
-export async function getOrders(options?: OrdersPageOptions): Promise<OrderSummary[]> {
+export async function getOrders(options?: CursorPageOptions): Promise<OrderSummary[]> {
   const page = await getOrdersPage(options);
   return page.items;
 }
 
-export function createOrder(catalogItemId: string, quantity: number): Promise<OrderSummary> {
-  return apiFetch<OrderSummary>('/api/v1/orders', {
+export async function createOrder(catalogItemId: string, quantity: number): Promise<OrderSummary> {
+  const response = await fetchBffResponse('/api/v1/orders', {
     method: 'POST',
     body: JSON.stringify({ catalogItemId, quantity })
   });
+  return (await response.json()) as OrderSummary;
 }
