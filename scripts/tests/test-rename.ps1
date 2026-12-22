@@ -245,6 +245,10 @@ try {
     Assert-That ($workflow -notmatch 'rename|template:|Without Samples') 'the CI workflow drops the jobs that test the template'
     Assert-That ($workflow.Contains('npm run typecheck') -and $workflow.Contains('check-contrast.py')) 'the CI workflow keeps the jobs around them'
 
+    $readme = Get-Content -LiteralPath (Join-Path $copyA 'README.md') -Raw
+    Assert-That ($readme -notmatch 'rename-template|template:|This repository is a template') 'the README drops the instructions for starting from the template'
+    Assert-That ($readme.Contains('scripts/remove-samples.ps1')) 'the README still explains how to remove the samples'
+
     $projectPath = "../$PrefixA/$PrefixA.csproj"
     Assert-That -Condition (Select-String -LiteralPath (Join-Path $copyA 'src/AppHost/AppHost.cs') `
             -Pattern $projectPath -SimpleMatch -Quiet) `
