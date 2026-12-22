@@ -19,14 +19,36 @@ public sealed class GrantListService(
     private readonly TimeProvider _timeProvider = timeProvider;
 
     public async Task<ListResult<GrantListItem>> GetGrantsAsync(
-        GrantFilter? filter = null,
-        Pagination pagination = default,
-        CancellationToken cancellationToken = default)
+        GrantFilter? filter = null, Pagination pagination = default, CancellationToken cancellationToken = default)
     {
         pagination = pagination.Normalize();
+        IQueryable<PersistedGrant> query = ApplyGrantFilters(
+            _persistedGrantDbContext.PersistedGrants.AsNoTracking(), filter);
 
-        IQueryable<PersistedGrant> query = _persistedGrantDbContext.PersistedGrants.AsNoTracking();
+        int totalCount = await query.CountAsync(cancellationToken);
+        List<GrantListRow> grantsOnPage = await query
+            .OrderByDescending(g => g.CreationTime)
+            .ThenByDescending(g => g.Id)
+            .Skip(pagination.Skip)
+            .Take(pagination.PageSize)
+            .Select(g => new GrantListRow(g.Key, g.Type, g.SubjectId, g.SessionId, g.ClientId,
+                g.Description, g.CreationTime, g.Expiration))
+            .ToListAsync(cancellationToken);
 
+        Dictionary<string, string?> clientNames = await LoadClientNamesAsync(grantsOnPage, cancellationToken);
+        DateTime currentUtc = _timeProvider.GetUtcNow().UtcDateTime;
+        List<GrantListItem> items = grantsOnPage.Select(g => MapGrantListItem(g, clientNames, currentUtc)).ToList();
+
+        return new ListResult<GrantListItem>
+        {
+            Items = items, TotalCount = totalCount, PageNumber = pagination.PageNumber, PageSize = pagination.PageSize
+        };
+    }
+
+    private static IQueryable<PersistedGrant> ApplyGrantFilters(
+        IQueryable<PersistedGrant> query,
+        GrantFilter? filter)
+    {
         string? subjectIdStr = filter?.SubjectId?.Value;
         if (!string.IsNullOrWhiteSpace(subjectIdStr))
         {
@@ -47,64 +69,48 @@ public sealed class GrantListService(
             query = query.Where(g => EF.Functions.Like(g.Type, $"{escapedGrantType}%"));
         }
 
-        int totalCount = await query.CountAsync(cancellationToken);
+        return query;
+    }
 
-        List<GrantListRow> grantsOnPage = await query
-            .OrderByDescending(g => g.CreationTime)
-            .ThenByDescending(g => g.Id)
-            .Skip(pagination.Skip)
-            .Take(pagination.PageSize)
-            .Select(g => new GrantListRow(
-                g.Key,
-                g.Type,
-                g.SubjectId,
-                g.SessionId,
-                g.ClientId,
-                g.Description,
-                g.CreationTime,
-                g.Expiration))
-            .ToListAsync(cancellationToken);
-
-        var clientIdsOnPage = grantsOnPage
+    private async Task<Dictionary<string, string?>> LoadClientNamesAsync(
+        IReadOnlyCollection<GrantListRow> grantsOnPage,
+        CancellationToken cancellationToken)
+    {
+        List<string> clientIdsOnPage = grantsOnPage
             .Select(g => g.ClientId)
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .Distinct()
             .ToList();
 
-        var clientNames = new Dictionary<string, string?>();
-        if (clientIdsOnPage.Count > 0)
-            clientNames = await _configurationDbContext.Clients
-                .AsNoTracking()
-                .Where(c => clientIdsOnPage.Contains(c.ClientId))
-                .ToDictionaryAsync(c => c.ClientId, c => (string?)c.ClientName, cancellationToken);
+        if (clientIdsOnPage.Count == 0)
+            return [];
 
-        DateTime currentUtc = _timeProvider.GetUtcNow().UtcDateTime;
-
-        var items = grantsOnPage.Select(g => new GrantListItem
-        {
-            Key = GrantKey.Create(g.Key),
-            Type = g.Type,
-            SubjectId = g.SubjectId is not null ? UserId.Create(g.SubjectId) : null,
-            SessionId = g.SessionId,
-            ClientId = ClientId.Create(g.ClientId),
-            ClientName = clientNames.TryGetValue(g.ClientId, out string? name) && !string.IsNullOrWhiteSpace(name)
-                ? name
-                : g.ClientId,
-            Description = g.Description,
-            CreationTime = g.CreationTime,
-            Expiration = g.Expiration,
-            ExpirationFormatted = FormatRelativeExpiration(g.Expiration, currentUtc),
-            IsExpired = g.Expiration.HasValue && g.Expiration.Value <= currentUtc
-        }).ToList();
-
-        return new ListResult<GrantListItem>
-        {
-            Items = items,
-            TotalCount = totalCount,
-            PageNumber = pagination.PageNumber,
-            PageSize = pagination.PageSize
-        };
+        return await _configurationDbContext.Clients
+            .AsNoTracking()
+            .Where(c => clientIdsOnPage.Contains(c.ClientId))
+            .ToDictionaryAsync(c => c.ClientId, c => (string?)c.ClientName, cancellationToken);
     }
+
+    private static GrantListItem MapGrantListItem(
+        GrantListRow grant,
+        IReadOnlyDictionary<string, string?> clientNames,
+        DateTime currentUtc) =>
+        new()
+        {
+            Key = GrantKey.Create(grant.Key),
+            Type = grant.Type,
+            SubjectId = grant.SubjectId is not null ? UserId.Create(grant.SubjectId) : null,
+            SessionId = grant.SessionId,
+            ClientId = ClientId.Create(grant.ClientId),
+            ClientName = clientNames.TryGetValue(grant.ClientId, out string? name) && !string.IsNullOrWhiteSpace(name)
+                ? name
+                : grant.ClientId,
+            Description = grant.Description,
+            CreationTime = grant.CreationTime,
+            Expiration = grant.Expiration,
+            ExpirationFormatted = FormatRelativeExpiration(grant.Expiration, currentUtc),
+            IsExpired = grant.Expiration.HasValue && grant.Expiration.Value <= currentUtc
+        };
 
     public static string FormatRelativeExpiration(DateTime? expiration, DateTime utcNow)
     {
