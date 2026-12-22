@@ -16,10 +16,15 @@ public sealed partial class ClientDetailsService
         if (clientId.IsEmpty)
             return null;
 
-        ClientDetailsRow? client = await _configurationDbContext.Clients
+        ClientDetailsRow? client = await LoadClientDetailsRowAsync(clientId.Value, cancellationToken);
+        return client is null ? null : MapToClientDetailsModel(client);
+    }
+
+    private Task<ClientDetailsRow?> LoadClientDetailsRowAsync(string clientId, CancellationToken cancellationToken) =>
+        _configurationDbContext.Clients
             .AsNoTracking()
             .AsSplitQuery()
-            .Where(c => c.ClientId == clientId.Value)
+            .Where(c => c.ClientId == clientId)
             .Select(c => new ClientDetailsRow
             {
                 ClientId = c.ClientId,
@@ -50,9 +55,8 @@ public sealed partial class ClientDetailsService
             })
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (client is null)
-            return null;
-
+    private ClientDetailsModel MapToClientDetailsModel(ClientDetailsRow client)
+    {
         string grantTypesString = client.AllowedGrantTypes.Count > 0
             ? string.Join(", ", client.AllowedGrantTypes)
             : "None";
@@ -127,10 +131,6 @@ public sealed partial class ClientDetailsService
 
     private sealed record ClientBasicsRow(string ClientId, string? ClientName, string? Description);
 
-    private readonly record struct ToggleStatusAttempt(bool Found, bool Enabled, List<string> CorsOrigins);
-
-    private readonly record struct DeleteClientAttempt(ClientDeleteResult Outcome, List<string> CorsOrigins);
-
     public Task<bool> ToggleClientStatusAsync(ClientId clientId, CancellationToken cancellationToken = default) =>
         _audit.ExecuteAuditedAsync(
             AuditAction.SetEnabled,
@@ -139,68 +139,57 @@ public sealed partial class ClientDetailsService
             () => ToggleClientStatusCoreAsync(clientId.Value, cancellationToken),
             cancellationToken);
 
-    private async Task<bool> ToggleClientStatusCoreAsync(string clientId, CancellationToken cancellationToken = default)
+    private Task<bool> ToggleClientStatusCoreAsync(string clientId, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(clientId))
-            return false;
+            return Task.FromResult(false);
 
-        string targetName = clientId;
         DateTimeOffset now = _timeProvider.GetUtcNow();
-        try
+        return ExecuteSerializableClientMutationAsync(
+            AuditAction.SetEnabled,
+            clientId,
+            (setTargetName, ct) => TryToggleClientStatusAsync(clientId, now, setTargetName, ct),
+            cancellationToken);
+    }
+
+    private async Task<TransactionOutcome<SerializableClientMutation<bool>>> TryToggleClientStatusAsync(
+        string clientId,
+        DateTimeOffset now,
+        Action<string> setTargetName,
+        CancellationToken cancellationToken)
+    {
+        Client? client = await _configurationDbContext.Clients
+            .AsSplitQuery()
+            .Include(c => c.Properties.Where(p => p.Key == DisabledAtPropertyKey))
+            .Include(c => c.AllowedCorsOrigins)
+            .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken);
+        if (client is null)
         {
-            ToggleStatusAttempt attempt = await _configurationDbContext.ExecuteSerializableAsync(async ct =>
+            setTargetName(clientId);
+            return TransactionOutcome.Rollback(SerializableClientMutation<bool>.Deny(
+                false, clientId, AuditReasonCode.NotFound, $"Client '{clientId}' was not found."));
+        }
+
+        string targetName = client.ClientName ?? clientId;
+        setTargetName(targetName);
+        List<string> corsOrigins = client.AllowedCorsOrigins.Select(o => o.Origin).ToList();
+        client.Enabled = !client.Enabled;
+
+        ClientProperty? disabledAtProperty =
+            client.Properties.FirstOrDefault(p => p.Key == DisabledAtPropertyKey);
+        if (client.Enabled)
+        {
+            if (disabledAtProperty is not null) client.Properties.Remove(disabledAtProperty);
+        }
+        else if (disabledAtProperty is null)
+            client.Properties.Add(new ClientProperty
             {
-                Client? client = await _configurationDbContext.Clients
-                    .AsSplitQuery()
-                    .Include(c => c.Properties.Where(p => p.Key == DisabledAtPropertyKey))
-                    .Include(c => c.AllowedCorsOrigins)
-                    .FirstOrDefaultAsync(c => c.ClientId == clientId, ct);
-                if (client is null)
-                {
-                    targetName = clientId;
-                    return TransactionOutcome.Rollback(new ToggleStatusAttempt(false, false, []));
-                }
+                Key = DisabledAtPropertyKey,
+                Value = now.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)
+            });
 
-                targetName = client.ClientName ?? clientId;
-                List<string> corsOrigins = client.AllowedCorsOrigins.Select(o => o.Origin).ToList();
-                client.Enabled = !client.Enabled;
-
-                ClientProperty? disabledAtProperty =
-                    client.Properties.FirstOrDefault(p => p.Key == DisabledAtPropertyKey);
-                if (client.Enabled)
-                {
-                    if (disabledAtProperty is not null) client.Properties.Remove(disabledAtProperty);
-                }
-                else if (disabledAtProperty is null)
-                    client.Properties.Add(new ClientProperty
-                    {
-                        Key = DisabledAtPropertyKey,
-                        Value = now.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)
-                    });
-
-                return TransactionOutcome.Commit(new ToggleStatusAttempt(true, client.Enabled, corsOrigins));
-            }, cancellationToken);
-
-            if (!attempt.Found)
-                return await _audit.AuditDeniedAsync(
-                    AuditAction.SetEnabled, AuditReasonCode.NotFound, clientId, clientId,
-                    $"Client '{clientId}' was not found.", false, cancellationToken);
-
-            await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
-            if (attempt.CorsOrigins.Count > 0)
-                await _cacheInvalidator.InvalidateCorsOriginsAsync(attempt.CorsOrigins, cancellationToken);
-
-            await _audit.AuditSucceededAsync(
-                AuditAction.SetEnabled, clientId, targetName,
-                $"Client status changed to {(attempt.Enabled ? "Enabled" : "Disabled")}", cancellationToken);
-
-            return true;
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.SetEnabled, clientId, targetName, ex, cancellationToken);
-            throw;
-        }
+        return TransactionOutcome.Commit(SerializableClientMutation<bool>.Commit(
+            true, targetName, $"Client status changed to {(client.Enabled ? "Enabled" : "Disabled")}", corsOrigins));
     }
 
     public Task<ClientDeleteResult>
@@ -212,73 +201,59 @@ public sealed partial class ClientDetailsService
             () => DeleteClientCoreAsync(clientId.Value, cancellationToken),
             cancellationToken);
 
-    private async Task<ClientDeleteResult> DeleteClientCoreAsync(string clientId,
+    private Task<ClientDeleteResult> DeleteClientCoreAsync(string clientId,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(clientId))
-            return await _audit.AuditDeniedAsync(
+            return _audit.AuditDeniedAsync(
                 AuditAction.Delete, AuditReasonCode.NotFound, clientId, clientId,
                 ClientNotFoundMessage,
                 ClientDeleteResult.Failed(ClientNotFoundMessage, AuditReasonCode.NotFound, AdminMutationStatus.NotFound),
                 cancellationToken);
 
-        string clientName = clientId;
         DateTimeOffset now = _timeProvider.GetUtcNow();
-        try
+        return ExecuteSerializableClientMutationAsync(
+            AuditAction.Delete,
+            clientId,
+            (setTargetName, ct) => TryDeleteClientAsync(clientId, now, setTargetName, ct),
+            cancellationToken);
+    }
+
+    private async Task<TransactionOutcome<SerializableClientMutation<ClientDeleteResult>>> TryDeleteClientAsync(
+        string clientId,
+        DateTimeOffset now,
+        Action<string> setTargetName,
+        CancellationToken cancellationToken)
+    {
+        Client? client = await _configurationDbContext.Clients
+            .AsSplitQuery()
+            .Include(c => c.Properties.Where(p => p.Key == DisabledAtPropertyKey))
+            .Include(c => c.AllowedCorsOrigins)
+            .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken);
+        if (client is null)
         {
-            DeleteClientAttempt attempt = await _configurationDbContext.ExecuteSerializableAsync(async ct =>
-            {
-                Client? client = await _configurationDbContext.Clients
-                    .AsSplitQuery()
-                    .Include(c => c.Properties.Where(p => p.Key == DisabledAtPropertyKey))
-                    .Include(c => c.AllowedCorsOrigins)
-                    .FirstOrDefaultAsync(c => c.ClientId == clientId, ct);
-                if (client is null)
-                {
-                    clientName = clientId;
-                    return TransactionOutcome.Rollback(new DeleteClientAttempt(
-                        ClientDeleteResult.Failed(ClientNotFoundMessage, AuditReasonCode.NotFound,
-                            AdminMutationStatus.NotFound),
-                        []));
-                }
-
-                clientName = client.ClientName ?? client.ClientId;
-                (bool canDelete, string? deleteBlockReason) = EvaluateDeleteEligibility(client, now);
-                if (!canDelete)
-                {
-                    AuditReasonCode reasonCode = client.Enabled
-                        ? AuditReasonCode.ClientEnabled
-                        : AuditReasonCode.RetentionPeriod;
-                    return TransactionOutcome.Rollback(new DeleteClientAttempt(
-                        ClientDeleteResult.Failed(deleteBlockReason!, reasonCode),
-                        []));
-                }
-
-                List<string> corsOrigins = client.AllowedCorsOrigins.Select(o => o.Origin).ToList();
-                _configurationDbContext.Clients.Remove(client);
-                return TransactionOutcome.Commit(new DeleteClientAttempt(ClientDeleteResult.Succeeded(), corsOrigins));
-            }, cancellationToken);
-
-            if (!attempt.Outcome.Success)
-                return await _audit.AuditDeniedAsync(
-                    AuditAction.Delete, AuditReasonCode.From(attempt.Outcome.ReasonCode), clientId, clientName,
-                    attempt.Outcome.ErrorMessage!, attempt.Outcome, cancellationToken);
-
-            await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
-            if (attempt.CorsOrigins.Count > 0)
-                await _cacheInvalidator.InvalidateCorsOriginsAsync(attempt.CorsOrigins, cancellationToken);
-
-            await _audit.AuditSucceededAsync(
-                AuditAction.Delete, clientId, clientName,
-                $"Deleted client '{clientName}'", cancellationToken);
-
-            return attempt.Outcome;
+            setTargetName(clientId);
+            return TransactionOutcome.Rollback(SerializableClientMutation<ClientDeleteResult>.Deny(
+                ClientDeleteResult.Failed(ClientNotFoundMessage, AuditReasonCode.NotFound, AdminMutationStatus.NotFound),
+                clientId, AuditReasonCode.NotFound, ClientNotFoundMessage));
         }
-        catch (Exception ex)
+
+        string clientName = client.ClientName ?? client.ClientId;
+        setTargetName(clientName);
+        (bool canDelete, string? deleteBlockReason) = EvaluateDeleteEligibility(client, now);
+        if (!canDelete)
         {
-            await _audit.AuditFailedAsync(AuditAction.Delete, clientId, clientName, ex, cancellationToken);
-            throw;
+            AuditReasonCode reasonCode = client.Enabled
+                ? AuditReasonCode.ClientEnabled
+                : AuditReasonCode.RetentionPeriod;
+            return TransactionOutcome.Rollback(SerializableClientMutation<ClientDeleteResult>.Deny(
+                ClientDeleteResult.Failed(deleteBlockReason!, reasonCode), clientName, reasonCode, deleteBlockReason!));
         }
+
+        List<string> corsOrigins = client.AllowedCorsOrigins.Select(o => o.Origin).ToList();
+        _configurationDbContext.Clients.Remove(client);
+        return TransactionOutcome.Commit(SerializableClientMutation<ClientDeleteResult>.Commit(
+            ClientDeleteResult.Succeeded(), clientName, $"Deleted client '{clientName}'", corsOrigins));
     }
 
     public Task<AdminMutationResult> UpdateClientBasicsAsync(ClientId clientId, string clientName, string? description,
@@ -295,9 +270,27 @@ public sealed partial class ClientDetailsService
         string? description, CancellationToken cancellationToken = default)
     {
         clientId = clientId?.Trim() ?? string.Empty;
-
         string trimmedName = clientName?.Trim() ?? string.Empty;
         string? trimmedDescription = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+
+        ValidationErrorDictionary errors = ValidateClientBasicsInput(clientId, trimmedName, trimmedDescription);
+        if (errors.HasErrors)
+            return await _audit.AuditDeniedAsync(
+                AuditAction.UpdateBasics, AuditReasonCode.ValidationFailed, clientId, trimmedName,
+                "Client basics validation failed.", AdminMutationResult.ValidationFailure(errors), cancellationToken);
+
+        Client? client = await LoadTrackedClientForScalarUpdateAsync(clientId, cancellationToken);
+        if (client is null)
+            return await _audit.AuditDeniedAsync(
+                AuditAction.UpdateBasics, AuditReasonCode.NotFound, clientId, trimmedName,
+                $"Client '{clientId}' was not found.", AdminMutationResult.NotFoundResult(), cancellationToken);
+
+        return await SaveClientBasicsAsync(client, clientId, trimmedName, trimmedDescription, cancellationToken);
+    }
+
+    private static ValidationErrorDictionary ValidateClientBasicsInput(
+        string clientId, string trimmedName, string? trimmedDescription)
+    {
         var errors = new ValidationErrorDictionary();
         if (clientId.Length == 0) errors.AddError("Id", "Client ID is required.");
         if (trimmedName.Length == 0)
@@ -308,22 +301,13 @@ public sealed partial class ClientDetailsService
         if (trimmedDescription is not null && trimmedDescription.Length > ValidationConstants.MaxDescriptionLength)
             errors.AddError("Input.Description",
                 $"Description cannot exceed {ValidationConstants.MaxDescriptionLength} characters.");
-        if (errors.HasErrors)
-            return await _audit.AuditDeniedAsync(
-                AuditAction.UpdateBasics, AuditReasonCode.ValidationFailed, clientId, trimmedName,
-                "Client basics validation failed.",
-                AdminMutationResult.ValidationFailure(errors),
-                cancellationToken);
+        return errors;
+    }
 
-        Client? client = await LoadTrackedClientForScalarUpdateAsync(clientId, cancellationToken);
-
-        if (client is null)
-            return await _audit.AuditDeniedAsync(
-                AuditAction.UpdateBasics, AuditReasonCode.NotFound, clientId, trimmedName,
-                $"Client '{clientId}' was not found.",
-                AdminMutationResult.NotFoundResult(),
-                cancellationToken);
-
+    private async Task<AdminMutationResult> SaveClientBasicsAsync(
+        Client client, string clientId, string trimmedName, string? trimmedDescription,
+        CancellationToken cancellationToken)
+    {
         try
         {
             Duende.IdentityServer.Models.Client proposed = client.ToModel();
@@ -334,20 +318,15 @@ public sealed partial class ClientDetailsService
                 return await _audit.AuditDeniedAsync(
                     AuditAction.UpdateBasics, AuditReasonCode.ValidationFailed, clientId, trimmedName,
                     "Client basics validation failed.",
-                    AdminMutationResult.ValidationFailure("Input.ClientName", validationError),
-                    cancellationToken);
+                    AdminMutationResult.ValidationFailure("Input.ClientName", validationError), cancellationToken);
 
             client.ClientName = trimmedName;
             client.Description = trimmedDescription;
-
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
-
             await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
-
             await _audit.AuditSucceededAsync(
                 AuditAction.UpdateBasics, clientId, trimmedName,
                 $"Updated basic settings for client '{trimmedName}'", cancellationToken);
-
             return AdminMutationResult.Success();
         }
         catch (Exception ex)

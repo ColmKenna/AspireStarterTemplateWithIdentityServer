@@ -19,19 +19,4 @@ public sealed class ListResult<T>
     public bool HasPreviousPage => PageNumber > 1;
 
     public bool HasNextPage => PageNumber < TotalPages;
-
-    public static ListResult<T> Empty(Pagination pagination)
-    {
-        Pagination normalized = pagination.Normalize();
-        return new ListResult<T>
-        {
-            Items = [],
-            TotalCount = 0,
-            PageNumber = normalized.PageNumber,
-            PageSize = normalized.PageSize
-        };
-    }
-
-    public static ListResult<T> Empty(int pageNumber = 1, int pageSize = 10) =>
-        Empty(Pagination.Normalize(pageNumber, pageSize));
 }

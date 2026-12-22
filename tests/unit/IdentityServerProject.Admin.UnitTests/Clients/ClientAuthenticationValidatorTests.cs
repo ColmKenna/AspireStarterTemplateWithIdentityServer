@@ -11,16 +11,14 @@ public class ClientAuthenticationValidatorTests
         var errors = new ValidationErrorDictionary();
 
         NormalizedClientAuthentication result = ClientAuthenticationValidator.ValidateAndNormalize(
-            grantTypes: [" authorization_code ", "authorization_code", "  ", "client_credentials"],
-            redirectUris: [" https://example.com/cb ", "https://example.com/cb", ""],
-            postLogoutRedirectUris: [" https://example.com/out ", "https://example.com/out", "   "],
-            corsOrigins: [" https://EXAMPLE.com:443/ ", "https://example.com", "http://localhost:5173/"],
-            errors: errors,
-            fieldPrefix: "Input.",
-            requireGrantType: true,
-            validateLogoutUris: true,
-            frontChannelLogoutUri: " https://example.com/front ",
-            backChannelLogoutUri: "   ");
+            ClientAuthenticationValidationRequest.ForUpdate(
+                grantTypes: [" authorization_code ", "authorization_code", "  ", "client_credentials"],
+                redirectUris: [" https://example.com/cb ", "https://example.com/cb", ""],
+                postLogoutRedirectUris: [" https://example.com/out ", "https://example.com/out", "   "],
+                corsOrigins: [" https://EXAMPLE.com:443/ ", "https://example.com", "http://localhost:5173/"],
+                frontChannelLogoutUri: " https://example.com/front ",
+                backChannelLogoutUri: "   "),
+            errors);
 
         Assert.False(errors.HasErrors);
         Assert.Equal(["authorization_code", "client_credentials"], result.GrantTypes);
@@ -37,14 +35,12 @@ public class ClientAuthenticationValidatorTests
         var errors = new ValidationErrorDictionary();
 
         NormalizedClientAuthentication result = ClientAuthenticationValidator.ValidateAndNormalize(
-            grantTypes: ["  ", ""],
-            redirectUris: null,
-            postLogoutRedirectUris: null,
-            corsOrigins: null,
-            errors: errors,
-            fieldPrefix: string.Empty,
-            requireGrantType: false,
-            validateLogoutUris: false);
+            ClientAuthenticationValidationRequest.ForCreate(
+                grantTypes: ["  ", ""],
+                redirectUris: null,
+                postLogoutRedirectUris: null,
+                corsOrigins: null),
+            errors);
 
         Assert.False(errors.HasErrors);
         Assert.Empty(result.GrantTypes);
@@ -59,14 +55,12 @@ public class ClientAuthenticationValidatorTests
         var errors = new ValidationErrorDictionary();
 
         ClientAuthenticationValidator.ValidateAndNormalize(
-            grantTypes: ["   "],
-            redirectUris: [],
-            postLogoutRedirectUris: [],
-            corsOrigins: [],
-            errors: errors,
-            fieldPrefix: "Input.",
-            requireGrantType: true,
-            validateLogoutUris: true);
+            ClientAuthenticationValidationRequest.ForUpdate(
+                grantTypes: ["   "],
+                redirectUris: [],
+                postLogoutRedirectUris: [],
+                corsOrigins: []),
+            errors);
 
         Assert.True(errors.HasErrors);
         Assert.Single(errors.Keys);
@@ -80,16 +74,16 @@ public class ClientAuthenticationValidatorTests
         var errors = new ValidationErrorDictionary();
 
         ClientAuthenticationValidator.ValidateAndNormalize(
-            grantTypes: [new string('g', ValidationConstants.MaxGrantTypeLength + 1)],
-            redirectUris: ["ftp://example.com/callback"],
-            postLogoutRedirectUris: ["/relative/logout"],
-            corsOrigins: ["https://example.com/with-path"],
-            errors: errors,
-            fieldPrefix: string.Empty,
-            requireGrantType: false,
-            validateLogoutUris: false,
-            frontChannelLogoutUri: "not-a-uri",
-            backChannelLogoutUri: "not-a-uri");
+            ClientAuthenticationValidationRequest.ForCreate(
+                grantTypes: [new string('g', ValidationConstants.MaxGrantTypeLength + 1)],
+                redirectUris: ["ftp://example.com/callback"],
+                postLogoutRedirectUris: ["/relative/logout"],
+                corsOrigins: ["https://example.com/with-path"]) with
+            {
+                FrontChannelLogoutUri = "not-a-uri",
+                BackChannelLogoutUri = "not-a-uri"
+            },
+            errors);
 
         Assert.Equal(4, errors.Count);
         Assert.Contains("GrantTypes", errors.Keys);
@@ -106,17 +100,15 @@ public class ClientAuthenticationValidatorTests
         var errors = new ValidationErrorDictionary();
 
         ClientAuthenticationValidator.ValidateAndNormalize(
-            grantTypes: [new string('g', ValidationConstants.MaxGrantTypeLength + 1)],
-            redirectUris: ["https://example.com/" + new string('r', ValidationConstants.MaxClientRedirectUriLength)],
-            postLogoutRedirectUris:
-            ["https://example.com/" + new string('p', ValidationConstants.MaxClientPostLogoutRedirectUriLength)],
-            corsOrigins: ["https://example.com/" + new string('c', ValidationConstants.MaxClientCorsOriginLength)],
-            errors: errors,
-            fieldPrefix: "Input.",
-            requireGrantType: true,
-            validateLogoutUris: true,
-            frontChannelLogoutUri: "https://example.com/" + new string('f', ValidationConstants.MaxLogoutUriLength),
-            backChannelLogoutUri: "javascript:alert(1)");
+            ClientAuthenticationValidationRequest.ForUpdate(
+                grantTypes: [new string('g', ValidationConstants.MaxGrantTypeLength + 1)],
+                redirectUris: ["https://example.com/" + new string('r', ValidationConstants.MaxClientRedirectUriLength)],
+                postLogoutRedirectUris:
+                ["https://example.com/" + new string('p', ValidationConstants.MaxClientPostLogoutRedirectUriLength)],
+                corsOrigins: ["https://example.com/" + new string('c', ValidationConstants.MaxClientCorsOriginLength)],
+                frontChannelLogoutUri: "https://example.com/" + new string('f', ValidationConstants.MaxLogoutUriLength),
+                backChannelLogoutUri: "javascript:alert(1)"),
+            errors);
 
         Assert.Equal(6, errors.Count);
         Assert.Equal(
@@ -152,15 +144,13 @@ public class ClientAuthenticationValidatorTests
         var errors = new ValidationErrorDictionary();
 
         ClientAuthenticationValidator.ValidateAndNormalize(
-            grantTypes: ["authorization_code"],
-            redirectUris: ["https://client.example.com/callback"],
-            postLogoutRedirectUris: [],
-            corsOrigins: [],
-            errors: errors,
-            fieldPrefix: "Input.",
-            requireGrantType: true,
-            validateLogoutUris: true,
-            backChannelLogoutUri: unsafeUri);
+            ClientAuthenticationValidationRequest.ForUpdate(
+                grantTypes: ["authorization_code"],
+                redirectUris: ["https://client.example.com/callback"],
+                postLogoutRedirectUris: [],
+                corsOrigins: [],
+                backChannelLogoutUri: unsafeUri),
+            errors);
 
         Assert.True(errors.HasErrors);
         Assert.Contains("Input.BackChannelLogoutUri", errors.Keys);
@@ -173,31 +163,35 @@ public class ClientAuthenticationValidatorTests
         BackChannelLogoutPolicy devPolicy = BackChannelLogoutPolicy.Create(isDevelopmentOrTesting: true);
 
         NormalizedClientAuthentication result = ClientAuthenticationValidator.ValidateAndNormalize(
-            grantTypes: ["authorization_code"],
-            redirectUris: ["https://localhost:7203/signin-oidc"],
-            postLogoutRedirectUris: [],
-            corsOrigins: [],
-            errors: errors,
-            fieldPrefix: "Input.",
-            requireGrantType: true,
-            validateLogoutUris: true,
-            backChannelLogoutUri: " https://localhost:7203/backchannel-logout ",
-            backChannelLogoutPolicy: devPolicy);
+            ClientAuthenticationValidationRequest.ForUpdate(
+                grantTypes: ["authorization_code"],
+                redirectUris: ["https://localhost:7203/signin-oidc"],
+                postLogoutRedirectUris: [],
+                corsOrigins: [],
+                backChannelLogoutUri: " https://localhost:7203/backchannel-logout ",
+                backChannelLogoutPolicy: devPolicy),
+            errors);
 
         Assert.False(errors.HasErrors);
         Assert.Equal("https://localhost:7203/backchannel-logout", result.BackChannelLogoutUri);
     }
 
     [Fact]
+    public void ValidateAndNormalize_NullRequest_ThrowsArgumentNullException()
+    {
+        var errors = new ValidationErrorDictionary();
+
+        Assert.Throws<ArgumentNullException>(() =>
+            ClientAuthenticationValidator.ValidateAndNormalize(null!, errors));
+    }
+
+    [Fact]
     public void ValidateAndNormalize_NullErrorsDictionary_ThrowsArgumentNullException()
     {
+        ClientAuthenticationValidationRequest request = ClientAuthenticationValidationRequest.ForCreate([], [], [], []);
+
         Assert.Throws<ArgumentNullException>(() =>
-            ClientAuthenticationValidator.ValidateAndNormalize(
-                grantTypes: [],
-                redirectUris: [],
-                postLogoutRedirectUris: [],
-                corsOrigins: [],
-                errors: null!));
+            ClientAuthenticationValidator.ValidateAndNormalize(request, null!));
     }
 
     [Fact]

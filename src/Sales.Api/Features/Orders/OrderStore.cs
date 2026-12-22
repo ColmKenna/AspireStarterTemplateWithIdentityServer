@@ -1,6 +1,4 @@
-using System.Buffers;
 using System.Buffers.Binary;
-using System.Buffers.Text;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Sales.Api.Data;
@@ -30,11 +28,11 @@ public sealed record OrderPage(IReadOnlyList<OrderSummary> Items, string? NextCu
 /// </summary>
 internal sealed class OrderStore(OrderingDbContext db, TimeProvider timeProvider)
 {
-    public const int DefaultPageLimit = 50;
-    public const int MaxPageLimit = 200;
+    public const int DefaultPageLimit = CursorPagination.DefaultPageLimit;
+    public const int MaxPageLimit = CursorPagination.MaxPageLimit;
 
-    private const byte CursorVersion = 1;
-    private const int CursorByteLength = 1 + sizeof(long) + sizeof(long);
+    private const int CursorPayloadLength = sizeof(long) + sizeof(long);
+    private const int CursorByteLength = 1 + CursorPayloadLength;
 
     private static readonly Expression<Func<Order, OrderSummary>> ToSummary = order => new OrderSummary(
         order.Id,
@@ -55,9 +53,7 @@ internal sealed class OrderStore(OrderingDbContext db, TimeProvider timeProvider
         string? cursor = null,
         CancellationToken cancellationToken = default)
     {
-        int effectiveLimit = limit ?? DefaultPageLimit;
-        ArgumentOutOfRangeException.ThrowIfLessThan(effectiveLimit, 1, nameof(limit));
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(effectiveLimit, MaxPageLimit, nameof(limit));
+        int effectiveLimit = CursorPagination.ResolveLimit(limit);
 
         IQueryable<Order> query = db.Orders.AsNoTracking();
         if (!includeAll)
@@ -82,10 +78,7 @@ internal sealed class OrderStore(OrderingDbContext db, TimeProvider timeProvider
             .Take(effectiveLimit + 1)
             .ToListAsync(cancellationToken);
 
-        bool hasMore = orders.Count > effectiveLimit;
-        if (hasMore)
-            orders.RemoveAt(effectiveLimit);
-
+        bool hasMore = CursorPagination.TrimLookahead(orders, effectiveLimit);
         return new OrderPage(
             orders.ConvertAll(order => MapToSummary(order)),
             hasMore ? EncodeCursor(orders[^1]) : null);
@@ -125,38 +118,29 @@ internal sealed class OrderStore(OrderingDbContext db, TimeProvider timeProvider
     internal static bool TryParseCursor(string? cursor, out OrderCursor parsed)
     {
         parsed = default;
-        if (string.IsNullOrEmpty(cursor))
-            return false;
-
         Span<byte> buffer = stackalloc byte[CursorByteLength];
-        if (Base64Url.DecodeFromChars(cursor.AsSpan(), buffer, out int charsConsumed, out int bytesWritten) != OperationStatus.Done ||
-            charsConsumed != cursor.Length ||
-            bytesWritten != CursorByteLength)
+        if (!CursorPagination.TryDecodeVersionedPayload(cursor, buffer, minPayloadLength: CursorPayloadLength, out ReadOnlySpan<byte> payload))
             return false;
 
-        if (buffer[0] != CursorVersion)
-            return false;
+        long ticks = BinaryPrimitives.ReadInt64LittleEndian(payload.Slice(0, sizeof(long)));
+        long sequence = BinaryPrimitives.ReadInt64LittleEndian(payload.Slice(sizeof(long), sizeof(long)));
 
-        long ticks = BinaryPrimitives.ReadInt64LittleEndian(buffer.Slice(1, sizeof(long)));
-        long sequence = BinaryPrimitives.ReadInt64LittleEndian(buffer.Slice(1 + sizeof(long), sizeof(long)));
-
-        if (ticks < DateTimeOffset.MinValue.UtcTicks ||
-            ticks > DateTimeOffset.MaxValue.UtcTicks ||
-            sequence < 1)
+        if ((ulong)ticks > (ulong)DateTimeOffset.MaxValue.UtcTicks || sequence < 1)
             return false;
 
         parsed = new OrderCursor(ticks, sequence);
         return true;
     }
 
-    private static string EncodeCursor(Order order)
-    {
-        Span<byte> buffer = stackalloc byte[CursorByteLength];
-        buffer[0] = CursorVersion;
-        BinaryPrimitives.WriteInt64LittleEndian(buffer.Slice(1, sizeof(long)), order.CreatedAtUtc.UtcTicks);
-        BinaryPrimitives.WriteInt64LittleEndian(buffer.Slice(1 + sizeof(long), sizeof(long)), order.Sequence);
-        return Base64Url.EncodeToString(buffer);
-    }
+    private static string EncodeCursor(Order order) =>
+        CursorPagination.EncodeVersionedPayload(
+            CursorPayloadLength,
+            order,
+            static (payload, value) =>
+            {
+                BinaryPrimitives.WriteInt64LittleEndian(payload.Slice(0, sizeof(long)), value.CreatedAtUtc.UtcTicks);
+                BinaryPrimitives.WriteInt64LittleEndian(payload.Slice(sizeof(long), sizeof(long)), value.Sequence);
+            });
 
     internal readonly record struct OrderCursor(long CreatedAtUtcTicks, long Sequence);
 }

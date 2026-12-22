@@ -3,9 +3,15 @@ namespace IdentityServerProject.Admin.UnitTests.Infrastructure;
 public class ListResultTests
 {
     [Fact]
-    public void Empty_ReturnsZeroCountAndEmptyItems()
+    public void EmptyPage_HasSinglePageAndNoNavigation()
     {
-        var result = ListResult<string>.Empty();
+        var result = new ListResult<string>
+        {
+            Items = [],
+            TotalCount = 0,
+            PageNumber = 1,
+            PageSize = 10
+        };
 
         Assert.Empty(result.Items);
         Assert.Equal(0, result.TotalCount);

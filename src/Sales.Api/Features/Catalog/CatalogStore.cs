@@ -1,5 +1,3 @@
-using System.Buffers;
-using System.Buffers.Text;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Sales.Api.Data;
@@ -11,10 +9,9 @@ namespace Sales.Api.Features.Catalog;
 /// </summary>
 internal sealed class CatalogStore(OrderingDbContext db) : ICatalogItemLookup
 {
-    public const int DefaultPageLimit = 50;
-    public const int MaxPageLimit = 200;
+    public const int DefaultPageLimit = CursorPagination.DefaultPageLimit;
+    public const int MaxPageLimit = CursorPagination.MaxPageLimit;
 
-    private const byte CursorVersion = 1;
     private const int MaxCursorByteLength = 512;
 
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
@@ -24,9 +21,7 @@ internal sealed class CatalogStore(OrderingDbContext db) : ICatalogItemLookup
         string? cursor = null,
         CancellationToken cancellationToken = default)
     {
-        int effectiveLimit = limit ?? DefaultPageLimit;
-        ArgumentOutOfRangeException.ThrowIfLessThan(effectiveLimit, 1, nameof(limit));
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(effectiveLimit, MaxPageLimit, nameof(limit));
+        int effectiveLimit = CursorPagination.ResolveLimit(limit);
 
         IQueryable<CatalogItem> query = db.CatalogItems.AsNoTracking();
         if (cursor is not null)
@@ -44,11 +39,8 @@ internal sealed class CatalogStore(OrderingDbContext db) : ICatalogItemLookup
             .Select(item => new CatalogItemSummary(item.Id, item.Sku, item.Name, item.UnitPrice))
             .ToListAsync(cancellationToken);
 
-        if (items.Count <= effectiveLimit)
-            return new CatalogPage(items, null);
-
-        items.RemoveAt(effectiveLimit);
-        return new CatalogPage(items, EncodeCursor(items[^1].Sku));
+        bool hasMore = CursorPagination.TrimLookahead(items, effectiveLimit);
+        return new CatalogPage(items, hasMore ? EncodeCursor(items[^1].Sku) : null);
     }
 
     public Task<CatalogItemSummary?> FindByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
@@ -99,26 +91,14 @@ internal sealed class CatalogStore(OrderingDbContext db) : ICatalogItemLookup
     internal static bool TryParseCursor(string? cursor, out CatalogCursor parsed)
     {
         parsed = default;
-        if (string.IsNullOrEmpty(cursor))
-            return false;
-
-        int maxDecodedLength = Base64Url.GetMaxDecodedLength(cursor.Length);
-        if (maxDecodedLength < 2 || maxDecodedLength > MaxCursorByteLength)
-            return false;
-
-        Span<byte> buffer = stackalloc byte[maxDecodedLength];
-        if (Base64Url.DecodeFromChars(cursor.AsSpan(), buffer, out int charsConsumed, out int bytesWritten) != OperationStatus.Done ||
-            charsConsumed != cursor.Length ||
-            bytesWritten < 2)
-            return false;
-
-        if (buffer[0] != CursorVersion)
+        Span<byte> buffer = stackalloc byte[MaxCursorByteLength];
+        if (!CursorPagination.TryDecodeVersionedPayload(cursor, buffer, minPayloadLength: 1, out ReadOnlySpan<byte> payload))
             return false;
 
         string sku;
         try
         {
-            sku = StrictUtf8.GetString(buffer.Slice(1, bytesWritten - 1));
+            sku = StrictUtf8.GetString(payload);
         }
         catch (DecoderFallbackException)
         {
@@ -132,27 +112,11 @@ internal sealed class CatalogStore(OrderingDbContext db) : ICatalogItemLookup
         return true;
     }
 
-    private static string EncodeCursor(string sku)
-    {
-        int skuByteCount = StrictUtf8.GetByteCount(sku);
-        int totalLength = 1 + skuByteCount;
-        byte[]? rented = totalLength > MaxCursorByteLength ? ArrayPool<byte>.Shared.Rent(totalLength) : null;
-        try
-        {
-            Span<byte> buffer = rented is not null
-                ? rented.AsSpan(0, totalLength)
-                : stackalloc byte[totalLength];
-
-            buffer[0] = CursorVersion;
-            StrictUtf8.GetBytes(sku.AsSpan(), buffer.Slice(1));
-            return Base64Url.EncodeToString(buffer);
-        }
-        finally
-        {
-            if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented);
-        }
-    }
+    private static string EncodeCursor(string sku) =>
+        CursorPagination.EncodeVersionedPayload(
+            StrictUtf8.GetByteCount(sku),
+            sku,
+            static (payload, value) => StrictUtf8.GetBytes(value.AsSpan(), payload));
 
     internal readonly record struct CatalogCursor(string Sku);
 }

@@ -41,33 +41,53 @@ public static class BackChannelLogoutHttpClientHandlerFactory
         string host = context.DnsEndPoint.Host;
         int port = context.DnsEndPoint.Port;
 
+        IPAddress[] resolvedAddresses = await ResolveHostAddressesValidatedAsync(
+            host, policy, dnsResolver, cancellationToken);
+        ValidateResolvedAddresses(resolvedAddresses, policy, host);
+
+        return await ConnectFirstAvailableAddressAsync(resolvedAddresses, host, port, cancellationToken);
+    }
+
+    private static async ValueTask<IPAddress[]> ResolveHostAddressesValidatedAsync(
+        string host,
+        BackChannelLogoutPolicy policy,
+        Func<string, CancellationToken, ValueTask<IPAddress[]>> dnsResolver,
+        CancellationToken cancellationToken)
+    {
         if (UriValidationHelper.IsLocalhostHost(host) &&
             !policy.AllowLoopback &&
             !policy.IsHostAllowed(host))
-        {
             throw new BackChannelLogoutEgressBlockedException(
                 $"Back-channel logout egress to loopback host '{host}' is blocked by policy.");
-        }
 
         IPAddress[] resolvedAddresses = IPAddress.TryParse(host, out IPAddress? literalAddress)
             ? [literalAddress]
             : await dnsResolver(host, cancellationToken);
 
         if (resolvedAddresses.Length == 0)
-        {
             throw new HttpRequestException(
                 $"DNS resolution returned no IP addresses for back-channel logout host '{host}'.");
-        }
 
+        return resolvedAddresses;
+    }
+
+    private static void ValidateResolvedAddresses(
+        IPAddress[] resolvedAddresses,
+        BackChannelLogoutPolicy policy,
+        string host)
+    {
         foreach (IPAddress address in resolvedAddresses)
-        {
             if (!UriValidationHelper.IsAllowedBackChannelLogoutIpAddress(address, policy, host))
-            {
                 throw new BackChannelLogoutEgressBlockedException(
                     $"Back-channel logout egress to host '{host}' resolved to blocked address '{address}'.");
-            }
-        }
+    }
 
+    private static async ValueTask<Stream> ConnectFirstAvailableAddressAsync(
+        IPAddress[] resolvedAddresses,
+        string host,
+        int port,
+        CancellationToken cancellationToken)
+    {
         Exception? lastException = null;
         foreach (IPAddress address in resolvedAddresses)
         {

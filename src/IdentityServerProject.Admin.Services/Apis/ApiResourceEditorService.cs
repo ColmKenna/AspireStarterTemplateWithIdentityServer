@@ -34,21 +34,14 @@ public sealed partial class ApiResourceEditorService : IApiResourceEditorService
             .Select(s => s.Name)
             .ToListAsync(cancellationToken);
 
-    private async Task<ApiResource?> LoadResourceAsync(string name, bool asNoTracking,
-        CancellationToken cancellationToken)
-    {
-        IQueryable<ApiResource> query = _configurationDbContext.ApiResources
+    private Task<ApiResource?> LoadResourceAsync(string name, CancellationToken cancellationToken) =>
+        _configurationDbContext.ApiResources
+            .AsNoTracking()
             .AsSplitQuery()
             .Include(r => r.Secrets)
             .Include(r => r.Scopes)
             .Include(r => r.UserClaims)
-            .AsQueryable();
-
-        if (asNoTracking)
-            query = query.AsNoTracking();
-
-        return await query.FirstOrDefaultAsync(r => r.Name == name, cancellationToken);
-    }
+            .FirstOrDefaultAsync(r => r.Name == name, cancellationToken);
 
     private Task<ApiResource?> LoadTrackedResourceAsync(string name, CancellationToken cancellationToken) =>
         _configurationDbContext.ApiResources

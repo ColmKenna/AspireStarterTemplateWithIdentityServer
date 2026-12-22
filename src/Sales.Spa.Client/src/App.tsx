@@ -1,19 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ApiHttpError,
-  BffUser,
-  CatalogItem,
-  DEFAULT_CATALOG_PAGE_LIMIT,
-  OrderSummary,
-  fetchBffUser,
-  getCatalogPage,
-  getOrders
-} from './api/bffClient';
+import { useCallback, useRef } from 'react';
+import { CatalogItem, OrderSummary } from './api/bffClient';
 import { AsyncActionButton } from './components/AsyncActionButton';
 import { DataTable, DataTableColumn } from './components/DataTable';
 import { OrderForm } from './components/OrderForm';
 import { SkipLink } from './components/SkipLink';
 import { StatusAnnouncer, StatusAnnouncerHandle } from './components/StatusAnnouncer';
+import { useCatalogFocusHandoff } from './hooks/useCatalogFocusHandoff';
+import { useSalesAppData } from './hooks/useSalesAppData';
 
 const catalogColumns: readonly DataTableColumn<CatalogItem>[] = [
   { header: 'SKU', cellClassName: 'cell-wrap', render: (item) => item.sku },
@@ -31,204 +24,32 @@ const orderColumns: readonly DataTableColumn<OrderSummary>[] = [
 const getCatalogRowKey = (item: CatalogItem) => item.id;
 const getOrderRowKey = (order: OrderSummary) => order.id;
 
-function isAbortError(err: unknown): boolean {
-  return (
-    (err instanceof DOMException || err instanceof Error) &&
-    err.name === 'AbortError'
-  );
-}
-
 export default function App() {
-  const [user, setUser] = useState<BffUser | null>(null);
-  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
-  const [catalogNextCursor, setCatalogNextCursor] = useState<string | null>(null);
-  const [loadingMoreCatalog, setLoadingMoreCatalog] = useState<boolean>(false);
-  const [orders, setOrders] = useState<OrderSummary[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [catalogLoading, setCatalogLoading] = useState<boolean>(true);
-  const [ordersLoading, setOrdersLoading] = useState<boolean>(true);
   const statusAnnouncerRef = useRef<StatusAnnouncerHandle | null>(null);
-  const loadMoreAbortRef = useRef<AbortController | null>(null);
-  const catalogTableRegionRef = useRef<HTMLDivElement | null>(null);
-  const catalogRef = useRef<CatalogItem[]>(catalog);
-  const lastAppendedCatalogItemIdRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    catalogRef.current = catalog;
-  }, [catalog]);
-
-  const handleCatalogLoadMoreUnmountFocus = useCallback(() => {
-    const region = catalogTableRegionRef.current;
-    if (!region || !region.isConnected) return;
-
-    const targetRowKey = lastAppendedCatalogItemIdRef.current;
-    let targetRow: HTMLTableRowElement | null = null;
-    if (targetRowKey !== null) {
-      const rows = region.querySelectorAll<HTMLTableRowElement>('tbody tr');
-      for (const row of rows) {
-        if (row.getAttribute('data-row-key') === targetRowKey) {
-          targetRow = row;
-          break;
-        }
-      }
-    }
-
-    const focusTarget = targetRow ?? region;
-    focusTarget.focus();
-    focusTarget.scrollIntoView?.({ block: 'nearest' });
-  }, []);
-
   const announceStatus = useCallback((message: string) => {
     statusAnnouncerRef.current?.announce(message);
   }, []);
 
-  useEffect(() => {
-    return () => {
-      loadMoreAbortRef.current?.abort();
-      loadMoreAbortRef.current = null;
-    };
-  }, []);
+  const {
+    catalogTableRegionRef,
+    recordAppendedCatalogItem,
+    handleCatalogLoadMoreUnmountFocus
+  } = useCatalogFocusHandoff();
 
-  const handleOrderCreated = useCallback((created: OrderSummary) => {
-    setOrders((prev) => [created, ...prev]);
-  }, []);
+  const {
+    user,
+    orders,
+    catalog,
+    catalogNextCursor,
+    loadingMoreCatalog,
+    catalogLoading,
+    ordersLoading,
+    error,
+    setError,
+    handleOrderCreated,
+    handleLoadMoreCatalog
+  } = useSalesAppData({ announceStatus, recordAppendedCatalogItem });
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    let remaining = 2;
-
-    const markDone = () => {
-      remaining -= 1;
-      if (remaining === 0 && !signal.aborted) {
-        announceStatus('');
-      }
-    };
-
-    announceStatus('Loading catalog and orders...');
-
-    async function loadCatalog() {
-      try {
-        const page = await getCatalogPage({ limit: DEFAULT_CATALOG_PAGE_LIMIT, signal });
-        if (signal.aborted) return;
-
-        setCatalog(page.items);
-        setCatalogNextCursor(page.nextCursor);
-      } catch (err) {
-        if (!signal.aborted && !isAbortError(err)) {
-          setError(err instanceof Error ? err.message : 'Unable to load application data.');
-        }
-      } finally {
-        if (!signal.aborted) {
-          setCatalogLoading(false);
-        }
-        markDone();
-      }
-    }
-
-    async function loadSessionAndOrders() {
-      try {
-        const [userResult, ordersResult] = await Promise.allSettled([
-          fetchBffUser(signal),
-          getOrders({ signal })
-        ]);
-        if (signal.aborted) return;
-
-        if (userResult.status === 'rejected') {
-          if (!isAbortError(userResult.reason)) {
-            setError(
-              userResult.reason instanceof Error
-                ? userResult.reason.message
-                : 'Unable to load application data.'
-            );
-          }
-          return;
-        }
-
-        const sessionUser = userResult.value;
-        setUser(sessionUser);
-
-        if (sessionUser.isAuthenticated) {
-          if (ordersResult.status === 'fulfilled') {
-            setOrders(ordersResult.value);
-          } else if (!isAbortError(ordersResult.reason)) {
-            setError(
-              ordersResult.reason instanceof Error
-                ? ordersResult.reason.message
-                : 'Unable to load application data.'
-            );
-          }
-        } else if (
-          ordersResult.status === 'rejected' &&
-          !isAbortError(ordersResult.reason) &&
-          !(ordersResult.reason instanceof ApiHttpError && ordersResult.reason.status === 401)
-        ) {
-          setError(
-            ordersResult.reason instanceof Error
-              ? ordersResult.reason.message
-              : 'Unable to load application data.'
-          );
-        }
-      } finally {
-        if (!signal.aborted) {
-          setOrdersLoading(false);
-        }
-        markDone();
-      }
-    }
-
-    void loadCatalog();
-    void loadSessionAndOrders();
-
-    return () => {
-      controller.abort();
-    };
-  }, [announceStatus]);
-
-  const handleLoadMoreCatalog = useCallback(async () => {
-    if (!catalogNextCursor || loadingMoreCatalog) return;
-
-    loadMoreAbortRef.current?.abort();
-    const controller = new AbortController();
-    loadMoreAbortRef.current = controller;
-
-    setLoadingMoreCatalog(true);
-    setError(null);
-    announceStatus('Loading more catalog items...');
-    try {
-      const page = await getCatalogPage({
-        limit: DEFAULT_CATALOG_PAGE_LIMIT,
-        cursor: catalogNextCursor,
-        signal: controller.signal
-      });
-      if (controller.signal.aborted) return;
-
-      const currentExistingIds = new Set(catalogRef.current.map((item) => item.id));
-      const initialNextItems = page.items.filter((item) => !currentExistingIds.has(item.id));
-      lastAppendedCatalogItemIdRef.current = initialNextItems[0]?.id ?? null;
-
-      setCatalog((prev) => {
-        const existingIds = new Set(prev.map((item) => item.id));
-        const nextItems = page.items.filter((item) => !existingIds.has(item.id));
-        lastAppendedCatalogItemIdRef.current = nextItems[0]?.id ?? null;
-        return nextItems.length === 0 ? prev : [...prev, ...nextItems];
-      });
-      setCatalogNextCursor(page.nextCursor);
-      announceStatus(`Loaded ${page.items.length} more catalog items.`);
-    } catch (err) {
-      if (!controller.signal.aborted && !isAbortError(err)) {
-        setError(err instanceof Error ? err.message : 'Unable to load more catalog items.');
-        announceStatus('');
-      }
-    } finally {
-      if (loadMoreAbortRef.current === controller) {
-        loadMoreAbortRef.current = null;
-      }
-      if (!controller.signal.aborted) {
-        setLoadingMoreCatalog(false);
-      }
-    }
-  }, [announceStatus, catalogNextCursor, loadingMoreCatalog]);
   return (
     <>
       <SkipLink />

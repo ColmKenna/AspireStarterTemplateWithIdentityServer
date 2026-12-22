@@ -13,11 +13,6 @@
     <div class="alert alert-success" role="alert">@Model.SuccessMessage</div>
 }
 
-@if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
-{
-    <div class="alert alert-error" role="alert">@Model.ErrorMessage</div>
-}
-
 <div class="panel">
     <form method="get" class="list-filter" role="search">
         <div class="filter-grid">

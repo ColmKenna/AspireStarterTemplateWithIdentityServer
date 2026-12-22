@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using IdentityServerProject.Services.Apis;
 using IdentityServerProject.Services.Scopes;
 using IdentityServerProject.Services.SecretReveals;
@@ -120,25 +119,15 @@ public sealed class EditorModel(
         return RedirectToEditorTab(EditorTab.Secrets);
     }
 
-    public async Task<IActionResult> OnPostRevokeSecretAsync(int secretId, string? confirmation = null,
-        CancellationToken cancellationToken = default)
-    {
-        if (!HasResourceName)
-            return NotFound();
-
-        if (!HasConfirmation(confirmation, ConfirmationWord.Revoke))
-            return RedirectToTabWithError(EditorTab.Secrets, "Type REVOKE to confirm secret revocation.");
-
-        AdminMutationResult result =
-            await _apiResourceEditorService.RevokeSecretAsync(ResourceScopeName, secretId, cancellationToken);
-        if (result.Status == AdminMutationStatus.NotFound)
-            return NotFound();
-
-        if (!result.Succeeded)
-            return await RedisplayWithErrorsAsync(result.Errors, EditorTab.Secrets, cancellationToken);
-
-        return RedirectToEditorTab(EditorTab.Secrets);
-    }
+    public Task<IActionResult> OnPostRevokeSecretAsync(int secretId, string? confirmation = null,
+        CancellationToken cancellationToken = default) =>
+        ExecuteEditorMutationAsync(
+            () => _apiResourceEditorService.RevokeSecretAsync(ResourceScopeName, secretId, cancellationToken),
+            EditorTab.Secrets,
+            cancellationToken,
+            confirmation,
+            ConfirmationWord.Revoke,
+            "Type REVOKE to confirm secret revocation.");
 
     public Task<IActionResult> OnPostAttachScopeAsync(CancellationToken cancellationToken = default) =>
         ExecuteEditorMutationAsync(
@@ -180,51 +169,32 @@ public sealed class EditorModel(
             EditorTab.Claims,
             cancellationToken);
 
-    public async Task<IActionResult> OnPostEnableAsync(CancellationToken cancellationToken = default)
-    {
-        if (!HasResourceName)
-            return NotFound();
+    public Task<IActionResult> OnPostEnableAsync(CancellationToken cancellationToken = default) =>
+        ExecuteEditorMutationAsync(
+            () => _apiResourceEditorService.SetEnabledAsync(ResourceScopeName, true, cancellationToken),
+            EditorTab.Basics,
+            cancellationToken);
 
-        AdminMutationResult result =
-            await _apiResourceEditorService.SetEnabledAsync(ResourceScopeName, true, cancellationToken);
-        if (result.Status == AdminMutationStatus.NotFound)
-            return NotFound();
+    public Task<IActionResult> OnPostDisableAsync(string? confirmation = null,
+        CancellationToken cancellationToken = default) =>
+        ExecuteEditorMutationAsync(
+            () => _apiResourceEditorService.SetEnabledAsync(ResourceScopeName, false, cancellationToken),
+            EditorTab.Basics,
+            cancellationToken,
+            confirmation,
+            ConfirmationWord.Disable,
+            "Type DISABLE to confirm disabling this API resource.");
 
-        return RedirectToEditorTab(EditorTab.Basics);
-    }
-
-    public async Task<IActionResult> OnPostDisableAsync(string? confirmation = null,
-        CancellationToken cancellationToken = default)
-    {
-        if (!HasResourceName)
-            return NotFound();
-
-        if (!HasConfirmation(confirmation, ConfirmationWord.Disable))
-            return RedirectToTabWithError(EditorTab.Basics, "Type DISABLE to confirm disabling this API resource.");
-
-        AdminMutationResult result =
-            await _apiResourceEditorService.SetEnabledAsync(ResourceScopeName, false, cancellationToken);
-        if (result.Status == AdminMutationStatus.NotFound)
-            return NotFound();
-
-        return RedirectToEditorTab(EditorTab.Basics);
-    }
-
-    public async Task<IActionResult> OnPostDeleteAsync(string? confirmation = null,
-        CancellationToken cancellationToken = default)
-    {
-        if (!HasResourceName)
-            return NotFound();
-
-        if (!HasConfirmation(confirmation, ConfirmationWord.Delete))
-            return RedirectToTabWithError(EditorTab.Basics, "Type DELETE to confirm deleting this API resource.");
-
-        AdminMutationResult result = await _apiResourceEditorService.DeleteAsync(ResourceScopeName, cancellationToken);
-        if (result.Status == AdminMutationStatus.NotFound)
-            return NotFound();
-
-        return RedirectToPage("./Index");
-    }
+    public Task<IActionResult> OnPostDeleteAsync(string? confirmation = null,
+        CancellationToken cancellationToken = default) =>
+        ExecuteEditorMutationAsync(
+            () => _apiResourceEditorService.DeleteAsync(ResourceScopeName, cancellationToken),
+            EditorTab.Basics,
+            cancellationToken,
+            confirmation,
+            ConfirmationWord.Delete,
+            "Type DELETE to confirm deleting this API resource.",
+            () => RedirectToPage("./Index"));
 
     private IActionResult InitializeApiResourceEditor()
     {
@@ -297,10 +267,17 @@ public sealed class EditorModel(
     private async Task<IActionResult> ExecuteEditorMutationAsync(
         Func<Task<AdminMutationResult>> mutation,
         string tab,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? confirmation = null,
+        string? expectedConfirmation = null,
+        string? confirmationError = null,
+        Func<IActionResult>? onSuccess = null)
     {
         if (!HasResourceName)
             return NotFound();
+
+        if (expectedConfirmation is not null && !HasConfirmation(confirmation, expectedConfirmation))
+            return RedirectToTabWithError(tab, confirmationError!);
 
         AdminMutationResult result = await mutation();
 
@@ -310,7 +287,7 @@ public sealed class EditorModel(
         if (!result.Succeeded)
             return await RedisplayWithErrorsAsync(result.Errors, tab, cancellationToken);
 
-        return RedirectToEditorTab(tab);
+        return onSuccess?.Invoke() ?? RedirectToEditorTab(tab);
     }
 
     private RedirectToPageResult RedirectToEditorTab(string tab) =>
@@ -341,45 +318,5 @@ public sealed class EditorModel(
         public const string Revoke = "REVOKE";
         public const string Disable = "DISABLE";
         public const string Delete = "DELETE";
-    }
-
-    public sealed class BasicsInputModel
-    {
-        [StringLength(ValidationConstants.MaxNameLength)]
-        public string Name { get; set; } = string.Empty;
-
-        [StringLength(ValidationConstants.MaxDisplayNameLength)]
-        public string? DisplayName { get; set; }
-
-        [StringLength(ValidationConstants.MaxDescriptionLength)]
-        public string? Description { get; set; }
-    }
-
-    public sealed class SecretInputModel
-    {
-        [StringLength(ValidationConstants.MaxSecretDescriptionLength)]
-        public string? Description { get; set; }
-
-        public DateTime? Expiration { get; set; }
-    }
-
-    public sealed class AttachScopeInputModel
-    {
-        public string ScopeName { get; set; } = string.Empty;
-    }
-
-    public sealed class CreateScopeInputModel
-    {
-        [StringLength(ValidationConstants.MaxScopeNameLength)]
-        public string ScopeName { get; set; } = string.Empty;
-
-        [StringLength(ValidationConstants.MaxDisplayNameLength)]
-        public string? ScopeDisplayName { get; set; }
-    }
-
-    public sealed class ClaimInputModel
-    {
-        [StringLength(ValidationConstants.MaxClaimTypeLength)]
-        public string ClaimType { get; set; } = string.Empty;
     }
 }

@@ -23,15 +23,7 @@ public sealed class DiagnosticsService(
     private readonly ReservedClaimTypePolicy _reservedClaimTypes = reservedClaimTypes;
 
     public Task<DiagnosticsModel> GetDiagnosticsAsync(CancellationToken cancellationToken = default) =>
-        GetDiagnosticsAsync(IIdentityDiagnosticsStore.DefaultMaxClaimHolders, cancellationToken);
-
-    public Task<DiagnosticsModel> GetDiagnosticsAsync(
-        int maxReservedClaimHolders,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(maxReservedClaimHolders);
-        return GetDiagnosticsCoreAsync(includeHolders: true, maxReservedClaimHolders, cancellationToken);
-    }
+        GetDiagnosticsCoreAsync(includeHolders: true, IIdentityDiagnosticsStore.DefaultMaxClaimHolders, cancellationToken);
 
     public Task<DiagnosticsModel> GetDashboardDiagnosticsAsync(CancellationToken cancellationToken = default) =>
         GetDiagnosticsCoreAsync(includeHolders: false, maxReservedClaimHolders: 0, cancellationToken);

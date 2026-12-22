@@ -195,7 +195,6 @@ public class DiagnosticsIndexIntegrationTests(AdminPageFactory<IDiagnosticsServi
 
         mock.Verify(s => s.GetDashboardDiagnosticsAsync(It.IsAny<CancellationToken>()), Times.Once);
         mock.Verify(s => s.GetDiagnosticsAsync(It.IsAny<CancellationToken>()), Times.Never);
-        mock.Verify(s => s.GetDiagnosticsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

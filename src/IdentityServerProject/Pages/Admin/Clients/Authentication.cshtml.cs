@@ -145,17 +145,15 @@ public sealed class AuthenticationModel(
     {
         var errors = new ValidationErrorDictionary();
         ClientAuthenticationValidator.ValidateAndNormalize(
-            Input.GrantTypes,
-            Input.RedirectUris,
-            Input.PostLogoutRedirectUris,
-            Input.CorsOrigins,
-            errors,
-            fieldPrefix: "Input.",
-            requireGrantType: true,
-            validateLogoutUris: true,
-            frontChannelLogoutUri: Input.FrontChannelLogoutUri,
-            backChannelLogoutUri: Input.BackChannelLogoutUri,
-            backChannelLogoutPolicy: _backChannelLogoutPolicy);
+            ClientAuthenticationValidationRequest.ForUpdate(
+                Input.GrantTypes,
+                Input.RedirectUris,
+                Input.PostLogoutRedirectUris,
+                Input.CorsOrigins,
+                Input.FrontChannelLogoutUri,
+                Input.BackChannelLogoutUri,
+                _backChannelLogoutPolicy),
+            errors);
 
         if (errors.HasErrors)
             ModelState.AddErrors(errors);

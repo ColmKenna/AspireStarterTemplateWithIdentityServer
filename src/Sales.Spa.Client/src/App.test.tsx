@@ -559,6 +559,93 @@ describe('bffClient request contracts', () => {
     expect(plainJsonError.fieldErrors).toEqual({});
   });
 
+  it('falls back to HTTP status message for empty, whitespace, and non-object JSON error bodies', async () => {
+    const emptyResponse = new Response('', { status: 500 });
+    const emptyError = await parseApiError(emptyResponse, '/api/v1/orders');
+    expect(emptyError.message).toBe('API request to /api/v1/orders failed (HTTP 500).');
+    expect(emptyError.title).toBeNull();
+    expect(emptyError.detail).toBeNull();
+    expect(emptyError.fieldErrors).toEqual({});
+
+    const whitespaceResponse = new Response('   \n\t  ', { status: 503 });
+    const whitespaceError = await parseApiError(whitespaceResponse, '/api/v1/orders');
+    expect(whitespaceError.message).toBe('API request to /api/v1/orders failed (HTTP 503).');
+
+    for (const payload of [['error-a'], 'plain string', null, 42]) {
+      const nonObjectResponse = jsonResponse(payload, 400);
+      const nonObjectError = await parseApiError(nonObjectResponse, '/api/v1/orders');
+      expect(nonObjectError.message).toBe('API request to /api/v1/orders failed (HTTP 400).');
+      expect(nonObjectError.fieldErrors).toEqual({});
+    }
+  });
+
+  it('parses single-string errors, ignores blank entries, and merges duplicate normalized keys', async () => {
+    const response = jsonResponse(
+      {
+        errors: {
+          '   ': ['Ignored blank key'],
+          Quantity: 'Quantity must be positive.',
+          ' quantity ': ['  ', 123, 'Quantity must not exceed 1000.'],
+          CatalogItemId: ['  Item is required.  '],
+          catalogitemid: 'Item was not found.'
+        }
+      },
+      400
+    );
+
+    const apiError = await parseApiError(response, '/api/v1/orders');
+
+    expect(apiError.title).toBeNull();
+    expect(apiError.detail).toBeNull();
+    expect(apiError.message).toBe('Quantity must be positive.');
+    expect(apiError.fieldErrors).toEqual({
+      quantity: ['Quantity must be positive.', 'Quantity must not exceed 1000.'],
+      catalogItemId: ['Item is required.', 'Item was not found.']
+    });
+  });
+
+  it('applies detail > title > firstFieldMessage > HTTP fallback message precedence', async () => {
+    const detailWins = await parseApiError(
+      jsonResponse(
+        {
+          title: 'Validation Failed',
+          detail: 'Detailed explanation.',
+          errors: { Quantity: ['Field message.'] }
+        },
+        400
+      ),
+      '/api/v1/orders'
+    );
+    expect(detailWins.message).toBe('Detailed explanation.');
+
+    const titleWins = await parseApiError(
+      jsonResponse(
+        {
+          title: 'Validation Failed',
+          detail: '   ',
+          errors: { Quantity: ['Field message.'] }
+        },
+        400
+      ),
+      '/api/v1/orders'
+    );
+    expect(titleWins.message).toBe('Validation Failed');
+    expect(titleWins.detail).toBeNull();
+
+    const fieldWins = await parseApiError(
+      jsonResponse(
+        {
+          errors: { Quantity: ['Field message.'] }
+        },
+        400
+      ),
+      '/api/v1/orders'
+    );
+    expect(fieldWins.message).toBe('Field message.');
+    expect(fieldWins.title).toBeNull();
+    expect(fieldWins.detail).toBeNull();
+  });
+
   it('throws ApiError from createOrder on HTTP 400 validation problem', async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse(
@@ -583,6 +670,12 @@ describe('bffClient request contracts', () => {
         quantity: ['Quantity must be between 1 and 1000.']
       }
     });
+
+    const createInit = fetchMock.mock.calls[0]?.[1];
+    expect(createInit?.credentials).toBe('same-origin');
+    expect(createInit?.method).toBe('POST');
+    expect(new Headers(createInit?.headers).get('X-CSRF')).toBe('1');
+    expect(new Headers(createInit?.headers).get('Content-Type')).toBe('application/json');
   });
 });
 

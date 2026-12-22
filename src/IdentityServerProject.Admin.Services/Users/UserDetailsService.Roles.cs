@@ -48,69 +48,29 @@ public sealed partial class UserDetailsService
         return RoleChangeResult.Succeeded();
     }
 
-    public async Task<RoleChangeResult> RemoveRoleAsync(UserId userId, string role,
-        CancellationToken cancellationToken = default)
+    public Task<RoleChangeResult> RemoveRoleAsync(UserId userId, string role,
+        CancellationToken cancellationToken = default) =>
+        _audit.ExecuteAuditedAsync(
+            AuditAction.RemoveRole,
+            userId.Value,
+            userId.Value,
+            () => RemoveRoleCoreAsync(userId, role, cancellationToken),
+            cancellationToken);
+
+    private async Task<RoleChangeResult> RemoveRoleCoreAsync(UserId userId, string role,
+        CancellationToken cancellationToken)
     {
-        string targetName = userId.Value;
-        RoleRemovalOutcome outcome;
+        var actorId = UserId.Create(AuditActorResolver.Resolve(_httpContextAccessor.HttpContext?.User).SubjectId);
+        RoleRemovalOutcome outcome = await _store.RemoveRoleAsync(
+            userId, role, ProtectedAdminRoles.SysAdmin, actorId, cancellationToken);
 
-        try
-        {
-            var actorId = UserId.Create(AuditActorResolver.Resolve(_httpContextAccessor.HttpContext?.User).SubjectId);
-            outcome = await _store.RemoveRoleAsync(userId, role, ProtectedAdminRoles.SysAdmin, actorId,
-                cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.RemoveRole, userId.Value, targetName, ex, cancellationToken);
-            throw;
-        }
-
-        targetName = outcome.TargetName;
-
-        switch (outcome.Status)
-        {
-            case RoleRemovalStatus.UserNotFound:
-                await _audit.AuditDeniedAsync(AuditAction.RemoveRole, AuditReasonCode.NotFound, userId.Value, targetName,
-                    "User not found.", cancellationToken);
-                return RoleChangeResult.Failed("User not found.", AuditReasonCode.NotFound,
-                    AdminMutationStatus.NotFound);
-
-            case RoleRemovalStatus.RoleNotFound:
-                await _audit.AuditDeniedAsync(AuditAction.RemoveRole, AuditReasonCode.NotFound, userId.Value, targetName,
-                    "Role not found.", cancellationToken);
-                return RoleChangeResult.Failed("Role not found.", AuditReasonCode.NotFound,
-                    AdminMutationStatus.NotFound);
-
-            case RoleRemovalStatus.SelfDemotionBlocked:
-                {
-                    string message =
-                        "You cannot remove your own SysAdmin role. Ask another administrator to do this if needed.";
-                    await _audit.AuditDeniedAsync(AuditAction.RemoveRole, AuditReasonCode.SelfDemotion, userId.Value, targetName,
-                        message, cancellationToken);
-                    return RoleChangeResult.Failed(message, AuditReasonCode.SelfDemotion);
-                }
-
-            case RoleRemovalStatus.LastProtectedMemberBlocked:
-                {
-                    string message =
-                        $"'{targetName}' is the last SysAdmin. Assign the role to another user before removing it here.";
-                    await _audit.AuditDeniedAsync(AuditAction.RemoveRole, AuditReasonCode.LastAdministrator, userId.Value,
-                        targetName,
-                        message, cancellationToken);
-                    return RoleChangeResult.Failed(message, AuditReasonCode.LastAdministrator);
-                }
-
-            case RoleRemovalStatus.ValidationFailed:
-                await _audit.AuditDeniedAsync(AuditAction.RemoveRole, AuditReasonCode.ValidationFailed, userId.Value,
-                    targetName,
-                    outcome.ErrorMessage!, cancellationToken);
-                return RoleChangeResult.Failed(outcome.ErrorMessage!, AuditReasonCode.ValidationFailed,
-                    AdminMutationStatus.ValidationFailed);
-        }
+        if (MapRemoveRoleDenial(outcome) is (AuditReasonCode reasonCode, string message, RoleChangeResult denial))
+            return await _audit.AuditDeniedAsync(
+                AuditAction.RemoveRole, reasonCode, userId.Value, outcome.TargetName,
+                message, denial, cancellationToken);
 
         await _audit.AuditSucceededAsync(
-            AuditAction.RemoveRole, userId.Value, targetName,
+            AuditAction.RemoveRole, userId.Value, outcome.TargetName,
             outcome.RoleWasRemoved ? $"Removed role '{role}'" : $"Role '{role}' was not assigned",
             cancellationToken);
 
@@ -121,4 +81,28 @@ public sealed partial class UserDetailsService
 
         return RoleChangeResult.Succeeded();
     }
+
+    private static (AuditReasonCode ReasonCode, string Message, RoleChangeResult Result)? MapRemoveRoleDenial(
+        RoleRemovalOutcome outcome) =>
+        outcome.Status switch
+        {
+            RoleRemovalStatus.UserNotFound => (AuditReasonCode.NotFound, "User not found.",
+                RoleChangeResult.Failed("User not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound)),
+            RoleRemovalStatus.RoleNotFound => (AuditReasonCode.NotFound, "Role not found.",
+                RoleChangeResult.Failed("Role not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound)),
+            RoleRemovalStatus.SelfDemotionBlocked => (AuditReasonCode.SelfDemotion,
+                "You cannot remove your own SysAdmin role. Ask another administrator to do this if needed.",
+                RoleChangeResult.Failed(
+                    "You cannot remove your own SysAdmin role. Ask another administrator to do this if needed.",
+                    AuditReasonCode.SelfDemotion)),
+            RoleRemovalStatus.LastProtectedMemberBlocked => (AuditReasonCode.LastAdministrator,
+                $"'{outcome.TargetName}' is the last SysAdmin. Assign the role to another user before removing it here.",
+                RoleChangeResult.Failed(
+                    $"'{outcome.TargetName}' is the last SysAdmin. Assign the role to another user before removing it here.",
+                    AuditReasonCode.LastAdministrator)),
+            RoleRemovalStatus.ValidationFailed => (AuditReasonCode.ValidationFailed, outcome.ErrorMessage!,
+                RoleChangeResult.Failed(outcome.ErrorMessage!, AuditReasonCode.ValidationFailed,
+                    AdminMutationStatus.ValidationFailed)),
+            _ => null
+        };
 }

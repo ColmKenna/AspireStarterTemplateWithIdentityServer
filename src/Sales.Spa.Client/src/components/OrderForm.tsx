@@ -1,83 +1,24 @@
 import { FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, CatalogItem, OrderSummary, createOrder } from '../api/bffClient';
+import { getErrorMessage } from '../utils/errorHelpers';
 import { AsyncActionButton } from './AsyncActionButton';
-
-const MIN_ORDER_QUANTITY = 1;
-const MAX_ORDER_QUANTITY = 1000;
-
-interface OrderFieldErrors {
-  catalogItemId?: string;
-  quantity?: string;
-}
+import {
+  DEFAULT_VALIDATION_SUMMARY,
+  MAX_ORDER_QUANTITY,
+  MIN_ORDER_QUANTITY,
+  OrderFieldErrors,
+  formatValidationStatusMessage,
+  getApiValidationSummary,
+  hasOrderFieldErrors,
+  mapApiFieldErrors,
+  validateOrderForm
+} from './orderFormValidation';
 
 type FocusTarget = 'catalogItemId' | 'quantity' | 'summary';
 
 interface FocusRequest {
   target: FocusTarget;
   id: number;
-}
-
-function validateOrderForm(
-  selectedItemId: string,
-  quantityInput: string
-): { errors: OrderFieldErrors; parsedQuantity: number | null } {
-  const errors: OrderFieldErrors = {};
-
-  if (!selectedItemId.trim()) {
-    errors.catalogItemId = 'Select a catalog item before placing an order.';
-  }
-
-  const trimmedQuantity = quantityInput.trim();
-  let parsedQuantity: number | null = null;
-  if (trimmedQuantity === '') {
-    errors.quantity = `Enter a quantity between ${MIN_ORDER_QUANTITY} and ${MAX_ORDER_QUANTITY}.`;
-  } else if (!/^-?\d+$/.test(trimmedQuantity)) {
-    errors.quantity = `Quantity must be a whole number between ${MIN_ORDER_QUANTITY} and ${MAX_ORDER_QUANTITY}.`;
-  } else {
-    const numericQuantity = Number(trimmedQuantity);
-    if (
-      !Number.isInteger(numericQuantity) ||
-      numericQuantity < MIN_ORDER_QUANTITY ||
-      numericQuantity > MAX_ORDER_QUANTITY
-    ) {
-      errors.quantity = `Quantity must be a whole number between ${MIN_ORDER_QUANTITY} and ${MAX_ORDER_QUANTITY}.`;
-    } else {
-      parsedQuantity = numericQuantity;
-    }
-  }
-
-  return { errors, parsedQuantity };
-}
-
-function formatValidationStatusMessage(
-  summaryTitle: string,
-  errors: OrderFieldErrors
-): string {
-  const messages: string[] = [];
-  if (errors.catalogItemId) {
-    messages.push(errors.catalogItemId);
-  }
-  if (errors.quantity) {
-    messages.push(errors.quantity);
-  }
-
-  const count = messages.length;
-  if (count === 0) {
-    return summaryTitle;
-  }
-
-  const errorCountLabel = count === 1 ? '1 error' : `${count} errors`;
-  const normalizedTitle = summaryTitle.trim().replace(/[.:\s]+$/, '');
-  const normalizedMessages = messages.map((msg) => {
-    const trimmed = msg.trim();
-    return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
-  });
-
-  if (!normalizedTitle) {
-    return `${errorCountLabel}: ${normalizedMessages.join(' ')}`;
-  }
-
-  return `${normalizedTitle} (${errorCountLabel}): ${normalizedMessages.join(' ')}`;
 }
 
 export interface OrderFormProps {
@@ -153,21 +94,31 @@ function OrderFormComponent({
     }
   }, []);
 
+  const applyValidationErrors = (summaryTitle: string, errors: OrderFieldErrors) => {
+    setFieldErrors(errors);
+    setOrderError(summaryTitle);
+    onStatus(formatValidationStatusMessage(summaryTitle, errors));
+    requestFocus(errors.catalogItemId ? 'catalogItemId' : 'quantity');
+  };
+
+  const applySummaryError = (message: string) => {
+    setFieldErrors({});
+    setOrderError(message);
+    onStatus('');
+    requestFocus('summary');
+  };
+
   async function handleOrderSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting || submittingRef.current) return;
+    if (submittingRef.current) return;
 
     const { errors: validationErrors, parsedQuantity } = validateOrderForm(
       activeItemId,
       quantity
     );
 
-    if (validationErrors.catalogItemId || validationErrors.quantity || parsedQuantity === null) {
-      const summaryTitle = 'Please fix the highlighted order form errors before submitting.';
-      setFieldErrors(validationErrors);
-      setOrderError(summaryTitle);
-      onStatus(formatValidationStatusMessage(summaryTitle, validationErrors));
-      requestFocus(validationErrors.catalogItemId ? 'catalogItemId' : 'quantity');
+    if (parsedQuantity === null || hasOrderFieldErrors(validationErrors)) {
+      applyValidationErrors(DEFAULT_VALIDATION_SUMMARY, validationErrors);
       return;
     }
 
@@ -183,33 +134,13 @@ function OrderFormComponent({
       onStatus(`Order placed for ${created.quantity} ${created.itemName}.`);
     } catch (err) {
       if (err instanceof ApiError) {
-        const mappedFieldErrors: OrderFieldErrors = {};
-        if (err.fieldErrors.catalogItemId?.[0]) {
-          mappedFieldErrors.catalogItemId = err.fieldErrors.catalogItemId[0];
+        const mappedFieldErrors = mapApiFieldErrors(err);
+        if (hasOrderFieldErrors(mappedFieldErrors)) {
+          applyValidationErrors(getApiValidationSummary(err), mappedFieldErrors);
+          return;
         }
-        if (err.fieldErrors.quantity?.[0]) {
-          mappedFieldErrors.quantity = err.fieldErrors.quantity[0];
-        }
-
-        if (mappedFieldErrors.catalogItemId || mappedFieldErrors.quantity) {
-          const summaryTitle =
-            err.detail ?? err.title ?? 'Please fix the highlighted order form errors before submitting.';
-          setFieldErrors(mappedFieldErrors);
-          setOrderError(summaryTitle);
-          onStatus(formatValidationStatusMessage(summaryTitle, mappedFieldErrors));
-          requestFocus(mappedFieldErrors.catalogItemId ? 'catalogItemId' : 'quantity');
-        } else {
-          setFieldErrors({});
-          setOrderError(err.message);
-          onStatus('');
-          requestFocus('summary');
-        }
-      } else {
-        setFieldErrors({});
-        setOrderError(err instanceof Error ? err.message : 'Order creation failed.');
-        onStatus('');
-        requestFocus('summary');
       }
+      applySummaryError(getErrorMessage(err, 'Order creation failed.'));
     } finally {
       submittingRef.current = false;
       setSubmitting(false);

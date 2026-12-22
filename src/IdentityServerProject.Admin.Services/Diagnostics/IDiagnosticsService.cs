@@ -63,10 +63,6 @@ public interface IDiagnosticsService
 {
     Task<DiagnosticsModel> GetDiagnosticsAsync(CancellationToken cancellationToken = default);
 
-    Task<DiagnosticsModel> GetDiagnosticsAsync(
-        int maxReservedClaimHolders,
-        CancellationToken cancellationToken = default);
-
     /// <summary>
     ///     Loads store health, active signing credential status, and the total reserved-claim count
     ///     without fetching individual holder rows.

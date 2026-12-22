@@ -123,17 +123,15 @@ public sealed partial class ClientDetailsService
         }
 
         NormalizedClientAuthentication normalizedAuth = ClientAuthenticationValidator.ValidateAndNormalize(
-            input.GrantTypes,
-            input.RedirectUris,
-            input.PostLogoutRedirectUris,
-            input.CorsOrigins,
-            errors,
-            fieldPrefix: "Input.",
-            requireGrantType: true,
-            validateLogoutUris: true,
-            frontChannelLogoutUri: input.FrontChannelLogoutUri,
-            backChannelLogoutUri: input.BackChannelLogoutUri,
-            backChannelLogoutPolicy: _backChannelLogoutPolicy);
+            ClientAuthenticationValidationRequest.ForUpdate(
+                input.GrantTypes,
+                input.RedirectUris,
+                input.PostLogoutRedirectUris,
+                input.CorsOrigins,
+                input.FrontChannelLogoutUri,
+                input.BackChannelLogoutUri,
+                _backChannelLogoutPolicy),
+            errors);
 
         return (input, normalizedAuth, errors);
     }

@@ -516,14 +516,50 @@ public class DiagnosticsServiceTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task Should_BeRejectedBeforeQuerying_When_NegativeHolderLimit()
+    public async Task Should_ReportTruncatedHolders_When_StoreReturnsTruncatedPage()
     {
+        var holders = new List<ReservedClaimHolder>
+        {
+            new()
+            {
+                UserId = UserId.Create("user-1"),
+                UserName = "alice",
+                ClaimType = "ROLE",
+                ClaimValue = "SysAdmin"
+            },
+            new()
+            {
+                UserId = UserId.Create("user-2"),
+                UserName = "bob",
+                ClaimType = "ROLE",
+                ClaimValue = "SysAdmin"
+            }
+        };
+
+        var identityStore = new Mock<IIdentityDiagnosticsStore>();
+        identityStore.Setup(s => s.CanConnectAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        identityStore.Setup(s => s.GetDistinctUserClaimTypesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { "dept", "ROLE" });
+        identityStore.Setup(s => s.GetClaimHoldersAsync(
+                It.Is<IReadOnlyCollection<string>>(types => types.Count == 1 && types.Contains("ROLE")),
+                IIdentityDiagnosticsStore.DefaultMaxClaimHolders,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClaimHoldersPage(holders, TotalCount: 5));
+
         await using var config = CreateConfigurationDbContext();
         await using var grants = CreatePersistedGrantDbContext();
-        var store = new FakeIdentityDiagnosticsStore();
-        var service = new DiagnosticsService(store, config, grants, new FakeKeyMaterialService(),
-            CreateReservedClaimPolicy(), NullLogger<DiagnosticsService>.Instance);
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.GetDiagnosticsAsync(-1));
-        Assert.Empty(store.CallLog);
+        var service = new DiagnosticsService(
+            identityStore.Object,
+            config,
+            grants,
+            new FakeKeyMaterialService(),
+            CreateReservedClaimPolicy(),
+            NullLogger<DiagnosticsService>.Instance);
+
+        DiagnosticsModel result = await service.GetDiagnosticsAsync();
+
+        Assert.Equal(2, result.ReservedClaimHolders.Count);
+        Assert.Equal(5, result.TotalReservedClaimHolders);
+        Assert.True(result.ReservedClaimHoldersTruncated);
     }
 }
