@@ -359,21 +359,7 @@ If you deploy the sample API, also run `./artifacts/migrations/ordering` with th
 - The machine that runs them needs the .NET 11 runtime.
 - Running them again is safe. Do so for each release, before you start the new version.
 
-### 4. Add the `openid` scope
-
-Every sign-in needs a scope called `openid`. The server adds it only in Development, and the admin console doesn't let you create it, so add it to a new environment with SQL. Without it, every sign-in from an application fails with `invalid_scope`.
-
-```sql
-USE IdentityConfigDb;
-
-INSERT INTO IdentityResources (Name, DisplayName, Enabled, Required, Emphasize, ShowInDiscoveryDocument, NonEditable, Created)
-VALUES ('openid', 'Your user identifier', 1, 1, 0, 1, 1, SYSUTCDATETIME());
-
-INSERT INTO IdentityResourceClaims (IdentityResourceId, Type)
-VALUES (SCOPE_IDENTITY(), 'sub');
-```
-
-### 5. Create the first administrator
+### 4. Create the first administrator
 
 Run the published server once with `--bootstrap-admin`. It needs all the settings from step 2, plus these two:
 
@@ -389,11 +375,11 @@ The log says `Administrator account '…' successfully created`, and the program
 
 If the account already exists, the command changes nothing. It can't be used to restore an administrator who was demoted.
 
-### 6. Start the server and finish the setup
+### 5. Start the server and finish the setup
 
 Start the server the usual way for your platform, sign in at `/Admin`, then:
 
-1. Under **Identity Resources**, create `profile`, `email` and any others your applications ask for.
+1. Under **Identity Resources**, create `profile`, `email` and any others your applications ask for. `openid`, which every application needs, is already there.
 2. Under **API Scopes** and **API Resources**, create the ones your APIs need.
 3. Under **Clients**, register your applications.
 
