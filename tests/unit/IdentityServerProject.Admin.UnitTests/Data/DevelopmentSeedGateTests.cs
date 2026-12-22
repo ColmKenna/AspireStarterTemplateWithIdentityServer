@@ -1,4 +1,5 @@
 using IdentityServerProject.Data;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Moq;
 
@@ -34,6 +35,22 @@ public class DevelopmentSeedGateTests
         });
 
         Assert.True(executed);
+    }
+
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    [InlineData("Testing")]
+    public async Task Should_NotTouchDiOrConfiguration_When_SeedDevelopmentDataOutsideDevelopment(string environmentName)
+    {
+        IHostEnvironment environment = FakeEnvironment(environmentName);
+        var services = new Mock<IServiceProvider>(MockBehavior.Strict);
+        var configuration = new Mock<IConfiguration>(MockBehavior.Strict);
+
+        await DevelopmentSeeder.SeedDevelopmentDataAsync(environment, services.Object, configuration.Object);
+
+        services.VerifyNoOtherCalls();
+        configuration.VerifyNoOtherCalls();
     }
 
     private static IHostEnvironment FakeEnvironment(string environmentName)
