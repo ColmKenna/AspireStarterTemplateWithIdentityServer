@@ -199,4 +199,51 @@ public class BackChannelLogoutEgressTests
 
         Assert.IsType<SocketException>(ex.InnerException);
     }
+
+    [Fact]
+    public async Task Should_TryNextAddress_When_AddressDoesNotRespond()
+    {
+        var attempted = new List<IPAddress>();
+        using SocketsHttpHandler handler = CreateTwoAddressHandler(async (address, _, token) =>
+        {
+            attempted.Add(address);
+            if (address.Equals(IPAddress.Loopback))
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            throw new SocketException((int)SocketError.ConnectionRefused);
+        });
+        using var client = new HttpClient(handler);
+
+        HttpRequestException ex = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            client.GetAsync("http://client.example/logout"));
+
+        Assert.IsType<SocketException>(ex.InnerException);
+        Assert.Equal([IPAddress.Loopback, IPAddress.IPv6Loopback], attempted);
+    }
+
+    [Fact]
+    public async Task Should_TimeOutAfterTryingEveryAddress_When_NoAddressResponds()
+    {
+        var attempted = new List<IPAddress>();
+        using SocketsHttpHandler handler = CreateTwoAddressHandler(async (address, _, token) =>
+        {
+            attempted.Add(address);
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            throw new InvalidOperationException("The attempt should have been cancelled.");
+        });
+        using var client = new HttpClient(handler);
+
+        TaskCanceledException ex = await Assert.ThrowsAsync<TaskCanceledException>(() =>
+            client.GetAsync("http://client.example/logout"));
+
+        Assert.IsType<TimeoutException>(ex.InnerException);
+        Assert.Equal([IPAddress.Loopback, IPAddress.IPv6Loopback], attempted);
+    }
+
+    private static SocketsHttpHandler CreateTwoAddressHandler(
+        Func<IPAddress, int, CancellationToken, ValueTask<Stream>> connector) =>
+        BackChannelLogoutHttpClientHandlerFactory.CreateSocketsHttpHandler(
+            new BackChannelLogoutPolicy(
+                requireHttps: false, allowLoopback: true, connectTimeout: TimeSpan.FromSeconds(2)),
+            (_, _) => ValueTask.FromResult<IPAddress[]>([IPAddress.Loopback, IPAddress.IPv6Loopback]),
+            connector);
 }
