@@ -36,6 +36,42 @@ public class BackChannelSocketTests
     }
 
     [Fact]
+    public async Task Should_DeliverLogoutToNextAddress_When_FirstAddressDoesNotRespond()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        Task<string> serverTask = AcceptSingleHttpRequestAsync(
+            listener,
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK");
+
+        var policy = new BackChannelLogoutPolicy(
+            requireHttps: false, allowLoopback: true, connectTimeout: TimeSpan.FromSeconds(2));
+        using SocketsHttpHandler handler = BackChannelLogoutHttpClientHandlerFactory.CreateSocketsHttpHandler(
+            policy,
+            (_, _) => ValueTask.FromResult<IPAddress[]>([IPAddress.IPv6Loopback, IPAddress.Loopback]),
+            async (address, connectPort, token) =>
+            {
+                if (address.Equals(IPAddress.IPv6Loopback))
+                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
+
+                var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+                await socket.ConnectAsync(address, connectPort, token);
+                return new NetworkStream(socket, ownsSocket: true);
+            });
+        using var client = new HttpClient(handler);
+
+        using HttpResponseMessage response = await client.PostAsync(
+            $"http://client.example:{port}/backchannel-logout",
+            new StringContent("logout_token=abc"));
+
+        string receivedRequest = await serverTask;
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.StartsWith("POST /backchannel-logout HTTP/", receivedRequest, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Should_NotBeFollowed_When_SocketsHttpHandlerWithRedirectResponse()
     {
         using var redirectSource = new TcpListener(IPAddress.Loopback, 0);
