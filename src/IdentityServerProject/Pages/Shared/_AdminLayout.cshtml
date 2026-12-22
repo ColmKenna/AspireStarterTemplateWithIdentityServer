@@ -1,3 +1,6 @@
+@using IdentityServerProject.Configuration
+@using Microsoft.Extensions.Options
+@inject IOptions<AccountOptions> Accounts
 @{
     var nav = new AdminNavigationState(ViewContext.RouteData.Values["page"]?.ToString());
     var components = AdminComponents.Required(ViewData);
@@ -8,7 +11,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>@BreadcrumbTrail.FormatPageTitle(ViewData["Breadcrumbs"] as IEnumerable<Breadcrumb>, ViewData["Title"]?.ToString(), ViewData["PageTitle"]?.ToString())</title>
+    <title>@BreadcrumbTrail.FormatPageTitle(ViewData["Breadcrumbs"] as IEnumerable<Breadcrumb>, Accounts.Value.ApplicationName, ViewData["Title"]?.ToString(), ViewData["PageTitle"]?.ToString())</title>
     <link rel="stylesheet" href="~/css/shared.css" asp-append-version="true"/>
     <link rel="stylesheet" href="~/css/admin.css" asp-append-version="true"/>
     @await RenderSectionAsync("Styles", false)
@@ -34,7 +37,7 @@
             <a asp-page="/Admin/Index" class="brand">
                 <div class="brand-icon" aria-hidden="true">id</div>
                 <div class="brand-text label">
-                    <div class="brand-name">IdentityServer</div>
+                    <div class="brand-name">@Accounts.Value.ApplicationName</div>
                     <div class="brand-sub">ADMIN CONSOLE</div>
                 </div>
             </a>

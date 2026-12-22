@@ -39,7 +39,6 @@ public sealed record BreadcrumbTrailItem(
 
 public static class BreadcrumbTrail
 {
-    private const string DefaultSiteName = "IdentityServer";
     private const string DefaultPageTitle = "Admin Console";
 
     /// <summary>
@@ -69,9 +68,9 @@ public static class BreadcrumbTrail
     /// </summary>
     public static string FormatPageTitle(
         IEnumerable<Breadcrumb>? crumbs,
+        string siteName,
         string? title = null,
         string? pageTitleOverride = null,
-        string siteName = DefaultSiteName,
         string defaultTitle = DefaultPageTitle)
     {
         if (!string.IsNullOrWhiteSpace(pageTitleOverride))

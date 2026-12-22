@@ -7,6 +7,8 @@ namespace IdentityServerProject.Admin.UnitTests.Shared;
 /// </summary>
 public class LayoutPresentationStateTests
 {
+    private const string SiteName = "Contoso";
+
     [Theory]
     [InlineData("/Admin/Clients/Index", "/Admin/Clients", true)]
     [InlineData("/Admin/Clients/Details", "/Admin/Clients", true)]
@@ -109,9 +111,9 @@ public class LayoutPresentationStateTests
             new("Reset Password")
         };
 
-        string title = BreadcrumbTrail.FormatPageTitle(crumbs, title: "Reset Password");
+        string title = BreadcrumbTrail.FormatPageTitle(crumbs, SiteName, title: "Reset Password");
 
-        Assert.Equal("Reset Password - alice - Users - IdentityServer", title);
+        Assert.Equal("Reset Password - alice - Users - Contoso", title);
     }
 
     [Fact]
@@ -124,9 +126,9 @@ public class LayoutPresentationStateTests
             new("Customer Portal")
         };
 
-        string title = BreadcrumbTrail.FormatPageTitle(crumbs, title: "Customer Portal");
+        string title = BreadcrumbTrail.FormatPageTitle(crumbs, SiteName, title: "Customer Portal");
 
-        Assert.Equal("Customer Portal - Clients - IdentityServer", title);
+        Assert.Equal("Customer Portal - Clients - Contoso", title);
     }
 
     [Fact]
@@ -134,17 +136,17 @@ public class LayoutPresentationStateTests
     {
         var crumbs = new List<Breadcrumb> { new("Admin") };
 
-        string title = BreadcrumbTrail.FormatPageTitle(crumbs, title: "Admin Dashboard");
+        string title = BreadcrumbTrail.FormatPageTitle(crumbs, SiteName, title: "Admin Dashboard");
 
-        Assert.Equal("Admin Dashboard - IdentityServer", title);
+        Assert.Equal("Admin Dashboard - Contoso", title);
     }
 
     [Fact]
     public void FormatPageTitle_NoBreadcrumbs_FallsBackToTitleOrDefault()
     {
-        Assert.Equal("Diagnostics - IdentityServer", BreadcrumbTrail.FormatPageTitle(null, title: "Diagnostics"));
-        Assert.Equal("Admin Console - IdentityServer", BreadcrumbTrail.FormatPageTitle(null, title: null));
-        Assert.Equal("Admin Console - IdentityServer", BreadcrumbTrail.FormatPageTitle([], title: "   "));
+        Assert.Equal("Diagnostics - Contoso", BreadcrumbTrail.FormatPageTitle(null, SiteName, title: "Diagnostics"));
+        Assert.Equal("Admin Console - Contoso", BreadcrumbTrail.FormatPageTitle(null, SiteName, title: null));
+        Assert.Equal("Admin Console - Contoso", BreadcrumbTrail.FormatPageTitle([], SiteName, title: "   "));
     }
 
     [Fact]
@@ -159,17 +161,17 @@ public class LayoutPresentationStateTests
         };
 
         Assert.Equal(
-            "Edit Client Basics - Customer Portal - Clients - IdentityServer",
+            "Edit Client Basics - Customer Portal - Clients - Contoso",
             BreadcrumbTrail.FormatPageTitle(
-                crumbs,
+                crumbs, SiteName,
                 title: "Edit Client Basics",
                 pageTitleOverride: "Edit Client Basics - Customer Portal - Clients"));
 
         Assert.Equal(
-            "Custom Full Title - IdentityServer",
+            "Custom Full Title - Contoso",
             BreadcrumbTrail.FormatPageTitle(
-                crumbs,
+                crumbs, SiteName,
                 title: "Ignored",
-                pageTitleOverride: "Custom Full Title - IdentityServer"));
+                pageTitleOverride: "Custom Full Title - Contoso"));
     }
 }

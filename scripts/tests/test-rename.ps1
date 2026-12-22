@@ -219,6 +219,9 @@ try {
         Assert-That ($appHost.Contains($name)) "AppHost uses $name"
     }
 
+    $settings = Get-Content -LiteralPath (Join-Path $copyA "src/$PrefixA/appsettings.json") -Raw | ConvertFrom-Json
+    Assert-That ($settings.Accounts.ApplicationName -ceq 'Contoso Identity') 'pages and emails show the new name'
+
     $migrationsDirectory = Join-Path $copyA "src/$PrefixA/Migrations"
     Assert-That -Condition (Test-Path -LiteralPath (Join-Path $migrationsDirectory 'Application')) `
         -Because 'migration history is preserved, not regenerated'

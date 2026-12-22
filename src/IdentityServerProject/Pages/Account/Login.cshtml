@@ -1,5 +1,8 @@
 @page
+@using IdentityServerProject.Configuration
+@using Microsoft.Extensions.Options
 @model LoginModel
+@inject IOptions<AccountOptions> Accounts
 @{
     ViewData["Title"] = "Sign In";
 }
@@ -66,5 +69,5 @@
 }
 
 <div class="auth-card-footer">
-    <span class="auth-footer-text">Protected by IdentityServer authentication</span>
+    <span class="auth-footer-text">Protected by @Accounts.Value.ApplicationName authentication</span>
 </div>

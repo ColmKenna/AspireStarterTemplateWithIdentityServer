@@ -13,7 +13,7 @@ public sealed class AccountOptions
     /// </summary>
     public bool AllowRegistration { get; set; }
 
-    /// <summary>The name shown in emails and in authenticator apps.</summary>
+    /// <summary>The name shown on every page, in emails and in authenticator apps.</summary>
     [Required]
     public string ApplicationName { get; set; } = "IdentityServer";
 }

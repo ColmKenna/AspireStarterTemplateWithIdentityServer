@@ -231,7 +231,8 @@ pwsh -File ./scripts/rename-template.ps1 -NewPrefix "MyCompany.Identity"
 
 The script applies one prefix to the identity host, its admin services, the test projects and the
 solution file. It updates project references, Razor namespaces and CI paths. `AppHost` and
-`ServiceDefaults` keep their names.
+`ServiceDefaults` keep their names. Pages and emails show the new name ("MyCompany Identity"). To
+change it later, edit `Accounts:ApplicationName` in the identity host's `appsettings.json`.
 
 <!-- samples:begin -->
 The sample applications are rebranded too. With the prefix `MyCompany.Identity`, `Sales.Api` becomes
@@ -645,7 +646,7 @@ required in every environment except Development and Testing.
 }
 ```
 
-- `Accounts:ApplicationName` is the name used in emails and shown in authenticator apps.
+- `Accounts:ApplicationName` is the name shown on every page, in emails and in authenticator apps.
 - `Accounts:AllowRegistration` needs an email server. The host refuses to start without one.
 - `Email:Security` is `StartTls`, `Tls` or `None`. `None` is refused when a user name is set, because the password would be sent unencrypted.
 - Emails wait in memory and are tried three times. Any still waiting when the host stops are lost, and the user has to ask for another.

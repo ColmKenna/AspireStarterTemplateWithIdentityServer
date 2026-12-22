@@ -1,9 +1,12 @@
+@using IdentityServerProject.Configuration
+@using Microsoft.Extensions.Options
+@inject IOptions<AccountOptions> Accounts
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-    <title>@(ViewData["Title"] != null ? $"{ViewData["Title"]} - IdentityServer" : "IdentityServer")</title>
+    <title>@(ViewData["Title"] != null ? $"{ViewData["Title"]} - {Accounts.Value.ApplicationName}" : Accounts.Value.ApplicationName)</title>
     <link rel="stylesheet" href="~/css/shared.css" asp-append-version="true"/>
     <link rel="stylesheet" href="~/css/public.css" asp-append-version="true"/>
     @await RenderSectionAsync("Styles", false)

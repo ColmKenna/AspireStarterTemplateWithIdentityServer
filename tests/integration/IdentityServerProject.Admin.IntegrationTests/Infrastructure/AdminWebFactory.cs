@@ -26,6 +26,9 @@ namespace IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 
 public class AdminWebFactory : WebApplicationFactory<Program>
 {
+    /// <summary>Differs from the default, so a page that ignores the setting fails its test.</summary>
+    public const string ApplicationName = "Fourth Coffee";
+
     private SqliteConnection? _operationalConnection;
     internal string DatabaseConnectionString { get; init; } = "DataSource=:memory:";
     public ConfigurationDbCommandCounter IdentityCommands { get; } = new();
@@ -37,6 +40,7 @@ public class AdminWebFactory : WebApplicationFactory<Program>
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("AllowedHosts", "localhost");
+        builder.UseSetting("Accounts:ApplicationName", ApplicationName);
         builder.UseSetting("Seed:SysAdminPassword", "Password123!");
         builder.UseSetting("Seed:SysAdminEmail", "admin@example.com");
         builder.UseSetting("ConnectionStrings:IdentityDb", "Server=localhost;Database=dummy;");
