@@ -568,4 +568,50 @@ public class ApiResourceEditorPageModelTests
         if (exists) Assert.Equal("secrets", Assert.IsType<RedirectToPageResult>(result).RouteValues!["tab"]);
         else Assert.IsType<NotFoundResult>(result);
     }
+
+    [Fact]
+    public async Task Should_RedirectToBasicsTab_When_OnPostEnableWithSuccess()
+    {
+        var mock = new Mock<IApiResourceEditorService>();
+        mock.Setup(s => s.SetEnabledAsync(ScopeName.Create("sales.api"), true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AdminMutationResult.Success());
+
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "sales.api";
+
+        IActionResult result = await model.OnPostEnableAsync(CancellationToken.None);
+
+        RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(result);
+        Assert.Equal("sales.api", redirect.RouteValues!["name"]);
+        Assert.Equal("basics", redirect.RouteValues!["tab"]);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    public async Task Should_PassEmptyClaimTypeAndRedisplayClaimsTab_When_OnPostAddClaimWithNullOrWhitespace(
+        string? claimType)
+    {
+        ApiResourceEditorModel editor = MakeEditor();
+        var mock = new Mock<IApiResourceEditorService>();
+        mock.Setup(s => s.AddClaimAsync(
+                new AddApiResourceClaimCommand(ScopeName.Create("sales.api"), ClaimType.Empty),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AdminMutationResult.ValidationFailure("Claim.ClaimType", "Claim type is required."));
+        mock.Setup(s => s.GetForEditAsync(ScopeName.Create("sales.api"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(editor);
+        mock.Setup(s => s.GetAllApiScopeNamesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<string>());
+
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "sales.api";
+        model.Claim = new EditorModel.ClaimInputModel { ClaimType = claimType! };
+
+        IActionResult result = await model.OnPostAddClaimAsync(CancellationToken.None);
+
+        Assert.IsType<PageResult>(result);
+        Assert.Same(editor, model.Editor);
+        Assert.Equal("claims", model.Tab);
+        Assert.Equal("Claim type is required.",
+            Assert.Single(model.ModelState["Claim.ClaimType"]!.Errors).ErrorMessage);
+    }
 }

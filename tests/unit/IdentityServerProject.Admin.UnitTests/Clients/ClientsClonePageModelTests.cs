@@ -153,4 +153,75 @@ public class ClientsClonePageModelTests
         detailsService.Verify(
             s => s.GetClientBasicsAsync(It.IsAny<ClientId>(), It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    [Fact]
+    public async Task Should_ReturnNotFound_When_OnPostAsyncWithInvalidModelStateAndMissingSourceClient()
+    {
+        var createService = new Mock<IClientCreateService>();
+        var detailsService = new Mock<IClientOverviewService>();
+        detailsService.Setup(s =>
+                s.GetClientBasicsAsync(ClientId.Create("missing"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(default(ClientBasicsModel));
+        CloneModel model = CreateModel(createService, detailsService);
+        model.SourceClientId = "missing";
+        model.ModelState.AddModelError("Input.ClientId", "Client ID is required");
+
+        IActionResult result = await model.OnPostAsync(CancellationToken.None);
+
+        Assert.IsType<NotFoundResult>(result);
+        createService.Verify(
+            s => s.CloneClientAsync(It.IsAny<string>(), It.IsAny<ClientCreateInputModel>(),
+                It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("Unable to clone client due to policy.", "Unable to clone client due to policy.")]
+    [InlineData(null, "Failed to clone client.")]
+    public async Task Should_FallbackToSummaryError_When_OnPostAsyncCloneFailsWithEmptyErrors(
+        string? errorMessage,
+        string expectedError)
+    {
+        var createService = new Mock<IClientCreateService>();
+        createService.Setup(s =>
+                s.CloneClientAsync("source-client", It.IsAny<ClientCreateInputModel>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClientCreateResult
+            {
+                Status = AdminMutationStatus.ValidationFailed,
+                ErrorMessage = errorMessage,
+                Errors = ValidationErrorDictionary.Empty
+            });
+        var detailsService = new Mock<IClientOverviewService>();
+        detailsService.Setup(s =>
+                s.GetClientBasicsAsync(ClientId.Create("source-client"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SourceClient());
+        CloneModel model = CreateModel(createService, detailsService);
+        model.SourceClientId = "source-client";
+        model.Input = new ClientCreateInputModel { ClientId = "target-client", ClientName = "Target Client" };
+
+        IActionResult result = await model.OnPostAsync(CancellationToken.None);
+
+        Assert.IsType<PageResult>(result);
+        Assert.Equal("Source Client", model.SourceClientName);
+        Assert.Equal(expectedError, Assert.Single(model.ModelState[string.Empty]!.Errors).ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Should_ReturnNotFound_When_OnPostAsyncCloneFailsAndSourceClientIsMissing()
+    {
+        var createService = new Mock<IClientCreateService>();
+        createService.Setup(s =>
+                s.CloneClientAsync("missing", It.IsAny<ClientCreateInputModel>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ClientCreateResult.Failed("ClientId", "A client with this ID already exists."));
+        var detailsService = new Mock<IClientOverviewService>();
+        detailsService.Setup(s =>
+                s.GetClientBasicsAsync(ClientId.Create("missing"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(default(ClientBasicsModel));
+        CloneModel model = CreateModel(createService, detailsService);
+        model.SourceClientId = "missing";
+        model.Input = new ClientCreateInputModel { ClientId = "target-client", ClientName = "Target Client" };
+
+        IActionResult result = await model.OnPostAsync(CancellationToken.None);
+
+        Assert.IsType<NotFoundResult>(result);
+    }
 }
