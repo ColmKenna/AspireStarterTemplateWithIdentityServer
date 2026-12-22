@@ -24,6 +24,7 @@ public sealed class UserMutationFailureTests
     }
 
     [Theory]
+    [InlineData(RoleRemovalStatus.UserNotFound, "User not found.")]
     [InlineData(RoleRemovalStatus.RoleNotFound, "Role not found.")]
     [InlineData(RoleRemovalStatus.SelfDemotionBlocked, "cannot remove your own")]
     [InlineData(RoleRemovalStatus.LastProtectedMemberBlocked, "last SysAdmin")]
@@ -39,6 +40,25 @@ public sealed class UserMutationFailureTests
     }
 
     [Fact]
+    public async Task Should_NotDuplicateFailedAudit_When_PostRemovalRevokeUserAccessThrows()
+    {
+        var failure = new IOException("stamp rotation failed");
+        _store.Setup(s => s.RemoveRoleAsync(Target, "Reader", "SysAdmin", It.IsAny<UserId?>(), default))
+            .ReturnsAsync(new RoleRemovalOutcome(RoleRemovalStatus.Succeeded, "Alice", true, null));
+        _store.Setup(s => s.RotateSecurityStampAsync(new UserActionContext(Target, null), default))
+            .ThrowsAsync(failure);
+
+        IOException thrown = await Assert.ThrowsAsync<IOException>(() => _service.RemoveRoleAsync(Target, "Reader"));
+
+        Assert.Same(failure, thrown);
+        VerifyAudit(AuditAction.RemoveRole, AuditOutcome.Succeeded);
+        VerifyAudit(AuditAction.RevokeUserAccess, AuditOutcome.Failed);
+        _audit.Verify(a => a.WriteAsync(It.Is<AdminAuditEvent>(e =>
+            e.Action == AuditAction.RemoveRole && e.Outcome == AuditOutcome.Failed),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task Should_PreserveError_When_ClaimRejectedByStore()
     {
         var claim = new UserClaim("dept", "Sales");
@@ -47,6 +67,39 @@ public sealed class UserMutationFailureTests
         var result = await _service.AddClaimAsync(Target, claim);
         Assert.False(result.Success);
         Assert.Equal("Claim rejected", result.ErrorMessage);
+        VerifyAudit(AuditAction.AddClaim, AuditOutcome.Denied);
+    }
+
+    [Theory]
+    [InlineData("", "val", "Claim type is required.")]
+    [InlineData("dept", "   ", "Claim value is required.")]
+    [InlineData("role", "SysAdmin", "reserved claim type")]
+    public async Task Should_AuditDeniedWithoutCallingStore_When_AddClaimInputInvalid(
+        string claimType,
+        string claimValue,
+        string expectedMessage)
+    {
+        ClaimChangeResult result = await _service.AddClaimAsync(Target, new UserClaim(claimType, claimValue));
+
+        Assert.False(result.Success);
+        Assert.Contains(expectedMessage, result.ErrorMessage);
+        VerifyAudit(AuditAction.AddClaim, AuditOutcome.Denied);
+        _store.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(ClaimMutationStatus.AlreadyExists, "already assigned")]
+    [InlineData(ClaimMutationStatus.UserNotFound, "User not found.")]
+    public async Task Should_AuditDenied_When_AddClaimStoreDenies(ClaimMutationStatus status, string expectedMessage)
+    {
+        var claim = new UserClaim("dept", "Sales");
+        _store.Setup(s => s.AddClaimAsync(Target, claim, default))
+            .ReturnsAsync(new ClaimMutationOutcome(status, "Alice", null));
+
+        ClaimChangeResult result = await _service.AddClaimAsync(Target, claim);
+
+        Assert.False(result.Success);
+        Assert.Contains(expectedMessage, result.ErrorMessage);
         VerifyAudit(AuditAction.AddClaim, AuditOutcome.Denied);
     }
 

@@ -108,6 +108,88 @@ public class SecretRevealFailureTests
         _store.VerifyNoOtherCalls();
     }
 
+    [Fact]
+    public async Task Should_AuditDeniedAndThrow_When_IssueWithBlankTargetId()
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            _service.IssueAsync(new SecretRevealTarget(SecretRevealPurpose.ClientSecretGenerated, "   "), "secret"));
+
+        _audit.Verify(a => a.WriteAsync(It.Is<AdminAuditEvent>(e =>
+            e.Action == AuditAction.Issue &&
+            e.Outcome == AuditOutcome.Denied &&
+            e.ReasonCode == AuditReasonCode.ValidationFailed),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _store.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Should_AuditDeniedAndThrow_When_IssueWithEmptyPlaintext()
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() => _service.IssueAsync(Target, string.Empty));
+
+        _audit.Verify(a => a.WriteAsync(It.Is<AdminAuditEvent>(e =>
+            e.Action == AuditAction.Issue &&
+            e.Outcome == AuditOutcome.Denied &&
+            e.ReasonCode == AuditReasonCode.ValidationFailed),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _store.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Should_AuditDeniedAndThrow_When_IssueWithoutAuthenticatedSubject()
+    {
+        var anonymousService = new SecretRevealService(_store.Object, new EphemeralDataProtectionProvider(),
+            new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, TimeProvider.System, _audit.Object, _logger.Object);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => anonymousService.IssueAsync(Target, "secret"));
+
+        _audit.Verify(a => a.WriteAsync(It.Is<AdminAuditEvent>(e =>
+            e.Action == AuditAction.Issue &&
+            e.Outcome == AuditOutcome.Denied &&
+            e.ReasonCode == AuditReasonCode.WrongContext),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _store.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(SecretRevealLookupStatus.WrongContext, "WrongContext")]
+    [InlineData(SecretRevealLookupStatus.Expired, "Expired")]
+    [InlineData(SecretRevealLookupStatus.NotFound, "NotFound")]
+    public async Task Should_AuditMappedReasonAndReturnUnavailable_When_ConsumeLookupUnavailable(
+        SecretRevealLookupStatus lookupStatus,
+        string expectedReasonCode)
+    {
+        _store.Setup(s => s.ConsumeAsync(It.IsAny<byte[]>(), It.IsAny<SecretSecurityContext>(),
+                It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SecretRevealLookup(lookupStatus, null));
+
+        SecretRevealConsumeResult result = await _service.ConsumeAsync(
+            Target, SecretRevealHandle.Create(new string('A', 43)));
+
+        Assert.Equal(SecretRevealConsumeStatus.Unavailable, result.Status);
+        _audit.Verify(a => a.WriteAsync(It.Is<AdminAuditEvent>(e =>
+            e.Action == AuditAction.Consume &&
+            e.Outcome == AuditOutcome.Denied &&
+            e.ReasonCode.Value == expectedReasonCode),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Should_LogWarningAuditFailureAndReturnUnavailable_When_UnprotectThrowsCryptographicException()
+    {
+        _store.Setup(s => s.ConsumeAsync(It.IsAny<byte[]>(), It.IsAny<SecretSecurityContext>(),
+                It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SecretRevealLookup(SecretRevealLookupStatus.Revealed, "corrupted-ciphertext"));
+
+        SecretRevealConsumeResult result = await _service.ConsumeAsync(
+            Target, SecretRevealHandle.Create(new string('A', 43)));
+
+        Assert.Equal(SecretRevealConsumeStatus.Unavailable, result.Status);
+        VerifyFailure(AuditAction.Consume);
+        Assert.Contains(_logger.Invocations,
+            call => call.Method.Name == "Log" && Equals(call.Arguments[0], LogLevel.Warning));
+    }
+
     private void VerifyFailure(AuditAction action) =>
         _audit.Verify(a => a.WriteAsync(It.Is<AdminAuditEvent>(e => e.Action == action &&
             e.Outcome == AuditOutcome.Failed && e.ReasonCode == AuditReasonCode.PersistenceFailure),

@@ -65,60 +65,56 @@ public sealed class RoleService(
             cancellationToken);
 
     public Task<AdminMutationResult> DeleteRoleAsync(RoleId roleId, CancellationToken cancellationToken = default) =>
-        _audit.ExecuteAuditedAsync(
-            AuditAction.Delete,
-            roleId,
-            roleId,
-            async () =>
-            {
-                (RoleDeleteOutcome Status, string TargetName, IReadOnlyList<UserId> AffectedUserIds) outcome =
-                    await _store.DeleteRoleAsync(roleId, ProtectedRoleName, cancellationToken);
-                switch (outcome.Status)
-                {
-                    case RoleDeleteOutcome.RoleNotFound:
-                        await _audit.AuditDeniedAsync(AuditAction.Delete, AuditReasonCode.NotFound, roleId, outcome.TargetName,
-                            "Role not found.", cancellationToken);
-                        return new AdminMutationResult(AdminMutationStatus.NotFound,
-                            new ValidationErrorDictionary().AddError(string.Empty, "Role not found."));
+        _audit.ExecuteAuditedAsync(AuditAction.Delete, roleId, roleId, async () =>
+        {
+            (RoleDeleteOutcome Status, string TargetName, IReadOnlyList<UserId> AffectedUserIds) outcome =
+                await _store.DeleteRoleAsync(roleId, ProtectedRoleName, cancellationToken);
+            if (TryMapDeleteRoleDenial(outcome.Status, out DeleteRoleDenial denial))
+                return await _audit.AuditDeniedAsync(AuditAction.Delete, denial.ReasonCode, roleId, outcome.TargetName,
+                    denial.Details, denial.Result, cancellationToken);
 
-                    case RoleDeleteOutcome.ProtectedRoleBlocked:
-                        await _audit.AuditDeniedAsync(AuditAction.Delete, AuditReasonCode.ProtectedResource, roleId,
-                            outcome.TargetName,
-                            "Cannot delete protected role.", cancellationToken);
-                        return AdminMutationResult.DeniedResult(string.Empty, "You cannot delete this protected role.");
+            List<string> affectedSubjectIds = outcome.AffectedUserIds
+                .Select(id => id.Value).Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct(StringComparer.Ordinal).ToList();
 
-                    case RoleDeleteOutcome.ValidationFailed:
-                        await _audit.AuditDeniedAsync(AuditAction.Delete, AuditReasonCode.ValidationFailed, roleId,
-                            outcome.TargetName,
-                            "Failed to delete role.", cancellationToken);
-                        return AdminMutationResult.ValidationFailure(string.Empty, "Failed to delete role.");
-                }
+            Dictionary<string, List<string>> clientIdsBySubject = affectedSubjectIds.Count > 0
+                ? await DeletePersistedGrantsAsync(affectedSubjectIds, cancellationToken)
+                : new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
-                List<string> affectedSubjectIds = outcome.AffectedUserIds
-                    .Select(id => id.Value)
-                    .Where(id => !string.IsNullOrWhiteSpace(id))
-                    .Distinct(StringComparer.Ordinal)
-                    .ToList();
+            await _audit.AuditSucceededAsync(AuditAction.Delete, roleId, outcome.TargetName,
+                "Role deleted manually by administrator", cancellationToken);
 
-                Dictionary<string, List<string>> clientIdsBySubject = affectedSubjectIds.Count > 0
-                    ? await DeletePersistedGrantsAsync(affectedSubjectIds, cancellationToken)
-                    : new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            // External I/O is deliberately outside both database transactions. A failed client
+            // notification cannot roll back the committed role deletion, security-stamp rotations,
+            // or grant deletions, and must not prevent notifying remaining affected users.
+            await SendBackChannelLogoutNotificationsAsync(affectedSubjectIds, clientIdsBySubject, cancellationToken);
+            return AdminMutationResult.Success();
+        }, cancellationToken);
 
-                await _audit.AuditSucceededAsync(
-                    AuditAction.Delete, roleId, outcome.TargetName,
-                    "Role deleted manually by administrator", cancellationToken);
+    private static bool TryMapDeleteRoleDenial(RoleDeleteOutcome status, out DeleteRoleDenial denial)
+    {
+        denial = status switch
+        {
+            RoleDeleteOutcome.RoleNotFound => new DeleteRoleDenial(
+                AuditReasonCode.NotFound,
+                "Role not found.",
+                new AdminMutationResult(AdminMutationStatus.NotFound,
+                    new ValidationErrorDictionary().AddError(string.Empty, "Role not found."))),
+            RoleDeleteOutcome.ProtectedRoleBlocked => new DeleteRoleDenial(
+                AuditReasonCode.ProtectedResource,
+                "Cannot delete protected role.",
+                AdminMutationResult.DeniedResult(string.Empty, "You cannot delete this protected role.")),
+            RoleDeleteOutcome.ValidationFailed => new DeleteRoleDenial(
+                AuditReasonCode.ValidationFailed,
+                "Failed to delete role.",
+                AdminMutationResult.ValidationFailure(string.Empty, "Failed to delete role.")),
+            _ => default
+        };
 
-                // External I/O is deliberately outside both database transactions. A failed client
-                // notification cannot roll back the committed role deletion, security-stamp rotations,
-                // or grant deletions, and must not prevent notifying remaining affected users.
-                await SendBackChannelLogoutNotificationsAsync(
-                    affectedSubjectIds,
-                    clientIdsBySubject,
-                    cancellationToken);
-
-                return AdminMutationResult.Success();
-            },
-            cancellationToken);
+        return status is RoleDeleteOutcome.RoleNotFound
+            or RoleDeleteOutcome.ProtectedRoleBlocked
+            or RoleDeleteOutcome.ValidationFailed;
+    }
 
     private async Task<Dictionary<string, List<string>>> DeletePersistedGrantsAsync(
         IReadOnlyList<string> subjectIds,
@@ -131,35 +127,55 @@ public sealed class RoleService(
             clientIdsBySubject.Clear();
 
             foreach (string[] batch in subjectIds.Chunk(GrantRevocationBatchSize))
-            {
-                var pairs = await _persistedGrantDbContext.PersistedGrants
-                    .Where(g => g.SubjectId != null && batch.Contains(g.SubjectId) && g.ClientId != null && g.ClientId != "")
-                    .Select(g => new { g.SubjectId, g.ClientId })
-                    .Distinct()
-                    .ToListAsync(ct);
-
-                foreach (var pair in pairs)
-                {
-                    if (!clientIdsBySubject.TryGetValue(pair.SubjectId!, out List<string>? clients))
-                    {
-                        clients = [];
-                        clientIdsBySubject[pair.SubjectId!] = clients;
-                    }
-
-                    if (!clients.Contains(pair.ClientId!, StringComparer.Ordinal))
-                        clients.Add(pair.ClientId!);
-                }
-
-                await _persistedGrantDbContext.PersistedGrants
-                    .Where(g => g.SubjectId != null && batch.Contains(g.SubjectId))
-                    .ExecuteDeleteAsync(ct);
-            }
+                await DeletePersistedGrantsBatchAsync(batch, clientIdsBySubject, ct);
 
             await transaction.CommitAsync(ct);
         }, cancellationToken: cancellationToken);
 
         return clientIdsBySubject;
     }
+
+    private async Task DeletePersistedGrantsBatchAsync(
+        string[] batch,
+        Dictionary<string, List<string>> clientIdsBySubject,
+        CancellationToken cancellationToken)
+    {
+        List<SubjectClientPair> pairs = await _persistedGrantDbContext.PersistedGrants
+            .Where(g => g.SubjectId != null && batch.Contains(g.SubjectId) && g.ClientId != null && g.ClientId != "")
+            .Select(g => new SubjectClientPair(g.SubjectId!, g.ClientId!))
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        AddClientIdsForBatch(clientIdsBySubject, pairs);
+
+        await _persistedGrantDbContext.PersistedGrants
+            .Where(g => g.SubjectId != null && batch.Contains(g.SubjectId))
+            .ExecuteDeleteAsync(cancellationToken);
+    }
+
+    private static void AddClientIdsForBatch(
+        Dictionary<string, List<string>> clientIdsBySubject,
+        IReadOnlyList<SubjectClientPair> pairs)
+    {
+        foreach (SubjectClientPair pair in pairs)
+        {
+            if (!clientIdsBySubject.TryGetValue(pair.SubjectId, out List<string>? clients))
+            {
+                clients = [];
+                clientIdsBySubject[pair.SubjectId] = clients;
+            }
+
+            if (!clients.Contains(pair.ClientId, StringComparer.Ordinal))
+                clients.Add(pair.ClientId);
+        }
+    }
+
+    private readonly record struct DeleteRoleDenial(
+        AuditReasonCode ReasonCode,
+        string Details,
+        AdminMutationResult Result);
+
+    private sealed record SubjectClientPair(string SubjectId, string ClientId);
 
     private Task SendBackChannelLogoutNotificationsAsync(
         IReadOnlyList<string> subjectIds,
