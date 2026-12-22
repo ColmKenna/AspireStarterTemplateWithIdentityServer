@@ -1,3 +1,4 @@
+using IdentityServerProject.Pages.Admin;
 using IdentityServerProject.Pages.Admin.Apis;
 using IdentityServerProject.Services.Apis;
 using IdentityServerProject.Services.Scopes;
@@ -117,7 +118,7 @@ public class ApiResourceEditorPageModelTests
 
         EditorModel model = CreateModel(mock.Object);
         model.Name = null;
-        model.Basics = new EditorModel.BasicsInputModel { Name = "new.api" };
+        model.Basics = new BasicsInputModel { Name = "new.api" };
 
         IActionResult result = await model.OnPostSaveBasicsAsync(CancellationToken.None);
 
@@ -139,7 +140,7 @@ public class ApiResourceEditorPageModelTests
 
         EditorModel model = CreateModel(mock.Object);
         model.Name = "original.api";
-        model.Basics = new EditorModel.BasicsInputModel { Name = "taken.api" };
+        model.Basics = new BasicsInputModel { Name = "taken.api" };
 
         IActionResult result = await model.OnPostSaveBasicsAsync(CancellationToken.None);
 
@@ -157,7 +158,7 @@ public class ApiResourceEditorPageModelTests
 
         EditorModel model = CreateModel(mock.Object);
         model.Name = "gone.api";
-        model.Basics = new EditorModel.BasicsInputModel { Name = "gone.api" };
+        model.Basics = new BasicsInputModel { Name = "gone.api" };
 
         IActionResult result = await model.OnPostSaveBasicsAsync(CancellationToken.None);
 
@@ -183,7 +184,7 @@ public class ApiResourceEditorPageModelTests
 
         EditorModel model = CreateModel(mock.Object, reveals.Object);
         model.Name = "sales.api";
-        model.Secret = new EditorModel.SecretInputModel { Description = "desc" };
+        model.Secret = new SecretInputModel { Description = "desc" };
 
         IActionResult result = await model.OnPostAddSecretAsync(CancellationToken.None);
 
@@ -301,7 +302,7 @@ public class ApiResourceEditorPageModelTests
 
         EditorModel model = CreateModel(mock.Object);
         model.Name = "sales.api";
-        model.AttachScope = new EditorModel.AttachScopeInputModel { ScopeName = "sales.read" };
+        model.AttachScope = new AttachScopeInputModel { ScopeName = "sales.read" };
 
         IActionResult result = await model.OnPostAttachScopeAsync(CancellationToken.None);
 
@@ -334,7 +335,7 @@ public class ApiResourceEditorPageModelTests
 
         EditorModel model = CreateModel(mock.Object);
         model.Name = "sales.api";
-        model.Claim = new EditorModel.ClaimInputModel { ClaimType = "department" };
+        model.Claim = new ClaimInputModel { ClaimType = "department" };
 
         IActionResult result = await model.OnPostAddClaimAsync(CancellationToken.None);
 
@@ -423,7 +424,7 @@ public class ApiResourceEditorPageModelTests
         EditorModel model = CreateModel(mock.Object);
         model.Name = "sales.api";
         model.Tab = "secrets";
-        model.Basics = new EditorModel.BasicsInputModel { Name = string.Empty };
+        model.Basics = new BasicsInputModel { Name = string.Empty };
 
         IActionResult result = await model.OnPostSaveBasicsAsync(CancellationToken.None);
 
@@ -450,7 +451,7 @@ public class ApiResourceEditorPageModelTests
 
         EditorModel model = CreateModel(mock.Object);
         model.Name = "sales.api";
-        model.Basics = new EditorModel.BasicsInputModel { Name = string.Empty };
+        model.Basics = new BasicsInputModel { Name = string.Empty };
 
         IActionResult result = await model.OnPostSaveBasicsAsync(CancellationToken.None);
 
@@ -477,7 +478,7 @@ public class ApiResourceEditorPageModelTests
 
         EditorModel model = CreateModel(mock.Object);
         model.Name = "sales.api";
-        model.CreateScope = new EditorModel.CreateScopeInputModel { ScopeName = "taken.scope" };
+        model.CreateScope = new CreateScopeInputModel { ScopeName = "taken.scope" };
 
         IActionResult result = await model.OnPostCreateScopeAsync(CancellationToken.None);
 
@@ -495,7 +496,7 @@ public class ApiResourceEditorPageModelTests
 
         EditorModel model = CreateModel(mock.Object);
         model.Name = "missing";
-        model.CreateScope = new EditorModel.CreateScopeInputModel { ScopeName = "new.scope" };
+        model.CreateScope = new CreateScopeInputModel { ScopeName = "new.scope" };
 
         IActionResult result = await model.OnPostCreateScopeAsync(CancellationToken.None);
 
@@ -604,7 +605,7 @@ public class ApiResourceEditorPageModelTests
 
         EditorModel model = CreateModel(mock.Object);
         model.Name = "sales.api";
-        model.Claim = new EditorModel.ClaimInputModel { ClaimType = claimType! };
+        model.Claim = new ClaimInputModel { ClaimType = claimType };
 
         IActionResult result = await model.OnPostAddClaimAsync(CancellationToken.None);
 
