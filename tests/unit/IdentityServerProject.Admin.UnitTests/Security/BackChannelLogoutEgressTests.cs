@@ -178,4 +178,24 @@ public class BackChannelLogoutEgressTests
         await cancel.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
     }
+
+    [Fact]
+    public async Task Should_PropagateSocketException_When_AllResolvedAddressesFailToConnect()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int closedPort = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+
+        BackChannelLogoutPolicy devPolicy = BackChannelLogoutPolicy.Create(isDevelopmentOrTesting: true);
+        using SocketsHttpHandler handler = BackChannelLogoutHttpClientHandlerFactory.CreateSocketsHttpHandler(
+            devPolicy,
+            (_, _) => ValueTask.FromResult<IPAddress[]>([IPAddress.Loopback, IPAddress.Parse("127.0.0.2")]));
+        using var client = new HttpClient(handler);
+
+        HttpRequestException ex = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            client.GetAsync($"http://unreachable.example:{closedPort}/logout"));
+
+        Assert.IsType<SocketException>(ex.InnerException);
+    }
 }
