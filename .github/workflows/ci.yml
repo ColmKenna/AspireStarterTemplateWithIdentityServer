@@ -55,7 +55,8 @@ jobs:
       - name: Run test suite
         run: dotnet test Sales.slnx --no-build --verbosity normal
 
-  # samples:begin
+  # samples:begin template:begin
+  # These jobs test the template itself. Renaming a project or removing the samples deletes them.
   rename-smoke-test:
     name: Rename Script Smoke Test
     runs-on: ubuntu-latest
@@ -77,7 +78,32 @@ jobs:
       - name: Verify clone-and-rename script
         run: pwsh -File scripts/tests/test-rename.ps1 -SkipTests
 
-  # samples:end
+  sample-free-test:
+    name: Test Without Samples
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      # What most new projects start from. The full suite runs here because the smoke test above
+      # only builds its copies, so a test that depends on the original names would go unnoticed.
+      - name: Rename the projects and remove the samples
+        run: |
+          pwsh -File scripts/rename-template.ps1 -NewPrefix Contoso.Identity
+          pwsh -File scripts/remove-samples.ps1 -Force
+
+      - name: Build solution
+        run: dotnet build Contoso.Identity.slnx
+
+      - name: Run test suite
+        run: dotnet test Contoso.Identity.slnx --no-build --verbosity normal
+
+  # samples:end template:end
   contrast-check:
     name: CSS Contrast Check
     runs-on: ubuntu-latest

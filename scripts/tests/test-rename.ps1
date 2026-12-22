@@ -241,6 +241,10 @@ try {
             -Pattern "$PrefixA.slnx" -SimpleMatch -Quiet) `
         -Because 'the CI workflow targets the renamed solution'
 
+    $workflow = Get-Content -LiteralPath (Join-Path $copyA '.github/workflows/ci.yml') -Raw
+    Assert-That ($workflow -notmatch 'rename|template:|Without Samples') 'the CI workflow drops the jobs that test the template'
+    Assert-That ($workflow.Contains('npm run typecheck') -and $workflow.Contains('check-contrast.py')) 'the CI workflow keeps the jobs around them'
+
     $projectPath = "../$PrefixA/$PrefixA.csproj"
     Assert-That -Condition (Select-String -LiteralPath (Join-Path $copyA 'src/AppHost/AppHost.cs') `
             -Pattern $projectPath -SimpleMatch -Quiet) `

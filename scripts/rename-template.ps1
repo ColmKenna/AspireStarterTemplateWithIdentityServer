@@ -16,6 +16,9 @@
     snapshots are rewritten in place rather than regenerated, so existing schema upgrades stay
     reproducible and the reviewed migration bundles keep working.
 
+    CI jobs that test the template itself are removed, because they need the original names. They sit
+    between lines containing 'template:begin' and 'template:end'.
+
     To delete the sample applications instead, run scripts/remove-samples.ps1 before or after this.
 
     What this deliberately does NOT rename:
@@ -87,6 +90,8 @@ $TemplatePattern = @(
 ) -join '|'
 # Test fixtures here use 'sales' as arbitrary scope and client data, not as this product's name.
 $FixturePattern = '^(tests[\\/](unit|integration)[\\/]IdentityServerProject\.Admin\.|src[\\/]IdentityServerProject[\\/]tests[\\/])'
+# Parts of shared files that only make sense in the template, such as the CI jobs that rename it.
+$TemplateOnlyPattern = '(?ms)^[^\n]*\btemplate:begin\b[^\n]*\n.*?^[^\n]*\btemplate:end\b[^\n]*(?:\n|\z)'
 $DefaultHttpsPort = 7201
 # The identity server's URL, its AppHost endpoint, and the port list in test-first-run.ps1.
 # Never the bare number, which also turns up inside hashes and lockfiles.
@@ -265,6 +270,7 @@ foreach ($file in Get-ChildItem -LiteralPath $Root -Recurse -File -Force) {
 
     $relativePath = [IO.Path]::GetRelativePath($Root, $file.FullName)
     $pattern = if ($relativePath -match $FixturePattern) { "(?<project>$ProjectPattern|\bSales(?=\.slnx\b))" } else { $TemplatePattern }
+    $content = [regex]::Replace($content, $TemplateOnlyPattern, '')
     $content = [regex]::Replace($content, $pattern, $Replacement)
 
     # Every reference moves together. Moving only the endpoint leaves the sample applications
