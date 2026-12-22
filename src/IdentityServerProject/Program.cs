@@ -317,35 +317,7 @@ await using (AsyncServiceScope scope = app.Services.CreateAsyncScope())
         .EnsureReadyAsync();
 }
 
-await DevelopmentSeeder.SeedIfDevelopmentAsync(app.Environment, async () =>
-{
-    using IServiceScope scope = app.Services.CreateScope();
-    IServiceProvider services = scope.ServiceProvider;
-
-    UserManager<ApplicationUser> userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
-    RoleManager<IdentityRole> roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
-
-    // All seed credentials are development-only values now that runtime admin bootstrapping
-    // is decoupled into --bootstrap-admin. They are demanded when this seed runs, not on every start.
-    await SeedData.SeedSysAdminAsync(
-        userManager,
-        roleManager,
-        app.Configuration.Required("Seed:SysAdminEmail"),
-        app.Configuration.Required("Seed:SysAdminPassword"));
-
-    if (!string.IsNullOrWhiteSpace(app.Configuration["Seed:TestUserPassword"]))
-        await SeedData.SeedTestUserAsync(
-            userManager,
-            app.Configuration.Required("Seed:TestUserEmail"),
-            app.Configuration.Required("Seed:TestUserPassword"));
-
-    IReadOnlyList<SeedClientSpec> seedClients = SeedClientSpec.FromConfiguration(app.Configuration);
-    if (seedClients.Count > 0)
-        await SeedData.SeedClientsAndResourcesAsync(
-            services.GetRequiredService<ConfigurationDbContext>(),
-            seedClients,
-            TokenLifetimes.FromConfiguration(app.Configuration));
-});
+await DevelopmentSeeder.SeedDevelopmentDataAsync(app.Environment, app.Services, app.Configuration);
 
 if (!app.Environment.IsDevelopment())
 {
