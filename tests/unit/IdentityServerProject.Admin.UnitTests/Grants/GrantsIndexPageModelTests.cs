@@ -59,7 +59,13 @@ public class GrantsIndexPageModelTests
         var mockService = new Mock<IGrantListService>();
         mockService
             .Setup(s => s.GetGrantsAsync(expectedFilter, page2, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ListResult<GrantListItem>.Empty(2));
+            .ReturnsAsync(new ListResult<GrantListItem>
+            {
+                Items = [],
+                TotalCount = 0,
+                PageNumber = 2,
+                PageSize = 10
+            });
 
         var model = new IndexModel(mockService.Object, TestOptions.AdminConsole)
         {

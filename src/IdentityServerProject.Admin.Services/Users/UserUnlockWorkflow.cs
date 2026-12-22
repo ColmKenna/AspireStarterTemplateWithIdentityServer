@@ -4,13 +4,6 @@ namespace IdentityServerProject.Services.Users;
 
 internal static class UserUnlockWorkflow
 {
-    public static Task<UserUnlockResult> UnlockAsync(
-        IIdentityUserAdministrationStore store,
-        IAuditWriter auditWriter,
-        UserId userId,
-        CancellationToken cancellationToken) =>
-        UnlockAsync(store, new CategoryAuditHelper(auditWriter, AuditCategory.User), userId, cancellationToken);
-
     public static async Task<UserUnlockResult> UnlockAsync(
         IIdentityUserAdministrationStore store,
         CategoryAuditHelper audit,

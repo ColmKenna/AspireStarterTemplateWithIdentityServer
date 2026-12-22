@@ -56,7 +56,13 @@ public class IdentityResourcesIndexPageModelTests
         mockService
             .Setup(s => s.GetIdentityResourcesAsync(new ListQuery("profile", DefaultPagination),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ListResult<IdentityResourceListItem>.Empty());
+            .ReturnsAsync(new ListResult<IdentityResourceListItem>
+            {
+                Items = [],
+                TotalCount = 0,
+                PageNumber = 1,
+                PageSize = 10
+            });
         var model = new IndexModel(mockService.Object, TestOptions.AdminConsole) { Filter = "profile" };
 
         await model.OnGetAsync(CancellationToken.None);

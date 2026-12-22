@@ -13,7 +13,6 @@ public sealed class ValidationErrorDictionary : IReadOnlyDictionary<string, stri
     public static ValidationErrorDictionary Empty => new();
 
     public bool HasErrors => _errors.Count > 0;
-    public bool IsEmpty => _errors.Count == 0;
     public int Count => _errors.Count;
 
     public string[] this[string key] => _errors[key].ToArray();
@@ -66,7 +65,4 @@ public sealed class ValidationErrorDictionary : IReadOnlyDictionary<string, stri
         list.AddRange(messages);
         return this;
     }
-
-    public IReadOnlyDictionary<string, string[]> ToDictionary() =>
-        _errors.ToDictionary(k => k.Key, v => v.Value.ToArray(), StringComparer.Ordinal);
 }

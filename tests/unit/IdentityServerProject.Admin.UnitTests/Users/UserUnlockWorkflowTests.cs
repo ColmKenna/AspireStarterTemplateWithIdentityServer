@@ -16,7 +16,8 @@ public sealed class UserUnlockWorkflowTests
         _store.Setup(s => s.UnlockUserAsync(Target, default))
             .ReturnsAsync(new UserUnlockOutcome(UserUnlockResult.NotFound, Target.Value));
 
-        UserUnlockResult result = await UserUnlockWorkflow.UnlockAsync(_store.Object, _auditWriter.Object, Target, default);
+        UserUnlockResult result = await UserUnlockWorkflow.UnlockAsync(
+            _store.Object, new CategoryAuditHelper(_auditWriter.Object, AuditCategory.User), Target, default);
 
         Assert.Equal(UserUnlockStatus.NotFound, result.Status);
         _auditWriter.Verify(a => a.WriteAsync(
@@ -38,7 +39,8 @@ public sealed class UserUnlockWorkflowTests
         _store.Setup(s => s.UnlockUserAsync(Target, default))
             .ReturnsAsync(new UserUnlockOutcome(expected, "alice@example.com"));
 
-        UserUnlockResult result = await UserUnlockWorkflow.UnlockAsync(_store.Object, _auditWriter.Object, Target, default);
+        UserUnlockResult result = await UserUnlockWorkflow.UnlockAsync(
+            _store.Object, new CategoryAuditHelper(_auditWriter.Object, AuditCategory.User), Target, default);
 
         Assert.Same(expected, result);
         _auditWriter.Verify(a => a.WriteAsync(
@@ -59,7 +61,8 @@ public sealed class UserUnlockWorkflowTests
         _store.Setup(s => s.UnlockUserAsync(Target, default))
             .ReturnsAsync(new UserUnlockOutcome(UserUnlockResult.Succeeded, "alice@example.com"));
 
-        UserUnlockResult result = await UserUnlockWorkflow.UnlockAsync(_store.Object, _auditWriter.Object, Target, default);
+        UserUnlockResult result = await UserUnlockWorkflow.UnlockAsync(
+            _store.Object, new CategoryAuditHelper(_auditWriter.Object, AuditCategory.User), Target, default);
 
         Assert.Equal(UserUnlockStatus.Succeeded, result.Status);
         _auditWriter.Verify(a => a.WriteAsync(
@@ -81,7 +84,8 @@ public sealed class UserUnlockWorkflowTests
         _store.Setup(s => s.UnlockUserAsync(Target, default)).ThrowsAsync(failure);
 
         InvalidOperationException thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            UserUnlockWorkflow.UnlockAsync(_store.Object, _auditWriter.Object, Target, default));
+            UserUnlockWorkflow.UnlockAsync(
+                _store.Object, new CategoryAuditHelper(_auditWriter.Object, AuditCategory.User), Target, default));
 
         Assert.Same(failure, thrown);
         _auditWriter.Verify(a => a.WriteAsync(

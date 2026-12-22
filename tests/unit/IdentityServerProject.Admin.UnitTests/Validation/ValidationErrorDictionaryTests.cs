@@ -9,7 +9,6 @@ public sealed class ValidationErrorDictionaryTests
     {
         ValidationErrorDictionary errors = ValidationErrorDictionary.Empty;
 
-        Assert.True(errors.IsEmpty);
         Assert.False(errors.HasErrors);
         Assert.Empty(errors);
     }
@@ -22,7 +21,6 @@ public sealed class ValidationErrorDictionaryTests
         errors.AddError("ClientId", "Client ID is required.");
 
         Assert.True(errors.HasErrors);
-        Assert.False(errors.IsEmpty);
         Assert.Single(errors);
         Assert.True(errors.ContainsKey("ClientId"));
         Assert.Equal(new[] { "Client ID is required." }, errors["ClientId"]);
@@ -83,20 +81,6 @@ public sealed class ValidationErrorDictionaryTests
 
         Assert.False(found);
         Assert.Empty(messages);
-    }
-
-    [Fact]
-    public void ToDictionary_ReturnsReadOnlyDictionaryCopy()
-    {
-        var errors = new ValidationErrorDictionary();
-        errors.AddError("Field1", "Error 1");
-        errors.AddError("Field2", "Error 2");
-
-        IReadOnlyDictionary<string, string[]> dict = errors.ToDictionary();
-
-        Assert.Equal(2, dict.Count);
-        Assert.Equal(new[] { "Error 1" }, dict["Field1"]);
-        Assert.Equal(new[] { "Error 2" }, dict["Field2"]);
     }
 
     [Fact]

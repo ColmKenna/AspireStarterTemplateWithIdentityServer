@@ -51,7 +51,13 @@ public class AuditLogsIndexPageModelTests
     public async Task Should_PassStructuredFiltersAndPageNumberToService_When_OnGet()
     {
         var page2 = Pagination.From(2, TestOptions.PageSize);
-        var expectedResult = ListResult<AuditLogListItem>.Empty(2);
+        var expectedResult = new ListResult<AuditLogListItem>
+        {
+            Items = [],
+            TotalCount = 0,
+            PageNumber = 2,
+            PageSize = 10
+        };
         var mockService = new Mock<IAuditLogListService>();
         mockService
             .Setup(s => s.GetAuditLogEntriesAsync(It.Is<AuditLogFilter>(filter =>
@@ -89,7 +95,13 @@ public class AuditLogsIndexPageModelTests
         mockService
             .Setup(s => s.GetAuditLogEntriesAsync(It.IsAny<AuditLogFilter>(), DefaultPagination,
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ListResult<AuditLogListItem>.Empty());
+            .ReturnsAsync(new ListResult<AuditLogListItem>
+            {
+                Items = [],
+                TotalCount = 0,
+                PageNumber = 1,
+                PageSize = 10
+            });
 
         var model = new IndexModel(mockService.Object, TestOptions.AdminConsole)
         {
