@@ -188,9 +188,10 @@ public class BackChannelLogoutEgressTests
         listener.Stop();
 
         BackChannelLogoutPolicy devPolicy = BackChannelLogoutPolicy.Create(isDevelopmentOrTesting: true);
+        // Both loopback addresses refuse at once. 127.0.0.2 would time out on macOS.
         using SocketsHttpHandler handler = BackChannelLogoutHttpClientHandlerFactory.CreateSocketsHttpHandler(
             devPolicy,
-            (_, _) => ValueTask.FromResult<IPAddress[]>([IPAddress.Loopback, IPAddress.Parse("127.0.0.2")]));
+            (_, _) => ValueTask.FromResult<IPAddress[]>([IPAddress.Loopback, IPAddress.IPv6Loopback]));
         using var client = new HttpClient(handler);
 
         HttpRequestException ex = await Assert.ThrowsAsync<HttpRequestException>(() =>

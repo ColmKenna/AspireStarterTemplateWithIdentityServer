@@ -20,9 +20,10 @@ public class BackChannelSocketTests
             "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK");
 
         BackChannelLogoutPolicy devPolicy = BackChannelLogoutPolicy.Create(isDevelopmentOrTesting: true);
+        // ::1 refuses at once because the listener is IPv4-only. 127.0.0.2 would time out on macOS.
         using SocketsHttpHandler handler = BackChannelLogoutHttpClientHandlerFactory.CreateSocketsHttpHandler(
             devPolicy,
-            (_, _) => ValueTask.FromResult<IPAddress[]>([IPAddress.Parse("127.0.0.2"), IPAddress.Loopback]));
+            (_, _) => ValueTask.FromResult<IPAddress[]>([IPAddress.IPv6Loopback, IPAddress.Loopback]));
         using var client = new HttpClient(handler);
 
         using HttpResponseMessage response = await client.PostAsync(
