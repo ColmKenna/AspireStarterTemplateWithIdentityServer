@@ -184,6 +184,9 @@ IIdentityServerBuilder isBuilder = builder.Services
         if (issuerUri is not null)
             options.IssuerUri = issuerUri;
 
+        // Where a refused sign-in request ends up. The default is a page this site doesn't have.
+        options.UserInteraction.ErrorUrl = "/Error";
+
         options.EmitStaticAudienceClaim = true;
         options.Events.RaiseSuccessEvents = true;
         options.Events.RaiseFailureEvents = true;

@@ -152,6 +152,12 @@ body.public-page .public-container {
     gap: 12px;
 }
 
+.error-details {
+    display: grid;
+    gap: 10px;
+    margin-top: 20px;
+}
+
 .auth-card-footer {
     margin-top: 28px;
     padding-top: 20px;

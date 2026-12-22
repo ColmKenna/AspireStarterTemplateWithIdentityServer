@@ -4,19 +4,40 @@
     ViewData["Title"] = "Error";
 }
 
-<h1 class="text-danger">Error.</h1>
-<h2 class="text-danger">An error occurred while processing your request.</h2>
-
-@if (Model.ErrorStatusCode.HasValue)
+@if (Model.SignInErrorCode is not null)
 {
-    <p>
-        <strong>Status Code:</strong> <code>@Model.ErrorStatusCode</code>
-    </p>
+    <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Sign-in did not work")'/>
+    <p role="alert">The application sent a sign-in request that was refused. Go back to it and try again. If this keeps happening, send these details to the people who run it.</p>
+}
+else
+{
+    <h1 class="text-danger">Error.</h1>
+    <h2 class="text-danger">An error occurred while processing your request.</h2>
 }
 
-@if (Model.ShowRequestId)
-{
-    <p>
-        <strong>Request ID:</strong> <code>@Model.RequestId</code>
-    </p>
-}
+<div class="error-details">
+    @if (Model.SignInErrorCode is not null)
+    {
+        <p>
+            <strong>Error:</strong> <code>@Model.SignInErrorCode</code>
+        </p>
+    }
+    @if (!string.IsNullOrEmpty(Model.SignInErrorReason))
+    {
+        <p>
+            <strong>Reason:</strong> @Model.SignInErrorReason
+        </p>
+    }
+    @if (Model.ErrorStatusCode.HasValue)
+    {
+        <p>
+            <strong>Status Code:</strong> <code>@Model.ErrorStatusCode</code>
+        </p>
+    }
+    @if (Model.ShowRequestId)
+    {
+        <p>
+            <strong>Request ID:</strong> <code>@Model.RequestId</code>
+        </p>
+    }
+</div>

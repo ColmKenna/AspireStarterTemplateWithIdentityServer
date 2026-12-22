@@ -238,6 +238,8 @@ Set `Parameters:my-app-secret` in the AppHost's user secrets, then use these val
 
 A client is added only if its ID isn't in the database yet. After that, change it in the admin console.
 
+If the server refuses a sign-in request, for example because the redirect address is wrong, the browser shows an error page with an error code. In Development it also shows the reason. The server's log has the full details.
+
 ### Protect an API
 
 Registering a client this way also creates an API scope called `api`, in an API resource called `api-resource`. To accept those tokens in an API, add the `Microsoft.AspNetCore.Authentication.JwtBearer` package and this:
