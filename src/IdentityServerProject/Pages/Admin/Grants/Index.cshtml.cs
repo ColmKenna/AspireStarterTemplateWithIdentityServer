@@ -30,8 +30,6 @@ public sealed class IndexModel : PageModel
 
     [TempData] public string? SuccessMessage { get; set; }
 
-    [TempData] public string? ErrorMessage { get; set; }
-
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
         var pagination = Pagination.From(PageNumber, _options.DefaultPageSize);

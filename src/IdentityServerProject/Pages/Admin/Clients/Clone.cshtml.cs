@@ -45,13 +45,7 @@ public sealed class CloneModel(
         ModelState.Remove("Input.SelectedPreset");
 
         if (!ModelState.IsValid)
-        {
-            ClientBasicsModel? sourceClient = await LoadSourceClientAsync(cancellationToken);
-            if (sourceClient is null)
-                return NotFound();
-
-            return Page();
-        }
+            return await RedisplayWithSourceClientAsync(cancellationToken);
 
         ClientCreateResult result =
             await _clientCreateService.CloneClientAsync(SourceClientId, Input, cancellationToken);
@@ -59,17 +53,7 @@ public sealed class CloneModel(
             return NotFound();
 
         if (!result.Success)
-        {
-            ClientBasicsModel? sourceClient = await LoadSourceClientAsync(cancellationToken);
-            if (sourceClient is null)
-                return NotFound();
-
-            ModelState.AddErrors(result.Errors, "Input.");
-
-            if (result.Errors.Count == 0)
-                ModelState.AddModelError(string.Empty, result.ErrorMessage ?? "Failed to clone client.");
-            return Page();
-        }
+            return await RedisplayWithSourceClientAsync(cancellationToken, () => AddCloneErrors(result));
 
         if (await _secretRevealService.IssueHandleAsync(
                 SecretRevealPurpose.ClientCreated,
@@ -79,6 +63,26 @@ public sealed class CloneModel(
             TempData["SecretRevealHandle"] = handle;
 
         return RedirectToPage("./Create", new { clientId = result.ClientId });
+    }
+
+    private async Task<IActionResult> RedisplayWithSourceClientAsync(
+        CancellationToken cancellationToken,
+        Action? onSourceLoaded = null)
+    {
+        ClientBasicsModel? sourceClient = await LoadSourceClientAsync(cancellationToken);
+        if (sourceClient is null)
+            return NotFound();
+
+        onSourceLoaded?.Invoke();
+        return Page();
+    }
+
+    private void AddCloneErrors(ClientCreateResult result)
+    {
+        ModelState.AddErrors(result.Errors, "Input.");
+
+        if (result.Errors.Count == 0)
+            ModelState.AddModelError(string.Empty, result.ErrorMessage ?? "Failed to clone client.");
     }
 
     private async Task<ClientBasicsModel?> LoadSourceClientAsync(CancellationToken cancellationToken)
