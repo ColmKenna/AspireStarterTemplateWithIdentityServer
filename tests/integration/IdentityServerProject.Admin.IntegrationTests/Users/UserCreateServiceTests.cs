@@ -18,7 +18,7 @@ public class UserCreateServiceTests : IClassFixture<AdminWebFactory>
     private static UserCreateInputModel MakeInput(string tag) => new()
     {
         UserName = $"{tag}-username",
-        Email = $"{tag}-email@sales.local",
+        Email = $"{tag}-email@example.com",
         FullName = $"{tag} Full Name",
         Password = "Password123!",
         ConfirmPassword = "Password123!"
@@ -62,7 +62,7 @@ public class UserCreateServiceTests : IClassFixture<AdminWebFactory>
             Assert.True(firstResult.Success);
 
             UserCreateInputModel duplicateInput = MakeInput(tag);
-            duplicateInput.Email = $"{tag}-different-email@sales.local"; // same username, different email
+            duplicateInput.Email = $"{tag}-different-email@example.com"; // same username, different email
 
             UserCreateResult duplicateResult = await service.CreateUserAsync(duplicateInput);
 

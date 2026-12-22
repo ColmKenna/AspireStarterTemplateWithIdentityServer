@@ -36,7 +36,7 @@ public sealed class UserUnlockWorkflowTests
     {
         var expected = new UserUnlockResult(UserUnlockStatus.Failed, ["Lockout reset failed.", "Concurrency error."]);
         _store.Setup(s => s.UnlockUserAsync(Target, default))
-            .ReturnsAsync(new UserUnlockOutcome(expected, "alice@sales.local"));
+            .ReturnsAsync(new UserUnlockOutcome(expected, "alice@example.com"));
 
         UserUnlockResult result = await UserUnlockWorkflow.UnlockAsync(_store.Object, _auditWriter.Object, Target, default);
 
@@ -48,7 +48,7 @@ public sealed class UserUnlockWorkflowTests
                 e.Outcome == AuditOutcome.Denied &&
                 e.ReasonCode == AuditReasonCode.ValidationFailed &&
                 e.TargetId == Target.Value &&
-                e.TargetName == "alice@sales.local" &&
+                e.TargetName == "alice@example.com" &&
                 e.Details == "Lockout reset failed. Concurrency error."),
             default), Times.Once);
     }
@@ -57,7 +57,7 @@ public sealed class UserUnlockWorkflowTests
     public async Task Should_AuditSucceeded_When_StoreReturnsSucceeded()
     {
         _store.Setup(s => s.UnlockUserAsync(Target, default))
-            .ReturnsAsync(new UserUnlockOutcome(UserUnlockResult.Succeeded, "alice@sales.local"));
+            .ReturnsAsync(new UserUnlockOutcome(UserUnlockResult.Succeeded, "alice@example.com"));
 
         UserUnlockResult result = await UserUnlockWorkflow.UnlockAsync(_store.Object, _auditWriter.Object, Target, default);
 
@@ -69,8 +69,8 @@ public sealed class UserUnlockWorkflowTests
                 e.Outcome == AuditOutcome.Succeeded &&
                 e.ReasonCode == AuditReasonCode.Succeeded &&
                 e.TargetId == Target.Value &&
-                e.TargetName == "alice@sales.local" &&
-                e.Details == "Unlocked user 'alice@sales.local'"),
+                e.TargetName == "alice@example.com" &&
+                e.Details == "Unlocked user 'alice@example.com'"),
             default), Times.Once);
     }
 

@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Security.Cryptography.X509Certificates;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Options;
@@ -5,6 +6,7 @@ using IdentityServerProject;
 using IdentityServerProject.Configuration;
 using IdentityServerProject.Data;
 using IdentityServerProject.Data.Adapters;
+using IdentityServerProject.Email;
 using IdentityServerProject.Security;
 using IdentityServerProject.Services.AuditLogs;
 using IdentityServerProject.Services.Caching;
@@ -13,11 +15,13 @@ using IdentityServerProject.Services.Roles;
 using IdentityServerProject.Services.SecretReveals;
 using IdentityServerProject.Services.Users;
 using IdentityServerProject.Services.Validation;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -84,14 +88,40 @@ BackChannelLogoutPolicy backChannelLogoutPolicy =
     BackChannelLogoutPolicy.Create(isDevelopmentOrTesting, backChannelLogoutOptions);
 builder.Services.AddSingleton(backChannelLogoutPolicy);
 
+builder.Services.AddOptions<EmailOptions>()
+    .Bind(builder.Configuration.GetSection(EmailOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+builder.Services.AddOptions<AccountOptions>()
+    .Bind(builder.Configuration.GetSection(AccountOptions.SectionName))
+    .ValidateDataAnnotations()
+    .Validate<IOptions<EmailOptions>>(
+        (accounts, email) => !accounts.AllowRegistration || email.Value.IsConfigured,
+        "Accounts:AllowRegistration needs an email server. Set Email:Host and Email:FromAddress.")
+    .ValidateOnStart();
+
+builder.Services.AddSingleton<IEmailTransport, SmtpEmailTransport>();
+builder.Services.AddSingleton<EmailDeliveryService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<EmailDeliveryService>());
+builder.Services.AddSingleton<AccountEmailSender>();
+
 builder.Services
     .AddIdentity<ApplicationUser, IdentityRole>(options =>
     {
+        // Accounts created by an administrator or by seeding are already confirmed.
+        options.SignIn.RequireConfirmedEmail = true;
         options.Password.RequiredLength = 8;
         options.User.RequireUniqueEmail = true;
     })
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddDefaultTokenProviders();
+
+// How long the links in confirmation and password reset emails work.
+builder.Services.Configure<DataProtectionTokenProviderOptions>(options =>
+    options.TokenLifespan = TimeSpan.FromHours(3));
+
+builder.Services.AddExternalProviders(builder.Configuration);
 
 // Admin mutations rotate the Identity security stamp and evict the cached stamp
 // immediately after commit. Validate on every authenticated request via the
@@ -133,6 +163,11 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.ExpireTimeSpan = TimeSpan.FromDays(14);
     options.SlidingExpiration = true;
 });
+
+// The short-lived cookies that carry a sign-in between its steps.
+foreach (string scheme in new[] { IdentityConstants.ExternalScheme, IdentityConstants.TwoFactorUserIdScheme })
+    builder.Services.Configure<CookieAuthenticationOptions>(scheme, options =>
+        options.Cookie.SecurePolicy = CookieSecurePolicy.Always);
 
 // Read eagerly so a missing value stops the host here, naming the key, rather than surfacing
 // later as a connection failure against some other server. EF tooling does not need these:
@@ -287,56 +322,29 @@ await DevelopmentSeeder.SeedIfDevelopmentAsync(app.Environment, async () =>
     using IServiceScope scope = app.Services.CreateScope();
     IServiceProvider services = scope.ServiceProvider;
 
-    ConfigurationDbContext configDb = scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>();
-
     UserManager<ApplicationUser> userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
     RoleManager<IdentityRole> roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
 
     // All seed credentials are development-only values now that runtime admin bootstrapping
     // is decoupled into --bootstrap-admin. They are demanded when this seed runs, not on every start.
-    string sysAdminEmail = app.Configuration.Required("Seed:SysAdminEmail");
-    string sysAdminPassword = app.Configuration.Required("Seed:SysAdminPassword");
-    if (!app.Configuration.GetValue("Samples:Enabled", true))
-    {
-        await SeedData.SeedSysAdminAsync(userManager, roleManager, sysAdminEmail, sysAdminPassword);
-        return;
-    }
-
-    string testUserPassword = app.Configuration.Required("Seed:TestUserPassword");
-
-    List<SeedClientSpec> seedClients = [];
-
-    void TryAddSeedClient(string clientId, string displayName, string uriKey, string secretKey)
-    {
-        string? uri = app.Configuration[uriKey];
-        string? secret = app.Configuration[secretKey];
-        if (!string.IsNullOrWhiteSpace(uri) && !string.IsNullOrWhiteSpace(secret))
-            seedClients.Add(new SeedClientSpec(clientId, displayName, AbsoluteHttpUri.Create(uri), secret));
-    }
-
-    TryAddSeedClient("sales-web", "Sales Razor Web App", "Clients:SalesWebClientUri", "Clients:SalesWebSecret");
-    TryAddSeedClient("sales-spa-bff", "Sales SPA (BFF)", "Clients:SpaBffClientUri", "Clients:SpaBffSecret");
-    TryAddSeedClient("razorclient", "Example Razor Client", "Clients:RazorClientUri", "Clients:RazorSecret");
-    TryAddSeedClient("blazorclient", "Example Blazor Client", "Clients:BlazorClientUri", "Clients:BlazorSecret");
-
-    if (seedClients.Count == 0)
-        throw new InvalidOperationException(
-            "At least one development client URI and secret must be configured under 'Clients:*'.");
-
-    // Duende's own Client defaults are these same three values, so leaving the section unset
-    // in configuration changes nothing observable — it exists as a documented, effective knob
-    // for a consumer who wants shorter-lived tokens, not as a mandatory setting.
-    var tokenLifetimes = TokenLifetimes.FromConfiguration(app.Configuration);
-
-    await SeedData.SeedAsync(
-        configDb,
+    await SeedData.SeedSysAdminAsync(
         userManager,
         roleManager,
-        seedClients,
-        sysAdminEmail,
-        sysAdminPassword,
-        testUserPassword,
-        tokenLifetimes);
+        app.Configuration.Required("Seed:SysAdminEmail"),
+        app.Configuration.Required("Seed:SysAdminPassword"));
+
+    if (!string.IsNullOrWhiteSpace(app.Configuration["Seed:TestUserPassword"]))
+        await SeedData.SeedTestUserAsync(
+            userManager,
+            app.Configuration.Required("Seed:TestUserEmail"),
+            app.Configuration.Required("Seed:TestUserPassword"));
+
+    IReadOnlyList<SeedClientSpec> seedClients = SeedClientSpec.FromConfiguration(app.Configuration);
+    if (seedClients.Count > 0)
+        await SeedData.SeedClientsAndResourcesAsync(
+            services.GetRequiredService<ConfigurationDbContext>(),
+            seedClients,
+            TokenLifetimes.FromConfiguration(app.Configuration));
 });
 
 if (!app.Environment.IsDevelopment())
@@ -358,7 +366,11 @@ app.UseAuthorization();
 
 // Anonymous on purpose: challenging here would hand the login page returnUrl=/ when the
 // console is where the user is actually going. The challenge happens at /Admin instead.
-app.MapGet("/", () => Results.Redirect("/Admin")).ExcludeFromDescription().AllowAnonymous();
+// Someone signed in without the administrator role would only be refused there.
+app.MapGet("/", (ClaimsPrincipal user) => Results.Redirect(
+        user.Identity?.IsAuthenticated == true && !user.IsInRole(Config.SysAdminRole) ? "/Account/Manage" : "/Admin"))
+    .ExcludeFromDescription()
+    .AllowAnonymous();
 
 app.MapRazorPages();
 app.MapDefaultEndpoints();

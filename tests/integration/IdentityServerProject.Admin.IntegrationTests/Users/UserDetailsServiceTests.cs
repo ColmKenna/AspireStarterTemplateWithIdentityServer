@@ -36,7 +36,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
         var user = new ApplicationUser
         {
             UserName = $"{tag}-user-{suffix}",
-            Email = $"{tag}-{suffix}@sales.local",
+            Email = $"{tag}-{suffix}@example.com",
             FullName = $"{tag} User {suffix}"
         };
         IdentityResult result = await userManager.CreateAsync(user, "Password123!");

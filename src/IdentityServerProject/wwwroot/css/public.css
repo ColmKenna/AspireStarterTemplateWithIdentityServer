@@ -175,3 +175,63 @@ body.public-page .public-container {
         font-size: 1.35rem;
     }
 }
+
+/* ============ Account pages ============ */
+.auth-alternative {
+    margin-top: 18px;
+    padding-top: 18px;
+    border-top: 1px solid var(--border);
+}
+
+.auth-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 24px;
+    margin-top: 20px;
+}
+
+.auth-links a {
+    color: var(--accent);
+}
+
+.auth-qr {
+    display: block;
+    max-width: 220px;
+    margin: 0 auto 12px;
+}
+
+.auth-qr + .form-text {
+    margin-bottom: 18px;
+}
+
+.account-section {
+    margin-top: 24px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+}
+
+.account-section h2 {
+    margin-bottom: 8px;
+    font-size: 1.1rem;
+}
+
+.account-section p,
+.account-login {
+    margin-bottom: 14px;
+}
+
+.account-login {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.recovery-codes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 8px;
+    margin: 14px 0;
+    list-style: none;
+}

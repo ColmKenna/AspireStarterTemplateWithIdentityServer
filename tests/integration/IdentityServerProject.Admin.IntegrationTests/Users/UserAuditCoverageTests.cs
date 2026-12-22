@@ -31,7 +31,7 @@ public class UserAuditCoverageTests : IClassFixture<AdminWebFactory>
             user = new ApplicationUser
             {
                 UserName = $"{tag}-user-{suffix}",
-                Email = $"{tag}-{suffix}@sales.local",
+                Email = $"{tag}-{suffix}@example.com",
                 FullName = $"{tag} User {suffix}"
             };
             IdentityResult result = await userManager.CreateAsync(user, "Password123!");
@@ -74,7 +74,7 @@ public class UserAuditCoverageTests : IClassFixture<AdminWebFactory>
         var input = new UserCreateInputModel
         {
             UserName = $"{tag}-username",
-            Email = $"{tag}-email@sales.local",
+            Email = $"{tag}-email@example.com",
             FullName = $"{tag} Full Name",
             Password = "Password123!",
             ConfirmPassword = "Password123!"
@@ -97,7 +97,7 @@ public class UserAuditCoverageTests : IClassFixture<AdminWebFactory>
     public async Task CreateUserAsync_DuplicateEmail_WritesDeniedAuditEvent()
     {
         string tag = $"user-audit-dup-{Guid.NewGuid():N}";
-        string email = $"{tag}-email@sales.local";
+        string email = $"{tag}-email@example.com";
 
         var firstInput = new UserCreateInputModel
         {
@@ -221,7 +221,7 @@ public class UserAuditCoverageTests : IClassFixture<AdminWebFactory>
             var soleHolder = new ApplicationUser
             {
                 UserName = $"{tag}-user-sole-holder",
-                Email = $"{tag}-sole-holder@sales.local",
+                Email = $"{tag}-sole-holder@example.com",
                 FullName = $"{tag} Sole Holder"
             };
             IdentityResult createResult = await userManager.CreateAsync(soleHolder, "Password123!");
@@ -241,6 +241,56 @@ public class UserAuditCoverageTests : IClassFixture<AdminWebFactory>
         AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditCategory.User, AuditAction.RemoveRole, soleHolderId);
         Assert.Equal(AuditOutcome.Succeeded, entry.Outcome);
         Assert.Equal(AuditReasonCode.Succeeded, entry.ReasonCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResetTwoFactorAsync_TurnsItOffForOthersOnly_AndWritesAuditEvent(bool isSelf)
+    {
+        ApplicationUser user = await CreateUserAsync($"user-audit-2fa-{Guid.NewGuid():N}", "target");
+        string? oldKey = null;
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var users = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser stored = (await users.FindByIdAsync(user.Id))!;
+            await users.ResetAuthenticatorKeyAsync(stored);
+            await users.SetTwoFactorEnabledAsync(stored, true);
+            oldKey = await users.GetAuthenticatorKeyAsync(stored);
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            TwoFactorResetResult result = await sp.GetRequiredService<IUserDetailsService>().ResetTwoFactorAsync(
+                new UserActionContext(UserId.Create(user.Id), UserId.Create(isSelf ? user.Id : "another-admin")));
+            Assert.Equal(!isSelf, result.Success);
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var users = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser stored = (await users.FindByIdAsync(user.Id))!;
+            Assert.Equal(isSelf, stored.TwoFactorEnabled);
+            Assert.Equal(isSelf, oldKey == await users.GetAuthenticatorKeyAsync(stored));
+        });
+        AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditCategory.User, AuditAction.ResetTwoFactor, user.Id);
+        Assert.Equal(isSelf ? AuditOutcome.Denied : AuditOutcome.Succeeded, entry.Outcome);
+        Assert.Equal(isSelf ? AuditReasonCode.SelfAction : AuditReasonCode.Succeeded, entry.ReasonCode);
+    }
+
+    [Fact]
+    public async Task ResetTwoFactorAsync_UserNotFound_WritesDeniedAuditEvent()
+    {
+        string missingId = $"missing-{Guid.NewGuid():N}";
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            TwoFactorResetResult result = await sp.GetRequiredService<IUserDetailsService>().ResetTwoFactorAsync(
+                new UserActionContext(UserId.Create(missingId), null));
+            Assert.Equal("User not found.", result.ErrorMessage);
+        });
+
+        AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditCategory.User, AuditAction.ResetTwoFactor, missingId);
+        Assert.Equal(AuditReasonCode.NotFound, entry.ReasonCode);
     }
 
     [Fact]

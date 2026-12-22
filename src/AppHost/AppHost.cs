@@ -2,11 +2,13 @@
 //
 //   dotnet user-secrets set "Parameters:sql-password"            "<a strong SQL Server SA password>"
 //   dotnet user-secrets set "Parameters:seed-sysadmin-password"  "<a strong password>"
+// samples:begin
 //
 // Additional parameters for Samples:Enabled=true (the default):
 //   dotnet user-secrets set "Parameters:razor-client-secret"     "<a random secret string>"
 //   dotnet user-secrets set "Parameters:spa-bff-client-secret"   "<a random secret string>"
 //   dotnet user-secrets set "Parameters:seed-test-user-password" "<a strong password>"
+// samples:end
 
 using Microsoft.Extensions.Configuration;
 
@@ -21,7 +23,6 @@ if (string.IsNullOrEmpty(builder.Configuration["Parameters:sql-password"]))
 
 IResourceBuilder<ParameterResource> sqlPassword = builder.AddParameter("sql-password", true);
 IResourceBuilder<ParameterResource> sysAdminPassword = builder.AddParameter("seed-sysadmin-password", true);
-bool samplesEnabled = builder.Configuration.GetValue("Samples:Enabled", true);
 
 IResourceBuilder<SqlServerServerResource> sqlServer = builder.AddSqlServer("sqlserver", sqlPassword, sqlPort)
     // Pin the image so the AppHost runs the same SQL Server as the
@@ -34,6 +35,12 @@ IResourceBuilder<SqlServerDatabaseResource> identityDb = sqlServer.AddDatabase("
 IResourceBuilder<SqlServerDatabaseResource> identityConfigDb = sqlServer.AddDatabase("IdentityConfigDb");
 IResourceBuilder<SqlServerDatabaseResource> identityOperationalDb = sqlServer.AddDatabase("IdentityOperationalDb");
 
+// Catches every account email. Read them at http://localhost:8025.
+var mailpit = builder.AddContainer("mailpit", "axllent/mailpit", "v1.35.1")
+    .WithHttpEndpoint(8025, targetPort: 8025, name: "http")
+    .WithEndpoint(targetPort: 1025, name: "smtp");
+EndpointReference smtp = mailpit.GetEndpoint("smtp");
+
 var identityServer = builder.AddDotnetProject("identityserver", "../IdentityServerProject/IdentityServerProject.csproj")
     .WithReference(identityDb)
     .WithReference(identityConfigDb)
@@ -41,13 +48,21 @@ var identityServer = builder.AddDotnetProject("identityserver", "../IdentityServ
     .WaitFor(sqlServer)
     .WithHttpsEndpoint(7201, name: "https")
     .WithEnvironment("Seed__SysAdminPassword", sysAdminPassword)
-    .WithEnvironment("Samples__Enabled", samplesEnabled.ToString());
+    .WithEnvironment("Email__Host", $"{smtp.Property(EndpointProperty.Host)}")
+    .WithEnvironment("Email__Port", $"{smtp.Property(EndpointProperty.Port)}")
+    .WithEnvironment("Email__Security", "None")
+    .WithEnvironment("Email__FromAddress", "accounts@example.com")
+    .WithEnvironment("Accounts__AllowRegistration", "true");
 
-if (samplesEnabled)
+// samples:begin
+if (builder.Configuration.GetValue("Samples:Enabled", true))
     AddSalesSample();
+
+// samples:end
 
 builder.Build().Run();
 
+// samples:begin
 void AddSalesSample()
 {
     var razorClientSecret = builder.AddParameter("razor-client-secret", true);
@@ -55,14 +70,19 @@ void AddSalesSample()
     var testUserPassword = builder.AddParameter("seed-test-user-password", true);
 
     identityServer
-        .WithEnvironment("Clients__SalesWebClientUri", "https://localhost:7203")
-        .WithEnvironment("Clients__SalesWebSecret", razorClientSecret)
-        .WithEnvironment("Clients__SpaBffClientUri", "https://localhost:7204")
-        .WithEnvironment("Clients__SpaBffSecret", spaBffClientSecret)
+        .WithEnvironment("Seed__Clients__sales-web__DisplayName", "Sales Razor Web App")
+        .WithEnvironment("Seed__Clients__sales-web__Uri", "https://localhost:7203")
+        .WithEnvironment("Seed__Clients__sales-web__Secret", razorClientSecret)
+        .WithEnvironment("Seed__Clients__sales-spa-bff__DisplayName", "Sales SPA (BFF)")
+        .WithEnvironment("Seed__Clients__sales-spa-bff__Uri", "https://localhost:7204")
+        .WithEnvironment("Seed__Clients__sales-spa-bff__Secret", spaBffClientSecret)
         .WithEnvironment("Seed__TestUserPassword", testUserPassword);
 
+    var orderingDb = sqlServer.AddDatabase("OrderingDb");
     var salesApi = builder.AddDotnetProject("sales-api", "../Sales.Api/Sales.Api.csproj")
         .WithHttpsEndpoint(7202, name: "https")
+        .WithReference(orderingDb)
+        .WaitFor(sqlServer)
         .WithReference(identityServer)
         .WaitFor(identityServer)
         .WithEnvironment("Auth__Authority", "https://localhost:7201");
@@ -91,3 +111,4 @@ void AddSalesSample()
         .WithEnvironment("Auth__ClientId", "sales-spa-bff")
         .WithEnvironment("Auth__ClientSecret", spaBffClientSecret);
 }
+// samples:end

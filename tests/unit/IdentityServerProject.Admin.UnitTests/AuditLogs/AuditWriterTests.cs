@@ -58,7 +58,7 @@ public class AuditWriterTests : IDisposable
     [Fact]
     public async Task Should_EnrichActorSubjectIdAndName_When_WriteWithAuthenticatedActor()
     {
-        HttpContext context = MakeAuthenticatedHttpContext("user-42", "alice@sales.local");
+        HttpContext context = MakeAuthenticatedHttpContext("user-42", "alice@example.com");
         AuditWriter writer = CreateWriter(context);
 
         await writer.WriteAsync(new AdminAuditEvent(
@@ -66,7 +66,7 @@ public class AuditWriterTests : IDisposable
 
         AuditLogRecord entry = Assert.Single(_entries);
         Assert.Equal("user-42", entry.ActorSubjectId.Value);
-        Assert.Equal("alice@sales.local", entry.ActorName);
+        Assert.Equal("alice@example.com", entry.ActorName);
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public class AuditWriterTests : IDisposable
     [Fact]
     public async Task Should_EnrichCorrelationIdAndIpAddressFromHttpContext_When_Write()
     {
-        HttpContext context = MakeAuthenticatedHttpContext("user-1", "bob@sales.local", "198.51.100.5");
+        HttpContext context = MakeAuthenticatedHttpContext("user-1", "bob@example.com", "198.51.100.5");
         AuditWriter writer = CreateWriter(context);
 
         await writer.WriteAsync(new AdminAuditEvent(

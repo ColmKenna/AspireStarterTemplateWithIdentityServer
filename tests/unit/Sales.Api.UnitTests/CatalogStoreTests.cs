@@ -1,252 +1,155 @@
-using System.Collections.Concurrent;
-using System.Diagnostics;
+using System.Buffers.Text;
+using Microsoft.EntityFrameworkCore;
+using Sales.Api.Data;
 using Sales.Api.Features.Catalog;
-using Xunit.Abstractions;
 
 namespace Sales.Api.UnitTests;
 
-public sealed class CatalogStoreTests(ITestOutputHelper output)
+public sealed class CatalogStoreTests : IAsyncLifetime
 {
-    [Fact]
-    public async Task Should_ContainStarterItemsAndLookupWorks_When_SeededCatalog()
+    private OrderingTestDatabase _database = null!;
+    private OrderingDbContext _db = null!;
+    private CatalogStore _store = null!;
+
+    public async Task InitializeAsync()
     {
-        var store = new InMemoryCatalogStore();
+        _database = await OrderingTestDatabase.CreateAsync();
+        _db = _database.CreateContext();
+        _store = new CatalogStore(_db);
+    }
 
-        IReadOnlyList<CatalogItemSummary> items = store.List(limit: 10).Items;
-        Assert.Equal(3, items.Count);
-
-        CatalogItemSummary? found = await store.FindByIdAsync(InMemoryCatalogStore.StarterPackId);
-        Assert.NotNull(found);
-        Assert.Equal("SKU-100", found!.Sku);
-        Assert.Null(await store.FindByIdAsync(Guid.Empty));
+    public async Task DisposeAsync()
+    {
+        await _db.DisposeAsync();
+        await _database.DisposeAsync();
     }
 
     [Fact]
-    public void Should_ReturnEmptyPage_When_CursorMatchesLastRemainingSku()
+    public async Task Should_FindSampleItem_When_CatalogIsSeeded()
     {
-        var original = new InMemoryCatalogStore();
-        original.TryAdd("SKU-400", "Extra", 10m);
-        CatalogPage first = original.List(limit: 3);
-        Assert.NotNull(first.NextCursor);
+        CatalogItemSummary? found = await _store.FindByIdAsync(SampleCatalog.StarterPackId);
 
-        var reseeded = new InMemoryCatalogStore();
-        CatalogPage last = reseeded.List(limit: 3, cursor: first.NextCursor);
+        Assert.Equal(new CatalogItemSummary(SampleCatalog.StarterPackId, "SKU-100", "Sales Starter Pack", 49m), found);
+        Assert.Null(await _store.FindByIdAsync(Guid.Empty));
+    }
+
+    [Fact]
+    public async Task Should_LeaveCatalogAlone_When_SeedingAgain()
+    {
+        await _db.CatalogItems.Where(item => item.Id == SampleCatalog.ProLicenseId).ExecuteDeleteAsync();
+
+        await SampleCatalog.SeedAsync(_db);
+
+        Assert.Equal(["SKU-100", "SKU-300"], await ReadAllSkusAsync(limit: 10));
+    }
+
+    [Fact]
+    public async Task Should_NormalizeAndSaveItem_When_SkuIsNew()
+    {
+        CatalogCreateResult created = await _store.TryAddAsync(" sku-900 ", " New Item ", 25.50m);
+
+        Assert.False(created.IsDuplicateSku);
+        Assert.Equal("SKU-900", created.Item!.Sku);
+        Assert.Equal("New Item", created.Item.Name);
+
+        await using OrderingDbContext otherContext = _database.CreateContext();
+        Assert.Equal(created.Item, await new CatalogStore(otherContext).FindByIdAsync(created.Item.Id));
+    }
+
+    [Fact]
+    public async Task Should_ReportConflictingSku_When_SkuDiffersOnlyByCaseOrSpaces()
+    {
+        CatalogCreateResult duplicate = await _store.TryAddAsync(" sku-100 ", "Another", 10m);
+
+        Assert.True(duplicate.IsDuplicateSku);
+        Assert.Equal("SKU-100", duplicate.ConflictingSku);
+        Assert.Null(duplicate.Item);
+    }
+
+    [Theory]
+    [InlineData(1, 7)]
+    [InlineData(3, 3)]
+    [InlineData(7, 1)]
+    [InlineData(8, 1)]
+    public async Task Should_ListEveryItemOnceInSkuOrder_When_FollowingCursors(int limit, int expectedPages)
+    {
+        foreach (string sku in new[] { "sku-250", "SKU-050", " sku-150 ", "SKU-999" })
+            Assert.False((await _store.TryAddAsync(sku, "Item", 10m)).IsDuplicateSku);
+
+        List<CatalogPage> pages = await ReadPagesAsync(limit);
+
+        Assert.Equal(expectedPages, pages.Count);
+        Assert.Equal(
+            ["SKU-050", "SKU-100", "SKU-150", "SKU-200", "SKU-250", "SKU-300", "SKU-999"],
+            pages.SelectMany(page => page.Items).Select(item => item.Sku));
+    }
+
+    [Fact]
+    public async Task Should_NotRepeatOrSkipItems_When_ItemsAreAddedBetweenPages()
+    {
+        CatalogPage first = await _store.ListAsync(limit: 2);
+        Assert.Equal(["SKU-100", "SKU-200"], first.Items.Select(item => item.Sku));
+
+        await _store.TryAddAsync("SKU-050", "Before the cursor", 5m);
+        await _store.TryAddAsync("SKU-250", "After the cursor", 25m);
+
+        CatalogPage second = await _store.ListAsync(limit: 2, first.NextCursor);
+
+        Assert.Equal(["SKU-250", "SKU-300"], second.Items.Select(item => item.Sku));
+        Assert.Null(second.NextCursor);
+    }
+
+    [Fact]
+    public async Task Should_ReturnEmptyPage_When_RemainingItemsWereDeleted()
+    {
+        CatalogPage first = await _store.ListAsync(limit: 2);
+        await _db.CatalogItems.Where(item => item.Sku == "SKU-300").ExecuteDeleteAsync();
+
+        CatalogPage last = await _store.ListAsync(limit: 2, first.NextCursor);
 
         Assert.Empty(last.Items);
         Assert.Null(last.NextCursor);
     }
 
-    [Fact]
-    public void Should_NormalizeSkuAndRejectDuplicatesCaseInsensitively_When_TryAdd()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(CatalogStore.MaxPageLimit + 1)]
+    public async Task Should_ThrowArgumentOutOfRangeException_When_LimitIsInvalid(int limit) =>
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => _store.ListAsync(limit));
+
+    public static TheoryData<string> InvalidCursors => new()
     {
-        var store = new InMemoryCatalogStore();
+        "",
+        "   ",
+        "not-a-valid-cursor!",
+        "AA",
+        Base64Url.EncodeToString([2, (byte)'S', (byte)'K', (byte)'U']), // unsupported version
+        Base64Url.EncodeToString([1, 0xFF, 0xFE]), // invalid UTF-8
+        Base64Url.EncodeToString([1, (byte)' ', (byte)'\t']), // blank SKU
+        Base64Url.EncodeToString([1, .. Enumerable.Repeat((byte)'A', 600)]) // too long
+    };
 
-        CatalogCreateResult created = store.TryAdd(" sku-900 ", " New Item ", 25.50m);
-        Assert.False(created.IsDuplicateSku);
-        Assert.Equal("SKU-900", created.Item!.Sku);
-        Assert.Equal("New Item", created.Item.Name);
+    [Theory]
+    [MemberData(nameof(InvalidCursors))]
+    public async Task Should_ThrowArgumentException_When_CursorIsInvalid(string cursor) =>
+        await Assert.ThrowsAsync<ArgumentException>(() => _store.ListAsync(limit: 10, cursor));
 
-        CatalogCreateResult duplicate = store.TryAdd("SKU-900", "Another", 10m);
-        Assert.True(duplicate.IsDuplicateSku);
-        Assert.Null(duplicate.Item);
-    }
+    private async Task<string[]> ReadAllSkusAsync(int limit) =>
+        (await ReadPagesAsync(limit)).SelectMany(page => page.Items).Select(item => item.Sku).ToArray();
 
-    [Fact]
-    public void Should_MaintainCaseInsensitiveSkuSortOrderAndPreservePriorPage_When_AddingItemsOutOfOrder()
+    private async Task<List<CatalogPage>> ReadPagesAsync(int limit)
     {
-        var store = new InMemoryCatalogStore();
-
-        IReadOnlyList<CatalogItemSummary> initial = store.List(limit: 10).Items;
-        Assert.Equal(["SKU-100", "SKU-200", "SKU-300"], initial.Select(i => i.Sku).ToArray());
-
-        Assert.False(store.TryAdd("sku-250", "Mid High", 250m).IsDuplicateSku);
-        Assert.False(store.TryAdd("SKU-050", "First", 50m).IsDuplicateSku);
-        Assert.False(store.TryAdd(" sku-150 ", "Mid Low", 150m).IsDuplicateSku);
-        Assert.False(store.TryAdd("SKU-999", "Last", 999m).IsDuplicateSku);
-
-        Assert.Equal(["SKU-100", "SKU-200", "SKU-300"], initial.Select(i => i.Sku).ToArray());
-
-        IReadOnlyList<CatalogItemSummary> updated = store.List(limit: 10).Items;
-        Assert.Equal(
-            ["SKU-050", "SKU-100", "SKU-150", "SKU-200", "SKU-250", "SKU-300", "SKU-999"],
-            updated.Select(i => i.Sku).ToArray());
-    }
-
-    [Fact]
-    public async Task Should_RejectDuplicateSkusAndKeepListConsistentWithFindById_When_ConcurrentAddsAndReads()
-    {
-        var store = new InMemoryCatalogStore();
-
-        // Contended duplicate SKU race: exactly one thread must win
-        const int contenderCount = 16;
-        using var startGate = new ManualResetEventSlim(false);
-        Task<CatalogCreateResult>[] duplicateTasks = Enumerable.Range(0, contenderCount)
-            .Select(i => Task.Run(() =>
-            {
-                startGate.Wait();
-                string sku = i % 2 == 0 ? "sku-race-001" : "  SKU-RACE-001  ";
-                return store.TryAdd(sku, $"Race-{i}", 10m + i);
-            }))
-            .ToArray();
-
-        startGate.Set();
-        CatalogCreateResult[] duplicateResults = await Task.WhenAll(duplicateTasks);
-        Assert.Single(duplicateResults, r => !r.IsDuplicateSku);
-        Assert.Equal(contenderCount - 1, duplicateResults.Count(r => r.IsDuplicateSku && r.ConflictingSku == "SKU-RACE-001"));
-
-        // Concurrent distinct writers + readers checking sort order and List -> FindByIdAsync consistency
-        const int writerCount = 6;
-        const int itemsPerWriter = 40;
-        using var writersDone = new CancellationTokenSource();
-
-        Task[] writers = Enumerable.Range(0, writerCount)
-            .Select(w => Task.Run(() =>
-            {
-                for (int i = 0; i < itemsPerWriter; i++)
-                {
-                    int sequence = (itemsPerWriter - i) * 10 + w;
-                    CatalogCreateResult result = store.TryAdd($"SKU-C{sequence:D4}", $"Item-{w}-{i}", 25m);
-                    Assert.False(result.IsDuplicateSku);
-                    Assert.NotNull(result.Item);
-                }
-            }))
-            .ToArray();
-
-        Task[] readers = Enumerable.Range(0, 4)
-            .Select(_ => Task.Run(async () =>
-            {
-                while (!writersDone.Token.IsCancellationRequested)
-                {
-                    IReadOnlyList<CatalogItemSummary> snapshot = store.List(limit: InMemoryCatalogStore.MaxPageLimit).Items;
-                    AssertSortedBySku(snapshot);
-
-                    foreach (CatalogItemSummary item in snapshot)
-                    {
-                        CatalogItemSummary? lookedUp = await store.FindByIdAsync(item.Id);
-                        Assert.NotNull(lookedUp);
-                        Assert.Equal(item, lookedUp);
-                    }
-                }
-            }))
-            .ToArray();
-
-        await Task.WhenAll(writers);
-        writersDone.Cancel();
-        await Task.WhenAll(readers);
-
-        IReadOnlyList<CatalogItemSummary> finalSnapshot = ReadAllItems(store);
-        Assert.Equal(3 + 1 + writerCount * itemsPerWriter, finalSnapshot.Count);
-        Assert.Distinct(finalSnapshot.Select(item => item.Id));
-        AssertSortedBySku(finalSnapshot);
-    }
-
-    [Fact]
-    [Trait("Category", "Benchmark")]
-    public void Should_BoundDuplicateCheckAllocations_When_BenchmarkingLargeCatalog()
-    {
-        const int largeItemCount = 2_000;
-        const int smallItemCount = 200;
-        const int duplicateIterations = 500;
-
-        var baselineStore = new BaselineLinearScanCatalogStore();
-        var optimizedStore = new InMemoryCatalogStore();
-        var smallOptimizedStore = new InMemoryCatalogStore();
-
-        for (int i = 0; i < largeItemCount; i++)
-        {
-            string sku = $"SKU-BENCH-{i:D5}";
-            baselineStore.TryAdd(sku, $"Product {i}", 19.99m);
-            optimizedStore.TryAdd(sku, $"Product {i}", 19.99m);
-            if (i < smallItemCount)
-                smallOptimizedStore.TryAdd(sku, $"Product {i}", 19.99m);
-        }
-
-        const string existingSku = "SKU-BENCH-00150";
-
-        // Warm up JIT
-        _ = baselineStore.TryAdd(existingSku, "Dup", 1m);
-        _ = optimizedStore.TryAdd(existingSku, "Dup", 1m);
-        _ = smallOptimizedStore.TryAdd(existingSku, "Dup", 1m);
-
-        (TimeSpan baselineDupTime, long baselineDupBytes) = Measure(duplicateIterations, () =>
-            _ = baselineStore.TryAdd(existingSku, "Dup", 1m));
-        (TimeSpan postFixDupTime, long postFixDupBytes) = Measure(duplicateIterations, () =>
-            _ = optimizedStore.TryAdd(existingSku, "Dup", 1m));
-        (_, long smallDupBytes) = Measure(duplicateIterations, () =>
-            _ = smallOptimizedStore.TryAdd(existingSku, "Dup", 1m));
-
-        output.WriteLine($"Duplicate TryAdd() ({duplicateIterations}x, {largeItemCount} items):");
-        output.WriteLine($"  Baseline : {baselineDupTime.TotalMilliseconds:F2} ms, {baselineDupBytes:N0} bytes");
-        output.WriteLine($"  Post-fix : {postFixDupTime.TotalMilliseconds:F2} ms, {postFixDupBytes:N0} bytes");
-        output.WriteLine($"  200 items: {smallDupBytes:N0} bytes");
-
-        Assert.True(
-            postFixDupBytes * 10 < baselineDupBytes,
-            $"Expected post-fix duplicate TryAdd allocations ({postFixDupBytes}) to be >10x lower than baseline ({baselineDupBytes}).");
-        Assert.InRange(postFixDupBytes, 0, smallDupBytes + duplicateIterations * 64L);
-    }
-
-    private static List<CatalogItemSummary> ReadAllItems(InMemoryCatalogStore store)
-    {
-        List<CatalogItemSummary> results = [];
-        HashSet<string> cursors = [];
+        List<CatalogPage> pages = [];
         string? cursor = null;
         do
         {
-            CatalogPage page = store.List(InMemoryCatalogStore.MaxPageLimit, cursor);
-            results.AddRange(page.Items);
+            CatalogPage page = await _store.ListAsync(limit, cursor);
+            pages.Add(page);
+            Assert.InRange(pages.Count, 1, 100);
             cursor = page.NextCursor;
-            if (cursor is not null)
-                Assert.True(cursors.Add(cursor), "Catalog cursor repeated.");
         } while (cursor is not null);
 
-        return results;
-    }
-
-    private static (TimeSpan Elapsed, long AllocatedBytes) Measure(int iterations, Action action)
-    {
-        long bytesBefore = GC.GetAllocatedBytesForCurrentThread();
-        long startTimestamp = Stopwatch.GetTimestamp();
-        for (int i = 0; i < iterations; i++)
-            action();
-        TimeSpan elapsed = Stopwatch.GetElapsedTime(startTimestamp);
-        long bytesAfter = GC.GetAllocatedBytesForCurrentThread();
-        return (elapsed, bytesAfter - bytesBefore);
-    }
-
-    private static void AssertSortedBySku(IReadOnlyList<CatalogItemSummary> items)
-    {
-        for (int i = 1; i < items.Count; i++)
-        {
-            Assert.True(
-                StringComparer.OrdinalIgnoreCase.Compare(items[i - 1].Sku, items[i].Sku) < 0,
-                $"Expected '{items[i - 1].Sku}' to precede '{items[i].Sku}'.");
-        }
-    }
-
-    /// <summary>
-    ///     Replicates the pre-fix O(N) duplicate SKU scan for side-by-side benchmarking.
-    /// </summary>
-    private sealed class BaselineLinearScanCatalogStore
-    {
-        private readonly ConcurrentDictionary<Guid, CatalogItemSummary> _items = new();
-        private readonly Lock _skuGate = new();
-
-        public CatalogCreateResult TryAdd(string sku, string name, decimal unitPrice)
-        {
-            string normalizedSku = sku.Trim().ToUpperInvariant();
-            string normalizedName = name.Trim();
-
-            lock (_skuGate)
-            {
-                if (_items.Values.Any(existing =>
-                        string.Equals(existing.Sku, normalizedSku, StringComparison.OrdinalIgnoreCase)))
-                    return CatalogCreateResult.DuplicateSku(normalizedSku);
-
-                var created = new CatalogItemSummary(Guid.NewGuid(), normalizedSku, normalizedName, unitPrice);
-                _items[created.Id] = created;
-                return CatalogCreateResult.Created(created);
-            }
-        }
+        return pages;
     }
 }

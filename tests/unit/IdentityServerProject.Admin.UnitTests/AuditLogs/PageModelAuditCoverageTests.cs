@@ -24,6 +24,7 @@ public class PageModelAuditCoverageTests
     {
         ("IdentityServerProject.Pages.Admin.Users.IndexModel", "OnPostUnlockAsync"),
         ("IdentityServerProject.Pages.Admin.Users.DetailsModel", "OnPostUnlockAsync"),
+        ("IdentityServerProject.Pages.Admin.Users.DetailsModel", "OnPostResetTwoFactorAsync"),
         ("IdentityServerProject.Pages.Admin.Users.DetailsModel", "OnPostAddRoleAsync"),
         ("IdentityServerProject.Pages.Admin.Users.DetailsModel", "OnPostRemoveRoleAsync"),
         ("IdentityServerProject.Pages.Admin.Users.DetailsModel", "OnPostAddClaimAsync"),

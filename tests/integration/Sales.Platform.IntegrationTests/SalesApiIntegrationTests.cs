@@ -2,16 +2,10 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Claims;
-using System.Text.Encodings.Web;
 using System.Text.Json;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Sales.Api;
 using Sales.Api.Features.Catalog;
 using Sales.Api.Features.Orders;
@@ -26,23 +20,15 @@ public sealed class SalesApiIntegrationTests(ITestOutputHelper output)
         new WebApplicationFactory<SalesApiEntryPoint>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
-            builder.ConfigureTestServices(services =>
-            {
-                services
-                    .AddAuthentication(options =>
-                    {
-                        options.DefaultAuthenticateScheme = TestAuthHandler.SchemeName;
-                        options.DefaultChallengeScheme = TestAuthHandler.SchemeName;
-                    })
-                    .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
-            });
+            builder.UseSqliteOrderingDatabase();
+            builder.UseTestAuthentication();
         });
 
     [Fact]
     public async Task Should_BePubliclyAccessible_When_InfoAndCatalogItems()
     {
         await using var factory = new WebApplicationFactory<SalesApiEntryPoint>()
-            .WithWebHostBuilder(b => b.UseEnvironment("Development"));
+            .WithWebHostBuilder(b => b.UseEnvironment("Development").UseSqliteOrderingDatabase());
         using HttpClient client = factory.CreateClient();
 
         using HttpResponseMessage infoResponse = await client.GetAsync("/api/v1/info");
@@ -62,7 +48,7 @@ public sealed class SalesApiIntegrationTests(ITestOutputHelper output)
     public async Task Should_RequireAuthentication_When_OrdersAndCatalogMutations()
     {
         await using var factory = new WebApplicationFactory<SalesApiEntryPoint>()
-            .WithWebHostBuilder(b => b.UseEnvironment("Development"));
+            .WithWebHostBuilder(b => b.UseEnvironment("Development").UseSqliteOrderingDatabase());
         using HttpClient client = factory.CreateClient();
 
         using HttpResponseMessage ordersResponse = await client.GetAsync("/api/v1/orders");
@@ -279,46 +265,6 @@ public sealed class SalesApiIntegrationTests(ITestOutputHelper output)
         Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
     }
 
-    private sealed class TestAuthHandler(
-        IOptionsMonitor<AuthenticationSchemeOptions> options,
-        ILoggerFactory logger,
-        UrlEncoder encoder)
-        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
-    {
-        public const string SchemeName = "TestBearer";
-
-        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
-        {
-            if (!AuthenticationHeaderValue.TryParse(Request.Headers.Authorization.FirstOrDefault(), out AuthenticationHeaderValue? header) ||
-                !string.Equals(header.Scheme, SchemeName, StringComparison.Ordinal) ||
-                string.IsNullOrWhiteSpace(header.Parameter))
-            {
-                return Task.FromResult(AuthenticateResult.NoResult());
-            }
-
-            string[] parts = header.Parameter.Split('|', 3);
-            string sub = parts[0];
-            string scope = parts.Length > 1 ? parts[1] : string.Empty;
-            string rolesPart = parts.Length > 2 ? parts[2] : string.Empty;
-
-            List<Claim> claims =
-            [
-                new Claim("name", sub),
-                new Claim("scope", scope)
-            ];
-
-            if (sub.Length > 0) claims.Add(new Claim("sub", sub));
-
-            foreach (string role in rolesPart.Split(['+', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                claims.Add(new Claim("role", role));
-
-            var identity = new ClaimsIdentity(claims, SchemeName, nameType: "name", roleType: "role");
-
-            var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName);
-            return Task.FromResult(AuthenticateResult.Success(ticket));
-        }
-    }
-
     [Theory]
     [InlineData("/api/v1/orders")]
     [InlineData("/api/v1/catalog/items")]
@@ -371,6 +317,23 @@ public sealed class SalesApiIntegrationTests(ITestOutputHelper output)
         using var response = await client.PostAsJsonAsync("/api/v1/catalog/items", new { Sku = "", Name = "", UnitPrice = -1m });
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("errors", await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("0", HttpStatusCode.BadRequest)]
+    [InlineData("0.01", HttpStatusCode.Created)]
+    [InlineData("1.005", HttpStatusCode.BadRequest)]
+    [InlineData("1000000", HttpStatusCode.Created)]
+    [InlineData("1000000.01", HttpStatusCode.BadRequest)]
+    public async Task Should_AcceptOnlyPricesTheDatabaseStoresExactly_When_CatalogCreation(string unitPrice, HttpStatusCode expected)
+    {
+        await using var factory = CreateAuthenticatedFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, "admin|api|SysAdmin");
+        using var response = await client.PostAsJsonAsync(
+            "/api/v1/catalog/items",
+            new { Sku = "SKU-PRICE", Name = "Item", UnitPrice = decimal.Parse(unitPrice, System.Globalization.CultureInfo.InvariantCulture) });
+        Assert.Equal(expected, response.StatusCode);
     }
 
     [Fact]

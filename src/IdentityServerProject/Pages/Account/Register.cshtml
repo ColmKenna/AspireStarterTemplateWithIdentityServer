@@ -1,0 +1,44 @@
+@page
+@model RegisterModel
+@{
+    ViewData["Title"] = "Create an account";
+}
+
+@if (Model.EmailSent)
+{
+    <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Check your email")'/>
+    <p role="status">We sent a message to <strong>@Model.Input.Email</strong>. Use the link in it to finish. It works for a few hours.</p>
+    <div class="auth-links">
+        <a asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl">Back to sign in</a>
+    </div>
+    return;
+}
+
+<partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Create an account")'/>
+
+<form method="post" asp-route-returnUrl="@Model.ReturnUrl" class="auth-form" novalidate>
+    <partial name="_RequiredFieldsLegend" />
+
+    <div class="form-field">
+        <label asp-for="Input.Email" class="form-label">Email <span class="required" aria-hidden="true">*</span></label>
+        <input asp-for="Input.Email" class="form-control" autocomplete="username" autofocus aria-required="true" aria-describedby="email-error"/>
+        <span asp-validation-for="Input.Email" id="email-error" class="field-validation-error"></span>
+    </div>
+    <div class="form-field">
+        <label asp-for="Input.Password" class="form-label">Password <span class="required" aria-hidden="true">*</span></label>
+        <input asp-for="Input.Password" class="form-control" autocomplete="new-password" aria-required="true" aria-describedby="password-help password-error"/>
+        <partial name="_PasswordPolicyHint" model='new PasswordPolicyHintModel("password-help")'/>
+        <span asp-validation-for="Input.Password" id="password-error" class="field-validation-error"></span>
+    </div>
+    <div class="form-field">
+        <label asp-for="Input.ConfirmPassword" class="form-label">Confirm password <span class="required" aria-hidden="true">*</span></label>
+        <input asp-for="Input.ConfirmPassword" class="form-control" autocomplete="new-password" aria-required="true" aria-describedby="confirm-error"/>
+        <span asp-validation-for="Input.ConfirmPassword" id="confirm-error" class="field-validation-error"></span>
+    </div>
+
+    <button type="submit" class="btn-primary auth-submit-btn">Create account</button>
+</form>
+
+<div class="auth-links">
+    <a asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl">Sign in instead</a>
+</div>

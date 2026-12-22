@@ -399,10 +399,10 @@ public sealed class ScalarSecurityStampValidatorTests : IDisposable
         _dbContext.Users.Add(new ApplicationUser
         {
             Id = id,
-            UserName = $"{id}@sales.local",
-            NormalizedUserName = $"{id}@SALES.LOCAL".ToUpperInvariant(),
-            Email = $"{id}@sales.local",
-            NormalizedEmail = $"{id}@SALES.LOCAL".ToUpperInvariant(),
+            UserName = $"{id}@example.com",
+            NormalizedUserName = $"{id}@EXAMPLE.COM".ToUpperInvariant(),
+            Email = $"{id}@example.com",
+            NormalizedEmail = $"{id}@EXAMPLE.COM".ToUpperInvariant(),
             SecurityStamp = securityStamp
         });
         await _dbContext.SaveChangesAsync();

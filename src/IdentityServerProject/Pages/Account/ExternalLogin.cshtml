@@ -1,0 +1,11 @@
+@page
+@model ExternalLoginModel
+@{
+    ViewData["Title"] = "Sign in";
+}
+
+<partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "You are not signed in")'/>
+<p role="alert">@Model.ErrorMessage</p>
+<div class="auth-links">
+    <a asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl">Back to sign in</a>
+</div>

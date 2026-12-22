@@ -20,7 +20,7 @@ public class UsersIndexPageModelTests
         {
             new UserListItem
             {
-                Id = UserId.Create("u1"), UserName = "admin@sales.local", Email = "admin@sales.local",
+                Id = UserId.Create("u1"), UserName = "admin@example.com", Email = "admin@example.com",
                 FullName = "Sys Admin", IsLockedOut = false, LockoutEnd = null
             }
         },

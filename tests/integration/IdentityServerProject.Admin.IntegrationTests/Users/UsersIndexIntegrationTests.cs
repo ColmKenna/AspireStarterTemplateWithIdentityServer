@@ -38,7 +38,7 @@ public class UsersIndexIntegrationTests(AdminPageFactory<IUserListService> fixtu
     {
         Id = UserId.Create($"user-id-{suffix}"),
         UserName = $"username-{suffix}",
-        Email = $"user-{suffix}@sales.local",
+        Email = $"user-{suffix}@example.com",
         FullName = $"Full Name {suffix}",
         IsLockedOut = lockedOut,
         LockoutEnd = lockedOut ? DateTimeOffset.UtcNow.AddDays(1) : null
@@ -119,7 +119,7 @@ public class UsersIndexIntegrationTests(AdminPageFactory<IUserListService> fixtu
         string firstRowText = rows[0].TextContent;
         Assert.Contains("Full Name alpha", firstRowText);
         Assert.Contains("username-alpha", firstRowText);
-        Assert.Contains("user-alpha@sales.local", firstRowText);
+        Assert.Contains("user-alpha@example.com", firstRowText);
     }
 
     [Fact]

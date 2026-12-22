@@ -82,6 +82,7 @@ public sealed class HostSecurityIntegrationTests
             {
                 builder.UseEnvironment("Development");
                 builder.UseSetting("SpaDevServer:Enabled", "false");
+                builder.UseSqliteOrderingDatabase();
                 builder.ConfigureServices(services =>
                 {
                     services.Configure<HttpsRedirectionOptions>(options => options.HttpsPort = 443);
@@ -123,6 +124,7 @@ public sealed class HostSecurityIntegrationTests
             {
                 builder.UseEnvironment(environmentName);
                 builder.UseSetting("SpaDevServer:Enabled", "false");
+                builder.UseSqliteOrderingDatabase();
                 if (allowedHosts is not null)
                     builder.UseSetting("AllowedHosts", allowedHosts);
             });
@@ -147,6 +149,7 @@ public sealed class HostSecurityIntegrationTests
             {
                 builder.UseEnvironment("Production");
                 builder.UseSetting("SpaDevServer:Enabled", "false");
+                builder.UseSqliteOrderingDatabase();
                 builder.UseSetting("AllowedHosts", allowedHost);
                 builder.ConfigureServices(services =>
                 {

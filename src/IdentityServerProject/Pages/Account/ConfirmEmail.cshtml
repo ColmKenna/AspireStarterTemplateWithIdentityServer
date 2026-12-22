@@ -1,0 +1,31 @@
+@page
+@model ConfirmEmailModel
+@{
+    ViewData["Title"] = "Confirm your email address";
+}
+
+@switch (Model.Confirmed)
+{
+    case null:
+        <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Confirm your email address", "This finishes creating your account")'/>
+        <form method="post" class="auth-form">
+            <input type="hidden" asp-for="UserId"/>
+            <input type="hidden" asp-for="Code"/>
+            <input type="hidden" asp-for="ReturnUrl"/>
+            <button type="submit" class="btn-primary auth-submit-btn">Confirm email address</button>
+        </form>
+        break;
+    case true:
+        <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Email address confirmed", "You can now sign in")'/>
+        <div class="auth-card-actions">
+            <a asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl" class="btn-primary auth-submit-btn">Sign in</a>
+        </div>
+        break;
+    default:
+        <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "This link does not work")'/>
+        <p role="alert">It may be too old, or part of it may be missing. Reset your password to get a new link. That also confirms your email address.</p>
+        <div class="auth-links">
+            <a asp-page="./ForgotPassword">Reset your password</a>
+        </div>
+        break;
+}

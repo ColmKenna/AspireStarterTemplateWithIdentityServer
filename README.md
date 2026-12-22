@@ -5,7 +5,11 @@
 
 A modern, production-ready **Duende IdentityServer** and **ASP.NET Core Identity** starter template for .NET 11, featuring a comprehensive, built-in **Admin Console UI** (`/Admin`), decoupled service architecture, and enterprise security defaults.
 
-The template ships the identity host, its admin console, and three public application hosts: a Web API (`Sales.Api`), a Razor Pages web app (`Sales.Web`), and a React + TypeScript SPA behind a YARP Backend-for-Frontend (`Sales.Spa.Bff`).
+The template ships the identity host and its admin console.
+
+<!-- samples:begin -->
+It also includes sample applications that use them: a Web API (`Sales.Api`), a Razor Pages web app (`Sales.Web`), and a React + TypeScript SPA behind a YARP Backend-for-Frontend (`Sales.Spa.Bff`). [Delete them](#remove-the-sample-applications) if you only need the identity server.
+<!-- samples:end -->
 
 ---
 
@@ -37,6 +41,7 @@ The template ships the identity host, its admin console, and three public applic
 
 This solution provides a foundation for central authentication and authorization services:
 
+<!-- samples:begin -->
 ```text
                       +----------------------------------------+
                       |              .NET Aspire               |
@@ -55,14 +60,20 @@ This solution provides a foundation for central authentication and authorization
                               |       Sales.Api        |
                               | (Modular Monolith API) |
                               |  Catalog  |   Orders   |
-                              +------------------------+
+                              +-----------+------------+
+                                          |
+                                          v
+                                    [ OrderingDb ]
 ```
 
+<!-- samples:end -->
 - **IdentityServerProject**: The primary authentication host running Duende IdentityServer with ASP.NET Core Identity. Houses the Razor Pages UI for account workflows (Login, Logout, Access Denied) and the `/Admin` management console.
 - **IdentityServerProject.Admin.Services**: A decoupled domain services library containing the business logic, validation, audit generation, and management operations for the admin console. It has no reference to the host's `DbContext` or user type; the host supplies adapters for the persistence ports it defines.
-- **Sales.Api**: Public Web API hosting Catalog and Orders as feature folders (`Features/Catalog`, `Features/Orders`), with an `ICatalogItemLookup` seam so either slice can be extracted into a separate module or service later.
+<!-- samples:begin -->
+- **Sales.Api**: Public Web API hosting Catalog and Orders as feature folders (`Features/Catalog`, `Features/Orders`), with an `ICatalogItemLookup` seam so either slice can be extracted into a separate module or service later. Both store their data in `OrderingDb` through EF Core.
 - **Sales.Web**: Public ASP.NET Core Razor Pages web app authenticating with OIDC (`sales-web`) and calling `Sales.Api` with automatic user access token relay.
 - **Sales.Spa.Bff & Sales.Spa.Client**: Public React + TypeScript + Vite SPA hosted behind an ASP.NET Core YARP Backend-for-Frontend (`sales-spa-bff`), keeping OAuth tokens out of the browser.
+<!-- samples:end -->
 - **AppHost / ServiceDefaults**: .NET Aspire orchestration and shared service defaults (OpenTelemetry, health checks, resilience).
 
 > [!NOTE]
@@ -93,6 +104,13 @@ This solution provides a foundation for central authentication and authorization
   - **Production Startup Checks**: `IDatabaseSchemaReadinessValidator` validates that all migrations are in place prior to launching or seeding.
   - **Protected Administrator Guards**: Built-in protection prevents accidental deletion or demotion of the last active system administrator.
 
+### Account Pages
+
+- **Registration** (`/Account/Register`): off by default. A new user must open a link sent by email before they can sign in. The page answers in the same way whether or not the address already has an account.
+- **Forgotten password** (`/Account/ForgotPassword`): available when an email server is configured. A reset link works once, for up to 3 hours, and ends the user's other sessions.
+- **Two-factor sign-in** (`/Account/Manage`): any authenticator app, plus 10 single-use recovery codes. An administrator can turn it off for a user who has lost both from **Admin → Users → Details**.
+- **External sign-in**: any OpenID Connect provider, added in configuration. See [Account Settings](#account-settings).
+
 ### Admin Console UI
 
 The `/Admin` section is restricted to users in the `SysAdmin` role and provides a dashboard and management tools:
@@ -119,26 +137,34 @@ The `/Admin` section is restricted to users in the `SysAdmin` role and provides 
 ├── src/
 │   ├── IdentityServerProject/               # Duende IdentityServer host & /Admin Razor Pages UI
 │   ├── IdentityServerProject.Admin.Services/ # Domain services, validation & audit logic for Admin UI
-│   ├── Sales.Api/                           # Public Web API (Features/Catalog, Features/Orders)
-│   ├── Sales.Web/                           # Public Razor Pages web application
-│   ├── Sales.Spa.Bff/                       # Public YARP Backend-for-Frontend for the SPA
-│   ├── Sales.Spa.Client/                    # React + TypeScript + Vite SPA
 │   ├── AppHost/                             # .NET Aspire AppHost orchestrator
 │   └── ServiceDefaults/                     # Aspire service defaults (OTel, health checks, resilience)
 ├── tests/
 │   ├── unit/
 │   │   ├── IdentityServerProject.Admin.UnitTests/ # Page models, services and policies, with no host or database server
-│   │   └── Sales.Api.UnitTests/                   # API feature store and policy unit tests
 │   ├── integration/
 │   │   ├── IdentityServerProject.Admin.IntegrationTests/ # Hosted app (WebApplicationFactory) and SQL Server (Testcontainers)
-│   │   └── Sales.Platform.IntegrationTests/              # Public API, Razor Web, and SPA BFF integration tests
-│   └── e2e/                                 # Browser tests against the running app (none yet)
+│   └── e2e/                                 # Browser tests against the running app
 ├── scripts/                             # Utility scripts (e.g. migration bundle generation)
 ├── aspire.config.json                   # Aspire tooling entry point (names the AppHost project)
 ├── Directory.Packages.props             # Central Package Management (CPM)
 ├── global.json                          # .NET SDK configuration
 └── Sales.slnx                           # Solution definition
 ```
+
+<!-- samples:begin -->
+The sample applications add these projects:
+
+```text
+src/Sales.Api/                                  # Public Web API (Features/Catalog, Features/Orders)
+src/Sales.Web/                                  # Public Razor Pages web application
+src/Sales.Spa.Bff/                              # Public YARP Backend-for-Frontend for the SPA
+src/Sales.Spa.Client/                           # React + TypeScript + Vite SPA
+src/Shared/                                     # OIDC client setup compiled into the web hosts
+tests/unit/Sales.Api.UnitTests/                 # Sample unit tests
+tests/integration/Sales.Platform.IntegrationTests/ # Sample API, web and BFF integration tests
+```
+<!-- samples:end -->
 
 ---
 
@@ -155,6 +181,26 @@ The solution separates operational, configuration, and identity data across thre
    - Duende IdentityServer configuration store (Clients, Identity Resources, API Resources, API Scopes).
 3. **`PersistedGrantDbContext`** (Database: `IdentityOperationalDb`):
    - Duende IdentityServer operational store (Authorization codes, refresh tokens, reference tokens, user consent, signing keys).
+
+<!-- samples:begin -->
+The sample API adds `OrderingDbContext` (Database: `OrderingDb`) with catalog items and orders. Copy it
+when you add a database for your own API:
+
+| Part | File |
+| :--- | :--- |
+| Entities | `src/Sales.Api/Features/Catalog/CatalogItem.cs`, `src/Sales.Api/Features/Orders/Order.cs` |
+| Context, column sizes and indexes | `src/Sales.Api/Data/OrderingDbContext.cs` |
+| Queries, paging and duplicate handling | `src/Sales.Api/Features/Catalog/CatalogStore.cs`, `src/Sales.Api/Features/Orders/OrderStore.cs` |
+| Migrating in Development and checking elsewhere | `src/Sales.Api/Data/OrderingDatabaseInitializer.cs` |
+| Database resource and connection string | `AddSalesSample` in `src/AppHost/AppHost.cs` |
+| Tests on SQLite and SQL Server | `tests/unit/Sales.Api.UnitTests`, `tests/integration/Sales.Platform.IntegrationTests/OrderingSqlServerTests.cs` |
+
+After you change the model, add a migration from the repository root:
+
+```pwsh
+dotnet ef migrations add <Name> --project src/Sales.Api
+```
+<!-- samples:end -->
 
 ---
 
@@ -183,30 +229,50 @@ pwsh -File ./scripts/rename-template.ps1 -NewPrefix "MyCompany.Identity" -Previe
 pwsh -File ./scripts/rename-template.ps1 -NewPrefix "MyCompany.Identity"
 ```
 
-The script applies one prefix to the identity host, its admin services, the public applications,
-the React client, and their test projects. For example, `MyCompany.Identity` produces
-`MyCompany.Identity.slnx`, `MyCompany.Identity.Api`, `MyCompany.Identity.Web`,
-`MyCompany.Identity.Spa.Bff`, and `MyCompany.Identity.Spa.Client`. The SPA package becomes
-`mycompany-identity-spa-client`. The script updates project references, Razor namespaces,
-Vite output, and CI paths. It preserves `AppHost`, `ServiceDefaults`, Aspire resource names,
-and OAuth client IDs so existing registrations keep working.
+The script applies one prefix to the identity host, its admin services, the test projects and the
+solution file. It updates project references, Razor namespaces and CI paths. `AppHost` and
+`ServiceDefaults` keep their names.
+
+<!-- samples:begin -->
+The sample applications are rebranded too. With the prefix `MyCompany.Identity`, `Sales.Api` becomes
+`MyCompany.Identity.Api`, the `sales-web` OAuth client and Aspire resource become
+`mycompany-identity-web`, and page titles say "MyCompany Identity". A database seeded before the
+rename keeps its old client registrations, but each renamed copy starts with a new database.
+<!-- samples:end -->
 
 Each instance gets a fresh
 `UserSecretsId` in every project and its own named SQL Server data volume — so it can run
 side by side with another instance generated from the same template without sharing secrets or
 data. EF Core migration history is preserved rather than regenerated. See the script's own
 `Get-Help ./scripts/rename-template.ps1 -Full` for the complete parameter reference, including
-`-HttpsPort` for running two instances concurrently.
+`-HttpsPort` for moving the identity server off port 7201. The sample application, launch-profile
+HTTP and Aspire dashboard ports stay fixed, so change those too before running two instances at once.
 
 After renaming: review the diff, then follow [Getting Started](#getting-started) below, substituting
 your new prefix everywhere this README says `IdentityServerProject` — including the project paths
 and the `.slnx` filename. `AppHost` and `ServiceDefaults` keep their names; they carry no
 project-specific identity, so the rename script leaves them alone.
 
+<!-- samples:begin -->
+### Remove the sample applications
+
+Delete the sample API, web app, SPA and BFF, along with their tests, configuration and documentation:
+
+```pwsh
+pwsh -File ./scripts/remove-samples.ps1 -Preview
+pwsh -File ./scripts/remove-samples.ps1
+```
+
+Run it before or after the rename, from a clean working tree. The identity server, admin console and
+their tests remain. To keep the samples but not start them, see
+[Choose the applications to run](#choose-the-applications-to-run).
+<!-- samples:end -->
+
 ---
 
 ## Getting Started
 
+<!-- samples:begin -->
 ### Choose the applications to run
 
 The default starts the full example, including the catalog and orders API, Razor site,
@@ -221,7 +287,7 @@ dotnet user-secrets set "Parameters:seed-sysadmin-password" "<strong administrat
 dotnet run --project src/AppHost -- --Samples:Enabled=false
 ```
 
-Open `https://localhost:7201/Admin` and sign in as `admin@sales.local`. This mode needs
+Open `https://localhost:7201/Admin` and sign in as `admin@example.com`. This mode needs
 no Node installation or sample client credentials to run. The filter selects the identity
 projects and their tests for builds. The AppHost setting controls which services start.
 Set `Samples:Enabled` to `false` in AppHost user secrets to persist the choice.
@@ -231,6 +297,7 @@ It leaves existing users, clients and resources untouched. Use a fresh instance 
 without previous example registrations. To run the full example, follow the steps below
 with the setting omitted or set to `true`.
 
+<!-- samples:end -->
 ### 1. Configure User Secrets
 
 Before launching via Aspire, configure the required development secrets for `AppHost`:
@@ -239,12 +306,20 @@ Before launching via Aspire, configure the required development secrets for `App
 Push-Location src/AppHost
 
 dotnet user-secrets set "Parameters:sql-password"            "YourStrong@SA!Password"
-dotnet user-secrets set "Parameters:razor-client-secret"     "dev-secret-for-sales-web"
-dotnet user-secrets set "Parameters:spa-bff-client-secret"   "dev-secret-for-spa-bff"
 dotnet user-secrets set "Parameters:seed-sysadmin-password"  "SysAdminPass123!"
-dotnet user-secrets set "Parameters:seed-test-user-password" "TestUserPass123!"
 Pop-Location
 ```
+
+<!-- samples:begin -->
+The sample applications need three more:
+
+```pwsh
+dotnet user-secrets set "Parameters:razor-client-secret"     "dev-secret-for-sales-web" --project src/AppHost
+dotnet user-secrets set "Parameters:spa-bff-client-secret"   "dev-secret-for-spa-bff"   --project src/AppHost
+dotnet user-secrets set "Parameters:seed-test-user-password" "TestUserPass123!"         --project src/AppHost
+```
+
+<!-- samples:end -->
 
 None of these have a built-in default. AppHost fails fast naming the missing key rather than
 falling back to a committed credential.
@@ -268,9 +343,10 @@ serving, so a fresh clone needs no migration-bundle step and no manual port disc
 | Service | Port / URL | Description |
 |---|---|---|
 | **IdentityServer Host** | `https://localhost:7201` | OIDC discovery endpoint (`/.well-known/openid-configuration`) & Admin Console (`/Admin`) |
-| **Sales.Api** | `https://localhost:7202` | Public Web API (`/api/v1/catalog/items`, `/api/v1/orders`) |
-| **Sales.Web** | `https://localhost:7203` | Public Razor Pages web app (`sales-web` client) |
-| **Sales.Spa.Bff** | `https://localhost:7204` | Public React + TypeScript SPA behind YARP BFF (`sales-spa-bff` client) |
+| **Sales.Api** | `https://localhost:7202` | Public Web API (`/api/v1/catalog/items`, `/api/v1/orders`) <!-- samples:line --> |
+| **Sales.Web** | `https://localhost:7203` | Public Razor Pages web app (`sales-web` client) <!-- samples:line --> |
+| **Sales.Spa.Bff** | `https://localhost:7204` | Public React + TypeScript SPA behind YARP BFF (`sales-spa-bff` client) <!-- samples:line --> |
+| **Mailpit** | `http://localhost:8025` | Development mailbox. Catches every email the identity server sends, and delivers none of them |
 | **Aspire Dashboard** | `https://localhost:17256` | Telemetry, logs, and distributed application management |
 
 ### 4. Development Seed Data
@@ -278,15 +354,18 @@ serving, so a fresh clone needs no migration-bundle step and no manual port disc
 In **Development only**, the host seeds a small amount of example data so the console is usable
 immediately. No seeding of any kind occurs in other environments.
 
+<!-- samples:begin -->
 Two public client registrations are seeded for the local apps: `sales-web` (`https://localhost:7203`)
 and `sales-spa-bff` (`https://localhost:7204`). Edit or delete them from **Admin → Clients**.
 
-A development administrator and a standard test user are also seeded:
+<!-- samples:end -->
+The host seeds a development administrator. It also seeds a test user when `Seed:TestUserPassword`
+is set, and one client for each entry under `Seed:Clients`:
 
 | Account | Email | Password source | Role |
 |---|---|---|---|
-| System Administrator | `Seed:SysAdminEmail` (`admin@sales.local` in `appsettings.Development.json`) | `Seed:SysAdminPassword`, from `Parameters:seed-sysadmin-password` | `SysAdmin` |
-| Standard Test User | `testuser@sales.local` | `Seed:TestUserPassword`, from `Parameters:seed-test-user-password` | *(none)* |
+| System Administrator | `Seed:SysAdminEmail` (`admin@example.com` in `appsettings.Development.json`) | `Seed:SysAdminPassword`, from `Parameters:seed-sysadmin-password` | `SysAdmin` |
+| Standard Test User (optional) | `Seed:TestUserEmail` (`testuser@example.com`) | `Seed:TestUserPassword`, from `Parameters:seed-test-user-password` | *(none)* |
 
 ---
 
@@ -331,6 +410,11 @@ Each `DbContext` has dedicated migrations under `src/IdentityServerProject/Migra
 - `Migrations/Application` (`ApplicationDbContext`)
 - `Migrations/Configuration` (`ConfigurationDbContext`)
 - `Migrations/Operational` (`PersistedGrantDbContext`)
+
+<!-- samples:begin -->
+The sample API keeps its own under `src/Sales.Api/Migrations` (`OrderingDbContext`). It follows the same
+rules at startup: it migrates and adds sample catalog items in Development, and only checks elsewhere.
+<!-- samples:end -->
 
 ### First Run with .NET Aspire
 
@@ -383,7 +467,15 @@ Invoke-MigrationBundle configuration IdentityConfigDb
 Invoke-MigrationBundle operational IdentityOperationalDb
 ```
 
-After all three commands report `Done.`, restart the `identityserver` resource in the Aspire
+<!-- samples:begin -->
+For the sample API, also run:
+
+```pwsh
+Invoke-MigrationBundle ordering OrderingDb
+```
+
+<!-- samples:end -->
+After every command reports `Done.`, restart the `identityserver` resource in the Aspire
 Dashboard (or restart AppHost). The bundles are idempotent, so it is safe to run them again when
 deploying a new migration.
 
@@ -405,17 +497,24 @@ dotnet test Sales.slnx
 
 # Unit tests only: fast, and no Docker needed
 dotnet test tests/unit/IdentityServerProject.Admin.UnitTests
-dotnet test tests/unit/Sales.Api.UnitTests
 
-# Integration tests: the hosted admin console, public platform apps, and real SQL Server
+# Integration tests: the hosted admin console and real SQL Server
 dotnet test tests/integration/IdentityServerProject.Admin.IntegrationTests
+```
+
+<!-- samples:begin -->
+Sample application tests:
+
+```pwsh
+dotnet test tests/unit/Sales.Api.UnitTests
 dotnet test tests/integration/Sales.Platform.IntegrationTests
 ```
+<!-- samples:end -->
 
 Tests are grouped by what they need to run. `tests/unit` holds tests that run in process with no web host or
 database server (in-memory SQLite is allowed). `tests/integration` holds tests that start the app through
-`WebApplicationFactory` or use SQL Server. [Playwright tests](tests/e2e/README.md) cover browser
-sign-in, sign-out, admin user details and order creation.
+`WebApplicationFactory` or use SQL Server. [Playwright tests](tests/e2e/README.md) cover the main
+browser journeys.
 
 ### Verify a fresh template instance
 
@@ -425,26 +524,27 @@ the Aspire CLI installed, a trusted HTTPS development certificate, Node 24.24.0 
 
 ```pwsh
 pwsh -NoProfile -File scripts/tests/test-first-run.ps1
-pwsh -NoProfile -File scripts/tests/test-first-run.ps1 -IdentityOnly
 ```
 
 The check clones the current commit into a temporary directory, renames the projects, builds
-the solution and starts Aspire with generated development credentials. It waits for discovery,
-catalog, Razor and SPA endpoints, then runs the Chromium journeys. It stops that AppHost and
+the solution and starts Aspire with generated development credentials. It waits for each
+application, then runs the Chromium journeys. It stops that AppHost and
 removes the temporary SQL volume and clone. Your working tree and user secrets stay separate.
-The identity-only check builds the filter, supplies only two credentials and verifies that the
-administrator can sign in to a new instance with no sample users or clients. Both checks use
-Node for Playwright.
+<!-- samples:begin -->
+
+With `-IdentityOnly`, it builds the solution filter, supplies only two credentials and verifies that
+the administrator can sign in to a new instance with no sample users or clients.
+<!-- samples:end -->
 
 **Docker must be running** for the integration tests. A portion of them provisions real SQL Server containers via
 Testcontainers to cover migration adoption, concurrency, and cross-instance behaviour that an
 in-memory provider cannot represent. Without a container runtime those tests fail to connect
 rather than skipping.
 
-Run both front-end suites separately from the .NET tests. Use the Node version in
-`src/Sales.Spa.Client/.nvmrc` and start each block at the repository root.
+Run the front-end suites separately from the .NET tests, starting each block at the repository root.
 
-**React SPA**
+<!-- samples:begin -->
+**React SPA** (use the Node version in `src/Sales.Spa.Client/.nvmrc`)
 
 ```pwsh
 cd src/Sales.Spa.Client
@@ -454,6 +554,7 @@ npm test
 npm run build
 ```
 
+<!-- samples:end -->
 **Admin console**
 
 ```pwsh
@@ -478,16 +579,18 @@ Key configuration sections in `IdentityServerProject`:
   "AdminConsole": {
     "DefaultPageSize": 10
   },
-  "Clients": {
-    "SalesWebClientUri": "https://localhost:7203",
-    "SpaBffClientUri": "https://localhost:7204",
-    "SalesWebSecret": "<secret>",
-    "SpaBffSecret": "<secret>"
-  },
   "Seed": {
-    "SysAdminEmail": "admin@sales.local",
+    "SysAdminEmail": "admin@example.com",
     "SysAdminPassword": "<password>",
-    "TestUserPassword": "<password>"
+    "TestUserEmail": "testuser@example.com",
+    "TestUserPassword": "<password>",
+    "Clients": {
+      "my-web-app": {
+        "DisplayName": "My web app",
+        "Uri": "https://localhost:7203",
+        "Secret": "<secret>"
+      }
+    }
   },
   "AdminBootstrap": {
     "Email": "<administrator email>",
@@ -510,10 +613,47 @@ Key configuration sections in `IdentityServerProject`:
 }
 ```
 
-The `Clients` and `Seed` sections are consumed only by the Development seeder. `AdminBootstrap`
+The `Seed` section is consumed only by the Development seeder. `AdminBootstrap`
 is read only by `--bootstrap-admin`. `AllowedHosts` (one or more explicit hostnames, without `*`),
 `IdentityServer:IssuerUri` (an absolute `https://` URI), and the two certificate sections are
 required in every environment except Development and Testing.
+
+### Account Settings
+
+```json
+{
+  "Accounts": {
+    "ApplicationName": "Contoso",
+    "AllowRegistration": true
+  },
+  "Email": {
+    "Host": "smtp.example.com",
+    "Port": 587,
+    "Security": "StartTls",
+    "Username": "<user name>",
+    "Password": "<password>",
+    "FromAddress": "accounts@example.com"
+  },
+  "ExternalProviders": {
+    "contoso": {
+      "DisplayName": "Contoso",
+      "Authority": "https://login.contoso.example",
+      "ClientId": "<client id>",
+      "ClientSecret": "<client secret>"
+    }
+  }
+}
+```
+
+- `Accounts:ApplicationName` is the name used in emails and shown in authenticator apps.
+- `Accounts:AllowRegistration` needs an email server. The host refuses to start without one.
+- `Email:Security` is `StartTls`, `Tls` or `None`. `None` is refused when a user name is set, because the password would be sent unencrypted.
+- Emails wait in memory and are tried three times. Any still waiting when the host stops are lost, and the user has to ask for another.
+- Register `https://<host>/signin-<name>` as the redirect URI at each external provider, for example `https://auth.example.com/signin-contoso`.
+- An external sign-in is never linked to an existing account because the email addresses match. The user signs in first and links it from `/Account/Manage`. A new account is created only when registration is on and the provider sends `email_verified` as true.
+
+Under Aspire, registration is on and emails go to Mailpit. Keep passwords and client secrets in user secrets or your
+deployment's secret store, not in `appsettings.json`.
 
 ---
 
@@ -523,8 +663,10 @@ required in every environment except Development and Testing.
 - [ ] `IdentityServer:IssuerUri` set to your canonical `https://` issuer URL — the host will not start without it outside Development and Testing.
 - [ ] `IdentityServer:SigningCertificatePath` and password configured — the host will not start without them.
 - [ ] `DataProtection:CertificatePath` and password configured, so the key ring is encrypted at rest.
-- [ ] All three migration bundles applied to their databases.
+- [ ] Every migration bundle applied to its database.
 - [ ] First administrator created with `--bootstrap-admin`, and the bootstrap credentials removed from configuration afterwards.
+- [ ] `Email` configured if users should be able to reset a forgotten password, and `Accounts:ApplicationName` set to your product's name.
+- [ ] If registration is on, requests to `/Account/Register` and `/Account/ForgotPassword` limited per client at your proxy or gateway. The host limits emails per address only.
 - [ ] Real client registrations created through **Admin → Clients**, and any development placeholders deleted.
 - [ ] A Duende IdentityServer license configured if you exceed the free tier — see below.
 

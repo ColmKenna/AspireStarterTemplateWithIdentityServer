@@ -63,7 +63,7 @@ public class AdminBootstrapperCharacterisationTests : IClassFixture<AdminWebFact
 
     [Theory]
     [InlineData(null, ValidPassword)]
-    [InlineData("missing-password@sales.local", null)]
+    [InlineData("missing-password@example.com", null)]
     [InlineData("   ", ValidPassword)]
     public async Task Should_CreateNothing_When_BootstrapSysAdminWithMissingCredentials(string? email, string? password)
     {
@@ -173,7 +173,7 @@ public class AdminBootstrapperCharacterisationTests : IClassFixture<AdminWebFact
             Task.FromResult(IdentityResult.Failed(new IdentityError { Description = "Role assignment failed." }));
     }
 
-    private static string UniqueEmail(string tag) => $"bootstrap-{tag}-{Guid.NewGuid():N}@sales.local";
+    private static string UniqueEmail(string tag) => $"bootstrap-{tag}-{Guid.NewGuid():N}@example.com";
 
     private static IConfiguration Configuration(params (string Key, string? Value)[] values) =>
         new ConfigurationBuilder()

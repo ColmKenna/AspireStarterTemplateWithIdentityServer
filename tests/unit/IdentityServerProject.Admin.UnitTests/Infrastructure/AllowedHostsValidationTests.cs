@@ -1,14 +1,14 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 
-namespace Sales.Api.UnitTests;
+namespace IdentityServerProject.Admin.UnitTests.Infrastructure;
 
 public sealed class AllowedHostsValidationTests
 {
     [Theory]
-    [InlineData("sales.example.com")]
-    [InlineData("sales.example.com;api.example.com")]
-    [InlineData(" sales.example.com ; api.example.com ")]
+    [InlineData("web.example.com")]
+    [InlineData("web.example.com;api.example.com")]
+    [InlineData(" web.example.com ; api.example.com ")]
     public void Validate_AcceptsExplicitHostLists(string allowedHosts)
     {
         Exception? exception = Record.Exception(() =>
@@ -24,8 +24,8 @@ public sealed class AllowedHostsValidationTests
     [InlineData(";;")]
     [InlineData("*")]
     [InlineData("*.example.com")]
-    [InlineData("sales.example.com;*")]
-    [InlineData("sales.example.com; *.example.com")]
+    [InlineData("web.example.com;*")]
+    [InlineData("web.example.com; *.example.com")]
     public void Validate_RejectsBlankOrWildcardValues(string? allowedHosts)
     {
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
@@ -83,7 +83,7 @@ public sealed class AllowedHostsValidationTests
     }
 
     [Theory]
-    [InlineData("Production", "sales.example.com")]
+    [InlineData("Production", "web.example.com")]
     [InlineData("Staging", "staging.example.com;api.staging.example.com")]
     public void ValidateAllowedHosts_AcceptsExplicitHostsOutsideDevelopmentAndTesting(
         string environmentName,

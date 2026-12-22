@@ -14,6 +14,7 @@ public sealed record UserAccountDetails(
     string? FullName,
     bool IsLockedOut,
     DateTimeOffset? LockoutEnd,
+    bool TwoFactorEnabled,
     IReadOnlyList<string> AssignedRoles,
     IReadOnlyList<string> AllRoles,
     IReadOnlyList<UserClaim> Claims);
@@ -83,6 +84,16 @@ public enum PasswordResetStatus
 
 public sealed record PasswordResetOutcome(PasswordResetStatus Status, string TargetName, string? ErrorMessage);
 
+public enum TwoFactorResetStatus
+{
+    Succeeded,
+    UserNotFound,
+    SelfActionBlocked,
+    ValidationFailed
+}
+
+public sealed record TwoFactorResetOutcome(TwoFactorResetStatus Status, string TargetName, string? ErrorMessage = null);
+
 public sealed record UserUnlockOutcome(UserUnlockResult Result, string TargetName);
 
 public sealed record UserCreateOutcome(UserCreateResult Result, AuditReasonCode ReasonCode);
@@ -146,6 +157,9 @@ public interface IIdentityUserAdministrationStore
         UserId userId, UserClaim claim, CancellationToken cancellationToken = default);
 
     Task<SecurityStampRotationOutcome> RotateSecurityStampAsync(
+        UserActionContext context, CancellationToken cancellationToken = default);
+
+    Task<TwoFactorResetOutcome> ResetTwoFactorAsync(
         UserActionContext context, CancellationToken cancellationToken = default);
 
     Task<PasswordResetOutcome> ResetPasswordAsync(

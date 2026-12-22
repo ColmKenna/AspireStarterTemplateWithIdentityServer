@@ -25,18 +25,13 @@ public class SeededIdentityResourceProtectionTests
         {
             var clients = new List<SeedClientSpec>
             {
-                new("razorclient", "Sales Razor Client", AbsoluteHttpUri.Create("https://localhost:5001"), "secret"),
-                new("blazorclient", "Sales Blazor Client", AbsoluteHttpUri.Create("https://localhost:5002"), "secret")
+                new("razorclient", "Example Razor Client", AbsoluteHttpUri.Create("https://localhost:5001"), "secret"),
+                new("blazorclient", "Example Blazor Client", AbsoluteHttpUri.Create("https://localhost:5002"), "secret")
             };
 
-            await SeedData.SeedAsync(
+            await SeedData.SeedClientsAndResourcesAsync(
                 sp.GetRequiredService<ConfigurationDbContext>(),
-                sp.GetRequiredService<UserManager<ApplicationUser>>(),
-                sp.GetRequiredService<RoleManager<IdentityRole>>(),
                 clients,
-                "admin@sales.local",
-                "Password123!",
-                "Password123!",
                 TokenLifetimes.Default);
         });
     }

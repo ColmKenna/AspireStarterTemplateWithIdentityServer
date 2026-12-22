@@ -144,9 +144,9 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
             var role = new IdentityRole($"DeleteRevoke-{tag}");
             Assert.True((await roleManager.CreateAsync(role)).Succeeded);
 
-            var member1 = new ApplicationUser { UserName = $"member1-{tag}", Email = $"m1-{tag}@sales.local" };
-            var member2 = new ApplicationUser { UserName = $"member2-{tag}", Email = $"m2-{tag}@sales.local" };
-            var unaffected = new ApplicationUser { UserName = $"other-{tag}", Email = $"o-{tag}@sales.local" };
+            var member1 = new ApplicationUser { UserName = $"member1-{tag}", Email = $"m1-{tag}@example.com" };
+            var member2 = new ApplicationUser { UserName = $"member2-{tag}", Email = $"m2-{tag}@example.com" };
+            var unaffected = new ApplicationUser { UserName = $"other-{tag}", Email = $"o-{tag}@example.com" };
             Assert.True((await userManager.CreateAsync(member1, "Password123!")).Succeeded);
             Assert.True((await userManager.CreateAsync(member2, "Password123!")).Succeeded);
             Assert.True((await userManager.CreateAsync(unaffected, "Password123!")).Succeeded);
@@ -248,8 +248,8 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
                     Id = $"fail-user-{i:D4}-{tag}",
                     UserName = $"failmember-{i}-{tag}",
                     NormalizedUserName = $"FAILMEMBER-{i}-{tag}",
-                    Email = $"fm-{i}-{tag}@sales.local",
-                    NormalizedEmail = $"FM-{i}-{tag}@SALES.LOCAL",
+                    Email = $"fm-{i}-{tag}@example.com",
+                    NormalizedEmail = $"FM-{i}-{tag}@EXAMPLE.COM",
                     SecurityStamp = securityStamp,
                     ConcurrencyStamp = concurrencyStamp
                 };
@@ -321,8 +321,8 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
                     Id = $"const-user-{i:D4}-{tag}",
                     UserName = $"constmember-{i}-{tag}",
                     NormalizedUserName = $"CONSTMEMBER-{i}-{tag}",
-                    Email = $"cm-{i}-{tag}@sales.local",
-                    NormalizedEmail = $"CM-{i}-{tag}@SALES.LOCAL",
+                    Email = $"cm-{i}-{tag}@example.com",
+                    NormalizedEmail = $"CM-{i}-{tag}@EXAMPLE.COM",
                     SecurityStamp = securityStamp,
                     ConcurrencyStamp = concurrencyStamp
                 };
@@ -394,8 +394,8 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
                     Id = $"chunk-user-{i:D4}-{tag}",
                     UserName = $"chunkmember-{i}-{tag}",
                     NormalizedUserName = $"CHUNKMEMBER-{i}-{tag}",
-                    Email = $"chunk-{i}-{tag}@sales.local",
-                    NormalizedEmail = $"CHUNK-{i}-{tag}@SALES.LOCAL",
+                    Email = $"chunk-{i}-{tag}@example.com",
+                    NormalizedEmail = $"CHUNK-{i}-{tag}@EXAMPLE.COM",
                     SecurityStamp = securityStamp,
                     ConcurrencyStamp = concurrencyStamp
                 };
@@ -411,8 +411,8 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
                 Id = $"chunk-unaffected-{tag}",
                 UserName = $"chunkunaffected-{tag}",
                 NormalizedUserName = $"CHUNKUNAFFECTED-{tag}",
-                Email = $"chunk-u-{tag}@sales.local",
-                NormalizedEmail = $"CHUNK-U-{tag}@SALES.LOCAL",
+                Email = $"chunk-u-{tag}@example.com",
+                NormalizedEmail = $"CHUNK-U-{tag}@EXAMPLE.COM",
                 SecurityStamp = unaffectedStampBefore,
                 ConcurrencyStamp = unaffectedConcurrencyBefore
             };
@@ -473,8 +473,8 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
             var role = new IdentityRole($"E2ERevoke-{tag}");
             Assert.True((await roleManager.CreateAsync(role)).Succeeded);
 
-            var member = new ApplicationUser { UserName = $"e2emember-{tag}", Email = $"e2e-{tag}@sales.local" };
-            var unaffected = new ApplicationUser { UserName = $"e2eother-{tag}", Email = $"e2eo-{tag}@sales.local" };
+            var member = new ApplicationUser { UserName = $"e2emember-{tag}", Email = $"e2e-{tag}@example.com" };
+            var unaffected = new ApplicationUser { UserName = $"e2eother-{tag}", Email = $"e2eo-{tag}@example.com" };
             Assert.True((await userManager.CreateAsync(member, "Password123!")).Succeeded);
             Assert.True((await userManager.CreateAsync(unaffected, "Password123!")).Succeeded);
             Assert.True((await userManager.AddToRoleAsync(member, role.Name!)).Succeeded);

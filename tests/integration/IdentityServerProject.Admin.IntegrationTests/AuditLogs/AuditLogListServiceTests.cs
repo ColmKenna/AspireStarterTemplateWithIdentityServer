@@ -29,7 +29,7 @@ public class AuditLogListServiceTests : IClassFixture<AdminWebFactory>
         DateTime? timestamp = null) => new()
     {
         ActorSubjectId = actorSubjectId,
-        ActorName = $"{actorSubjectId}@sales.local",
+        ActorName = $"{actorSubjectId}@example.com",
         TargetId = targetId,
         TargetName = targetId,
         Category = category,

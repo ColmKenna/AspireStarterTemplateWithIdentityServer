@@ -6,7 +6,7 @@ param (
 $ErrorActionPreference = "Stop"
 
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
-$projectPath = Join-Path $repositoryRoot "src/IdentityServerProject/IdentityServerProject.csproj"
+$identityProject = Join-Path $repositoryRoot "src/IdentityServerProject/IdentityServerProject.csproj"
 $resolvedOutputDir = [System.IO.Path]::GetFullPath((Join-Path $repositoryRoot $OutputDir))
 
 New-Item -ItemType Directory -Path $resolvedOutputDir -Force | Out-Null
@@ -23,18 +23,25 @@ function Invoke-DotNet {
 Invoke-DotNet -Arguments @("tool", "restore")
 
 $bundles = @(
-    @{ Context = "ApplicationDbContext"; Name = "identity" },
-    @{ Context = "ConfigurationDbContext"; Name = "configuration" },
-    @{ Context = "PersistedGrantDbContext"; Name = "operational" }
+    @{ Context = "ApplicationDbContext"; Name = "identity"; Project = $identityProject }
+    @{ Context = "ConfigurationDbContext"; Name = "configuration"; Project = $identityProject }
+    @{ Context = "PersistedGrantDbContext"; Name = "operational"; Project = $identityProject }
+    # samples:begin
+    @{ Context = "OrderingDbContext"; Name = "ordering"; Project = Join-Path $repositoryRoot "src/Sales.Api/Sales.Api.csproj" }
+    # samples:end
 )
+
+foreach ($project in $bundles.Project | Select-Object -Unique) {
+    Invoke-DotNet -Arguments @("restore", $project)
+}
 
 foreach ($bundle in $bundles) {
     $artifactName = if ($IsWindows) { "$($bundle.Name).exe" } else { $bundle.Name }
     $artifactPath = Join-Path $resolvedOutputDir $artifactName
     $arguments = @(
         "ef", "migrations", "bundle",
-        "--project", $projectPath,
-        "--startup-project", $projectPath,
+        "--project", $bundle.Project,
+        "--startup-project", $bundle.Project,
         "--context", $bundle.Context,
         "--configuration", "Release",
         "--output", $artifactPath,
@@ -53,4 +60,4 @@ foreach ($bundle in $bundles) {
     }
 }
 
-Write-Host "All three migration bundles were created in $resolvedOutputDir."
+Write-Host "All $($bundles.Count) migration bundles were created in $resolvedOutputDir."

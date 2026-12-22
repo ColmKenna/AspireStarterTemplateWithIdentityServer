@@ -56,6 +56,42 @@ public sealed partial class UserDetailsService
         return PasswordResetResult.Succeeded(warningMessage);
     }
 
+    public Task<TwoFactorResetResult> ResetTwoFactorAsync(UserActionContext context,
+        CancellationToken cancellationToken = default) =>
+        _audit.ExecuteAuditedAsync(
+            AuditAction.ResetTwoFactor,
+            context.Target.Value,
+            context.Target.Value,
+            () => ResetTwoFactorCoreAsync(context, cancellationToken),
+            cancellationToken);
+
+    private async Task<TwoFactorResetResult> ResetTwoFactorCoreAsync(UserActionContext context,
+        CancellationToken cancellationToken)
+    {
+        UserId userId = context.Target;
+        TwoFactorResetOutcome outcome = await _store.ResetTwoFactorAsync(context, cancellationToken);
+        switch (outcome.Status)
+        {
+            case TwoFactorResetStatus.UserNotFound:
+                return await _audit.AuditDeniedAsync(AuditAction.ResetTwoFactor, AuditReasonCode.NotFound, userId,
+                    outcome.TargetName, "User not found.", TwoFactorResetResult.Failed("User not found."), cancellationToken);
+
+            case TwoFactorResetStatus.SelfActionBlocked:
+                const string message = "Turn off your own two-factor sign-in on your account page.";
+                return await _audit.AuditDeniedAsync(AuditAction.ResetTwoFactor, AuditReasonCode.SelfAction, userId,
+                    outcome.TargetName, message, TwoFactorResetResult.Failed(message), cancellationToken);
+
+            case TwoFactorResetStatus.ValidationFailed:
+                return await _audit.AuditDeniedAsync(AuditAction.ResetTwoFactor, AuditReasonCode.ValidationFailed, userId,
+                    outcome.TargetName, outcome.ErrorMessage!, TwoFactorResetResult.Failed(outcome.ErrorMessage!), cancellationToken);
+        }
+
+        await _audit.AuditSucceededAsync(
+            AuditAction.ResetTwoFactor, userId, outcome.TargetName,
+            "Two-factor sign-in was turned off by administrator", cancellationToken);
+        return TwoFactorResetResult.Succeeded();
+    }
+
     public Task<UserSuspendResult> SuspendUserAsync(UserActionContext context,
         CancellationToken cancellationToken = default) =>
         _audit.ExecuteAuditedAsync(

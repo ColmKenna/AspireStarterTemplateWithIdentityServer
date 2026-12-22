@@ -6,17 +6,7 @@
 
 <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Welcome back", "Sign in to your account to continue")'/>
 
-@if (!string.IsNullOrEmpty(Model.ErrorMessage))
-{
-    <div class="alert alert-error auth-error" role="alert">
-        <svg class="auth-error-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="10"/>
-            <line x1="12" y1="8" x2="12" y2="12"/>
-            <line x1="12" y1="16" x2="12.01" y2="16"/>
-        </svg>
-        <span>@Model.ErrorMessage</span>
-    </div>
-}
+<partial name="_AuthError" model="Model.ErrorMessage"/>
 
 <form method="post" asp-route-returnUrl="@Model.ReturnUrl" class="auth-form" novalidate>
     <partial name="_RequiredFieldsLegend" />
@@ -53,6 +43,27 @@
         </svg>
     </button>
 </form>
+
+@if (Model.ExternalProviders.Count > 0)
+{
+    <form method="post" asp-page="./ExternalLogin" asp-route-returnUrl="@Model.ReturnUrl" class="auth-form auth-alternative">
+        <partial name="_ExternalProviderButtons" model="Model.ExternalProviders"/>
+    </form>
+}
+
+@if (Model.AllowPasswordReset || Model.AllowRegistration)
+{
+    <div class="auth-links">
+        @if (Model.AllowPasswordReset)
+        {
+            <a asp-page="./ForgotPassword">Forgot your password?</a>
+        }
+        @if (Model.AllowRegistration)
+        {
+            <a asp-page="./Register" asp-route-returnUrl="@Model.ReturnUrl">Create an account</a>
+        }
+    </div>
+}
 
 <div class="auth-card-footer">
     <span class="auth-footer-text">Protected by IdentityServer authentication</span>

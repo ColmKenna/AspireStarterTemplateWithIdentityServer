@@ -42,7 +42,7 @@ public sealed class SecurityStampValidatorSqlServerTests
     public async Task Should_ExecuteSingleScalarReadWithoutSetCookie_When_MultiRoleSessionWithSteadyStateRequests()
     {
         string tag = Guid.NewGuid().ToString("N");
-        string email = $"multirole-{tag}@sales.local";
+        string email = $"multirole-{tag}@example.com";
         const string password = "Password123!";
         string[] extraRoles = [$"RoleA-{tag}", $"RoleB-{tag}", $"RoleC-{tag}", $"RoleD-{tag}"];
 
@@ -117,7 +117,7 @@ public sealed class SecurityStampValidatorSqlServerTests
     {
         string tag = Guid.NewGuid().ToString("N");
         string newRole = $"AddedRole-{tag}";
-        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"add-role-{tag}@sales.local");
+        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"add-role-{tag}@example.com");
         using (client)
         {
             await _factory.RunInScopeAsync(async services =>
@@ -139,7 +139,7 @@ public sealed class SecurityStampValidatorSqlServerTests
     {
         string tag = Guid.NewGuid().ToString("N");
         string extraRole = $"RemovableRole-{tag}";
-        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"remove-role-{tag}@sales.local", extraRole);
+        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"remove-role-{tag}@example.com", extraRole);
         using (client)
         {
             await _factory.RunInScopeAsync(async services =>
@@ -157,7 +157,7 @@ public sealed class SecurityStampValidatorSqlServerTests
     public async Task Should_ImmediatelyRejectPreviousCookie_When_AddClaim()
     {
         string tag = Guid.NewGuid().ToString("N");
-        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"add-claim-{tag}@sales.local");
+        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"add-claim-{tag}@example.com");
         using (client)
         {
             await _factory.RunInScopeAsync(async services =>
@@ -177,7 +177,7 @@ public sealed class SecurityStampValidatorSqlServerTests
     public async Task Should_ImmediatelyRejectPreviousCookie_When_RemoveClaim()
     {
         string tag = Guid.NewGuid().ToString("N");
-        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"remove-claim-{tag}@sales.local");
+        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"remove-claim-{tag}@example.com");
         using (client)
         {
             await _factory.RunInScopeAsync(async services =>
@@ -191,7 +191,7 @@ public sealed class SecurityStampValidatorSqlServerTests
 
             // Re-sign in with the new security stamp after AddClaimAsync, then test RemoveClaimAsync.
             using HttpClient freshClient = _factory.CreateHttpsClient();
-            await SignInAsync(freshClient, $"remove-claim-{tag}@sales.local", "Password123!");
+            await SignInAsync(freshClient, $"remove-claim-{tag}@example.com", "Password123!");
             Assert.Equal(HttpStatusCode.OK, (await freshClient.GetAsync("/Admin/Clients")).StatusCode);
 
             await _factory.RunInScopeAsync(async services =>
@@ -211,7 +211,7 @@ public sealed class SecurityStampValidatorSqlServerTests
     public async Task Should_ImmediatelyRejectPreviousCookie_When_ResetPassword()
     {
         string tag = Guid.NewGuid().ToString("N");
-        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"reset-pwd-{tag}@sales.local");
+        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"reset-pwd-{tag}@example.com");
         using (client)
         {
             await _factory.RunInScopeAsync(async services =>
@@ -231,7 +231,7 @@ public sealed class SecurityStampValidatorSqlServerTests
     public async Task Should_ImmediatelyRejectPreviousCookie_When_DeleteUser()
     {
         string tag = Guid.NewGuid().ToString("N");
-        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"delete-user-{tag}@sales.local");
+        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"delete-user-{tag}@example.com");
         using (client)
         {
             await _factory.RunInScopeAsync(async services =>
@@ -250,7 +250,7 @@ public sealed class SecurityStampValidatorSqlServerTests
     public async Task Should_ImmediatelyRejectPreviousCookie_When_RotateSecurityStamp()
     {
         string tag = Guid.NewGuid().ToString("N");
-        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"rotate-stamp-{tag}@sales.local");
+        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"rotate-stamp-{tag}@example.com");
         using (client)
         {
             await _factory.RunInScopeAsync(async services =>
@@ -271,7 +271,7 @@ public sealed class SecurityStampValidatorSqlServerTests
         string tag = Guid.NewGuid().ToString("N");
         string extraRole = $"SqlServerDeleteRole-{tag}";
         (string signedInUserId, HttpClient client) =
-            await CreateSignedInAdminAsync($"delete-role-sql-{tag}@sales.local", extraRole);
+            await CreateSignedInAdminAsync($"delete-role-sql-{tag}@example.com", extraRole);
 
         using (client)
         {
@@ -296,14 +296,14 @@ public sealed class SecurityStampValidatorSqlServerTests
 
                 var secondMember = new ApplicationUser
                 {
-                    UserName = $"delete-role-member2-{tag}@sales.local",
-                    Email = $"delete-role-member2-{tag}@sales.local",
+                    UserName = $"delete-role-member2-{tag}@example.com",
+                    Email = $"delete-role-member2-{tag}@example.com",
                     EmailConfirmed = true
                 };
                 var unaffected = new ApplicationUser
                 {
-                    UserName = $"delete-role-other-{tag}@sales.local",
-                    Email = $"delete-role-other-{tag}@sales.local",
+                    UserName = $"delete-role-other-{tag}@example.com",
+                    Email = $"delete-role-other-{tag}@example.com",
                     EmailConfirmed = true
                 };
                 Assert.True((await userManager.CreateAsync(secondMember, "Password123!")).Succeeded);

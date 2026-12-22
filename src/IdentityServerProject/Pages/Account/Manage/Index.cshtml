@@ -1,0 +1,70 @@
+@page
+@using Microsoft.AspNetCore.Identity
+@model IndexModel
+@{
+    ViewData["Title"] = "Your account";
+}
+
+<partial name="_AuthCardHeader" model='new AuthCardHeaderModel("YOUR ACCOUNT", "Your account", Model.UserName)'/>
+<partial name="_AuthError" model="Model.ErrorMessage"/>
+@if (!string.IsNullOrEmpty(Model.StatusMessage))
+{
+    <p role="status">@Model.StatusMessage</p>
+}
+
+<section class="account-section" aria-labelledby="two-factor-heading">
+    <h2 id="two-factor-heading">Two-factor sign-in</h2>
+    @if (Model.RecoveryCodes.Count > 0)
+    {
+        <partial name="_RecoveryCodes" model="Model.RecoveryCodes"/>
+    }
+    @if (Model.TwoFactorEnabled)
+    {
+        <p>On. You have @Model.RecoveryCodesLeft recovery @(Model.RecoveryCodesLeft == 1 ? "code" : "codes") left.</p>
+        <form method="post" class="auth-form" novalidate>
+            <div class="form-field">
+                <label asp-for="Code" class="form-label">Code from your app, or a recovery code</label>
+                <input asp-for="Code" class="form-control" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" aria-required="true"/>
+            </div>
+            <button type="submit" asp-page-handler="NewRecoveryCodes" class="btn-secondary auth-submit-btn">Get new recovery codes</button>
+            <button type="submit" asp-page-handler="DisableTwoFactor" class="btn-secondary auth-submit-btn">Turn off two-factor sign-in</button>
+        </form>
+    }
+    else
+    {
+        <p>Off. Turn it on to ask for a code from your phone as well as your password.</p>
+        <a asp-page="./EnableAuthenticator" class="btn-primary auth-submit-btn">Turn on two-factor sign-in</a>
+    }
+</section>
+
+@if (Model.Logins.Count > 0 || Model.OtherProviders.Count > 0)
+{
+    <section class="account-section" aria-labelledby="external-heading">
+        <h2 id="external-heading">Other ways to sign in</h2>
+        @foreach (UserLoginInfo login in Model.Logins)
+        {
+            <form method="post" asp-page-handler="RemoveLogin" class="account-login">
+                <span>@login.ProviderDisplayName</span>
+                <input type="hidden" name="provider" value="@login.LoginProvider"/>
+                <input type="hidden" name="key" value="@login.ProviderKey"/>
+                @if (Model.CanRemoveLogin)
+                {
+                    <button type="submit" class="btn-secondary">Remove <span class="visually-hidden">@login.ProviderDisplayName</span></button>
+                }
+            </form>
+        }
+        @if (Model.OtherProviders.Count > 0)
+        {
+            <form method="post" asp-page-handler="LinkLogin" class="auth-form">
+                @foreach (var provider in Model.OtherProviders)
+                {
+                    <button type="submit" name="provider" value="@provider.Name" class="btn-secondary auth-submit-btn">Link @provider.DisplayName</button>
+                }
+            </form>
+        }
+    </section>
+}
+
+<form method="post" asp-page="/Account/Logout" class="auth-links">
+    <button type="submit" class="btn-secondary">Sign out</button>
+</form>
