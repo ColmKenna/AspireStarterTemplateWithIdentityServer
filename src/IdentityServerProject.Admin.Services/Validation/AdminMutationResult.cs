@@ -29,9 +29,6 @@ public sealed record AdminMutationResult(
     public static AdminMutationResult DeniedResult(string field, string message) =>
         new(AdminMutationStatus.Denied, new ValidationErrorDictionary().AddError(field, message));
 
-    public static AdminMutationResult ValidationFailure(IReadOnlyDictionary<string, string[]> errors) =>
-        new(AdminMutationStatus.ValidationFailed, errors);
-
     public static AdminMutationResult ValidationFailure(ValidationErrorDictionary errors) =>
         new(AdminMutationStatus.ValidationFailed, errors);
 

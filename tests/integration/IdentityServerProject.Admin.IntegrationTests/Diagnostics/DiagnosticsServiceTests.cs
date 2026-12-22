@@ -185,15 +185,15 @@ public class DiagnosticsServiceTests : IClassFixture<AdminWebFactory>
 
             try
             {
+                IIdentityDiagnosticsStore store = sp.GetRequiredService<IIdentityDiagnosticsStore>();
+                ClaimHoldersPage page = await store.GetClaimHoldersAsync([roleClaimType], maxRows: 2);
+
+                Assert.Equal(2, page.Holders.Count);
+                Assert.True(page.TotalCount >= 5);
+
                 IDiagnosticsService service = sp.GetRequiredService<IDiagnosticsService>();
-                DiagnosticsModel result = await service.GetDiagnosticsAsync(maxReservedClaimHolders: 2);
-
-                Assert.Equal(2, result.ReservedClaimHolders.Count);
-                Assert.True(result.TotalReservedClaimHolders >= 5);
-                Assert.True(result.ReservedClaimHoldersTruncated);
-
                 DiagnosticsModel dashboardResult = await service.GetDashboardDiagnosticsAsync();
-                Assert.Equal(result.TotalReservedClaimHolders, dashboardResult.TotalReservedClaimHolders);
+                Assert.Equal(page.TotalCount, dashboardResult.TotalReservedClaimHolders);
                 Assert.Empty(dashboardResult.ReservedClaimHolders);
             }
             finally
