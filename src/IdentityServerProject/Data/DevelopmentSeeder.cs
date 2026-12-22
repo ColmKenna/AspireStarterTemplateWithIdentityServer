@@ -1,4 +1,6 @@
 using Duende.IdentityServer.EntityFramework.DbContexts;
+using IdentityServerProject.Configuration;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace IdentityServerProject.Data;
@@ -37,4 +39,38 @@ public static class DevelopmentSeeder
 
         await seed();
     }
+
+    public static Task SeedDevelopmentDataAsync(
+        IHostEnvironment environment,
+        IServiceProvider services,
+        IConfiguration configuration) =>
+        SeedIfDevelopmentAsync(environment, async () =>
+        {
+            using IServiceScope scope = services.CreateScope();
+            IServiceProvider scopedServices = scope.ServiceProvider;
+
+            UserManager<ApplicationUser> userManager = scopedServices.GetRequiredService<UserManager<ApplicationUser>>();
+            RoleManager<IdentityRole> roleManager = scopedServices.GetRequiredService<RoleManager<IdentityRole>>();
+
+            // All seed credentials are development-only values now that runtime admin bootstrapping
+            // is decoupled into --bootstrap-admin. They are demanded when this seed runs, not on every start.
+            await SeedData.SeedSysAdminAsync(
+                userManager,
+                roleManager,
+                configuration.Required("Seed:SysAdminEmail"),
+                configuration.Required("Seed:SysAdminPassword"));
+
+            if (!string.IsNullOrWhiteSpace(configuration["Seed:TestUserPassword"]))
+                await SeedData.SeedTestUserAsync(
+                    userManager,
+                    configuration.Required("Seed:TestUserEmail"),
+                    configuration.Required("Seed:TestUserPassword"));
+
+            IReadOnlyList<SeedClientSpec> seedClients = SeedClientSpec.FromConfiguration(configuration);
+            if (seedClients.Count > 0)
+                await SeedData.SeedClientsAndResourcesAsync(
+                    scopedServices.GetRequiredService<ConfigurationDbContext>(),
+                    seedClients,
+                    TokenLifetimes.FromConfiguration(configuration));
+        });
 }
