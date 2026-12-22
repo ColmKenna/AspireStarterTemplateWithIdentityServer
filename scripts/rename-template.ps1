@@ -86,7 +86,7 @@ $TemplatePattern = @(
     '(?<package>(?<![A-Za-z0-9])sales(?=[-.]))'
 ) -join '|'
 # Test fixtures here use 'sales' as arbitrary scope and client data, not as this product's name.
-$FixturePattern = '^(tests[\\/](unit|integration)[\\/]IdentityServerProject\.Admin\.|src[\\/]IdentityServerProject[\\/]tests[\\/]|docs[\\/])'
+$FixturePattern = '^(tests[\\/](unit|integration)[\\/]IdentityServerProject\.Admin\.|src[\\/]IdentityServerProject[\\/]tests[\\/])'
 $DefaultHttpsPort = 7201
 # The identity server's URL, its AppHost endpoint, and the port list in test-first-run.ps1.
 # Never the bare number, which also turns up inside hashes and lockfiles.

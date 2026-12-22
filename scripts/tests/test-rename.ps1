@@ -100,14 +100,14 @@ function Invoke-RemoveSamples {
 }
 
 # Every remaining use of the sample's name, except the scripts that have to spell it and the
-# fixtures and historical documents that rename-template.ps1 leaves alone.
+# fixtures that rename-template.ps1 leaves alone.
 function Get-SampleNameReferences {
     param([string]$Root)
     @(Get-ChildItem -LiteralPath $Root -Recurse -File -Force |
         Where-Object {
             $relative = [IO.Path]::GetRelativePath($Root, $_.FullName).Replace('\', '/')
             $_.Name -notin @('rename-template.ps1', 'remove-samples.ps1', 'test-rename.ps1') -and
-            $relative -notmatch '(^|/)(bin|obj|node_modules)/|^docs/|^tests/(unit|integration)/[^/]+\.Admin\.|^src/[^/]+/tests/'
+            $relative -notmatch '(^|/)(bin|obj|node_modules)/|^tests/(unit|integration)/[^/]+\.Admin\.|^src/[^/]+/tests/'
         } |
         Select-String -Pattern 'Sales' |
         ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
