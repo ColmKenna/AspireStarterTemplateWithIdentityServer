@@ -10,13 +10,16 @@ namespace IdentityServerProject.Services.Apis;
 public sealed partial class ApiResourceEditorService
 {
     public Task<AdminMutationResult> AttachScopeAsync(ScopeName name, ScopeName scopeName,
-        CancellationToken cancellationToken = default) =>
-        _audit.ExecuteAuditedAsync(
+        CancellationToken cancellationToken = default)
+    {
+        string resourceName = TrimOrEmpty(name.Value);
+        return _audit.ExecuteAuditedAsync(
             AuditAction.AttachScope,
-            name.Value,
-            name.Value,
-            () => AttachScopeCoreAsync(name.Value, scopeName, cancellationToken),
+            resourceName,
+            resourceName,
+            () => AttachScopeCoreAsync(resourceName, scopeName, cancellationToken),
             cancellationToken);
+    }
 
     private async Task<AdminMutationResult> AttachScopeCoreAsync(string name, ScopeName scopeName,
         CancellationToken cancellationToken = default)
@@ -53,35 +56,30 @@ public sealed partial class ApiResourceEditorService
         if (entity.Scopes.Any(s => s.Scope == scopeNameStr))
             return AdminMutationResult.Success();
 
-        try
-        {
-            entity.Scopes.Add(new ApiResourceScope { Scope = scopeNameStr });
-            await _configurationDbContext.SaveChangesAsync(cancellationToken);
+        entity.Scopes.Add(new ApiResourceScope { Scope = scopeNameStr });
+        await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
-            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+        await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _audit.AuditSucceededAsync(
-                AuditAction.AttachScope, name, name,
-                $"Attached scope '{scopeNameStr}' to API Resource", cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.AttachScope, name, name, ex, cancellationToken);
-            throw;
-        }
+        await _audit.AuditSucceededAsync(
+            AuditAction.AttachScope, name, name,
+            $"Attached scope '{scopeNameStr}' to API Resource", cancellationToken);
 
         return AdminMutationResult.Success();
     }
 
     public Task<AdminMutationResult> CreateScopeAsync(
         CreateApiResourceScopeCommand command,
-        CancellationToken cancellationToken = default) =>
-        _audit.ExecuteAuditedAsync(
+        CancellationToken cancellationToken = default)
+    {
+        string resourceName = TrimOrEmpty(command?.ResourceName.Value);
+        return _audit.ExecuteAuditedAsync(
             AuditAction.CreateScope,
-            command?.ResourceName.Value ?? string.Empty,
-            command?.ResourceName.Value ?? string.Empty,
+            resourceName,
+            resourceName,
             () => CreateScopeCoreAsync(command!, cancellationToken),
             cancellationToken);
+    }
 
     private async Task<AdminMutationResult> CreateScopeCoreAsync(CreateApiResourceScopeCommand command,
         CancellationToken cancellationToken = default)
@@ -125,13 +123,16 @@ public sealed partial class ApiResourceEditorService
     }
 
     public Task<AdminMutationResult> DetachScopeAsync(ScopeName name, ScopeName scopeName,
-        CancellationToken cancellationToken = default) =>
-        _audit.ExecuteAuditedAsync(
+        CancellationToken cancellationToken = default)
+    {
+        string resourceName = TrimOrEmpty(name.Value);
+        return _audit.ExecuteAuditedAsync(
             AuditAction.DetachScope,
-            name.Value,
-            name.Value,
-            () => DetachScopeCoreAsync(name.Value, scopeName, cancellationToken),
+            resourceName,
+            resourceName,
+            () => DetachScopeCoreAsync(resourceName, scopeName, cancellationToken),
             cancellationToken);
+    }
 
     private async Task<AdminMutationResult> DetachScopeCoreAsync(string name, ScopeName scopeName,
         CancellationToken cancellationToken = default)
@@ -148,24 +149,16 @@ public sealed partial class ApiResourceEditorService
                 AdminMutationResult.NotFoundResult(),
                 cancellationToken);
 
-        try
-        {
-            entity.Scopes.Remove(scope);
-            await _configurationDbContext.SaveChangesAsync(cancellationToken);
+        entity.Scopes.Remove(scope);
+        await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
-            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+        await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _audit.AuditSucceededAsync(
-                AuditAction.DetachScope, name, name,
-                $"Detached scope '{scopeNameStr}' from API Resource", cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.DetachScope, name, name,
+            $"Detached scope '{scopeNameStr}' from API Resource", cancellationToken);
 
-            return AdminMutationResult.Success();
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.DetachScope, name, name, ex, cancellationToken);
-            throw;
-        }
+        return AdminMutationResult.Success();
     }
 
     private async Task<AdminMutationResult> PersistCreatedScopeAsync(
@@ -202,10 +195,9 @@ public sealed partial class ApiResourceEditorService
                 resourceName, resourceName, conflictMessage, cancellationToken);
             return AdminMutationResult.ConflictResult("CreateScope.ScopeName", conflictMessage);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             await transaction.RollbackAsync(cancellationToken);
-            await _audit.AuditFailedAsync(AuditAction.CreateScope, resourceName, resourceName, ex, cancellationToken);
             throw;
         }
     }

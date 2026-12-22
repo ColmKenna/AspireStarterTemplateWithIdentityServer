@@ -65,11 +65,6 @@ public sealed class IdentityResourceListService(
         };
     }
 
-    private readonly record struct DeleteIdentityResourceAttempt(
-        IdentityResourceDeleteResult Outcome,
-        AuditReasonCode DeniedReason,
-        string? DeniedDetails);
-
     public async Task<IdentityResourceDeleteResult> DeleteIdentityResourceAsync(string name,
         CancellationToken cancellationToken = default)
     {
@@ -83,59 +78,26 @@ public sealed class IdentityResourceListService(
                 IdentityResourceDeleteResult.Blocked,
                 cancellationToken);
 
-        string targetName = name;
-        try
-        {
-            DeleteIdentityResourceAttempt attempt = await _configurationDbContext.ExecuteSerializableAsync(async ct =>
-            {
-                IdentityResource? resource = await _configurationDbContext.IdentityResources
+        return await ScopeResourceWorkflowHelper.DeleteScopedResourceAsync(
+            _configurationDbContext,
+            _scopeUsageService,
+            _cacheInvalidator,
+            _audit,
+            name,
+            new ScopedResourceDeleteBehavior<IdentityResource, IdentityResourceDeleteResult>(
+                "Identity Resource",
+                IdentityResourceDeleteResult.Deleted,
+                IdentityResourceDeleteResult.NotFound,
+                IdentityResourceDeleteResult.Blocked,
+                ct => _configurationDbContext.IdentityResources
                     .Include(r => r.UserClaims)
-                    .FirstOrDefaultAsync(r => r.Name == name, ct);
-
-                if (resource is null)
-                {
-                    targetName = name;
-                    return TransactionOutcome.Rollback(new DeleteIdentityResourceAttempt(
-                        IdentityResourceDeleteResult.NotFound, AuditReasonCode.NotFound,
-                        $"Identity Resource '{name}' was not found."));
-                }
-
-                targetName = resource.DisplayName ?? name;
-
-                if (resource.NonEditable)
-                    return TransactionOutcome.Rollback(new DeleteIdentityResourceAttempt(
-                        IdentityResourceDeleteResult.Blocked, AuditReasonCode.ProtectedResource,
-                        $"Identity Resource '{name}' is not editable."));
-
-                ScopeUsageCounts referenceCounts = await _scopeUsageService.GetClientReferenceCountsAsync(
-                    ScopeSet.FromStrings([name]), ct);
-                if (referenceCounts[ScopeName.Create(name)] > 0)
-                    return TransactionOutcome.Rollback(new DeleteIdentityResourceAttempt(
-                        IdentityResourceDeleteResult.Blocked, AuditReasonCode.ReferencedResource,
-                        $"Identity Resource '{name}' is referenced by one or more clients."));
-
-                _configurationDbContext.IdentityResources.Remove(resource);
-                return TransactionOutcome.Commit(new DeleteIdentityResourceAttempt(
-                    IdentityResourceDeleteResult.Deleted, AuditReasonCode.Succeeded, null));
-            }, cancellationToken);
-
-            if (attempt.Outcome != IdentityResourceDeleteResult.Deleted)
-                return await _audit.AuditDeniedAsync(
-                    AuditAction.Delete, attempt.DeniedReason, name, targetName,
-                    attempt.DeniedDetails, attempt.Outcome, cancellationToken);
-
-            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
-
-            await _audit.AuditSucceededAsync(
-                AuditAction.Delete, name, targetName,
-                $"Deleted Identity Resource '{name}'", cancellationToken);
-            return IdentityResourceDeleteResult.Deleted;
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.Delete, name, targetName, ex, cancellationToken);
-            throw;
-        }
+                    .FirstOrDefaultAsync(r => r.Name == name, ct),
+                resource => resource.DisplayName,
+                resource => _configurationDbContext.IdentityResources.Remove(resource),
+                resource => resource.NonEditable
+                    ? (AuditReasonCode.ProtectedResource, $"Identity Resource '{name}' is not editable.")
+                    : null),
+            cancellationToken);
     }
 
     private static IQueryable<IdentityResource> ApplyFilter(IQueryable<IdentityResource> query, string? filter)

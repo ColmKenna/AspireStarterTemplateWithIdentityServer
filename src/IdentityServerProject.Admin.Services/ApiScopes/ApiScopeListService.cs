@@ -58,62 +58,24 @@ public sealed class ApiScopeListService(
         };
     }
 
-    private readonly record struct DeleteApiScopeAttempt(
-        ApiScopeDeleteResult Outcome,
-        AuditReasonCode DeniedReason,
-        string? DeniedDetails);
-
-    public async Task<ApiScopeDeleteResult> DeleteApiScopeAsync(string name,
-        CancellationToken cancellationToken = default)
-    {
-        string targetName = name;
-        try
-        {
-            DeleteApiScopeAttempt attempt = await _configurationDbContext.ExecuteSerializableAsync(async ct =>
-            {
-                ApiScope? scope = await _configurationDbContext.ApiScopes
-                    .FirstOrDefaultAsync(s => s.Name == name, ct);
-
-                if (scope is null)
-                {
-                    targetName = name;
-                    return TransactionOutcome.Rollback(new DeleteApiScopeAttempt(
-                        ApiScopeDeleteResult.NotFound, AuditReasonCode.NotFound,
-                        $"API Scope '{name}' was not found."));
-                }
-
-                targetName = scope.DisplayName ?? name;
-
-                ScopeUsageCounts referenceCounts = await _scopeUsageService.GetClientReferenceCountsAsync(
-                    ScopeSet.FromStrings([name]), ct);
-                if (referenceCounts[ScopeName.Create(name)] > 0)
-                    return TransactionOutcome.Rollback(new DeleteApiScopeAttempt(
-                        ApiScopeDeleteResult.Blocked, AuditReasonCode.ReferencedResource,
-                        $"API Scope '{name}' is referenced by one or more clients."));
-
-                _configurationDbContext.ApiScopes.Remove(scope);
-                return TransactionOutcome.Commit(new DeleteApiScopeAttempt(
-                    ApiScopeDeleteResult.Deleted, AuditReasonCode.Succeeded, null));
-            }, cancellationToken);
-
-            if (attempt.Outcome != ApiScopeDeleteResult.Deleted)
-                return await _audit.AuditDeniedAsync(
-                    AuditAction.Delete, attempt.DeniedReason, name, targetName,
-                    attempt.DeniedDetails, attempt.Outcome, cancellationToken);
-
-            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
-
-            await _audit.AuditSucceededAsync(
-                AuditAction.Delete, name, targetName,
-                $"Deleted API Scope '{name}'", cancellationToken);
-            return ApiScopeDeleteResult.Deleted;
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.Delete, name, targetName, ex, cancellationToken);
-            throw;
-        }
-    }
+    public Task<ApiScopeDeleteResult> DeleteApiScopeAsync(string name,
+        CancellationToken cancellationToken = default) =>
+        ScopeResourceWorkflowHelper.DeleteScopedResourceAsync(
+            _configurationDbContext,
+            _scopeUsageService,
+            _cacheInvalidator,
+            _audit,
+            name,
+            new ScopedResourceDeleteBehavior<ApiScope, ApiScopeDeleteResult>(
+                "API Scope",
+                ApiScopeDeleteResult.Deleted,
+                ApiScopeDeleteResult.NotFound,
+                ApiScopeDeleteResult.Blocked,
+                ct => _configurationDbContext.ApiScopes
+                    .FirstOrDefaultAsync(s => s.Name == name, ct),
+                scope => scope.DisplayName,
+                scope => _configurationDbContext.ApiScopes.Remove(scope)),
+            cancellationToken);
 
     private static IQueryable<ApiScope> ApplyFilter(IQueryable<ApiScope> query, string? filter)
     {

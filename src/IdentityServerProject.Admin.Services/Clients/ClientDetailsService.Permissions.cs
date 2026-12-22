@@ -54,13 +54,16 @@ public sealed partial class ClientDetailsService
     }
 
     public Task<AdminMutationResult> UpdateClientPermissionsAsync(ClientId clientId, ScopeSet allowedScopes,
-        CancellationToken cancellationToken = default) =>
-        _audit.ExecuteAuditedAsync(
+        CancellationToken cancellationToken = default)
+    {
+        string normalizedClientId = clientId.Value?.Trim() ?? string.Empty;
+        return _audit.ExecuteAuditedAsync(
             AuditAction.UpdatePermissions,
-            clientId.Value,
-            clientId.Value,
-            () => UpdateClientPermissionsCoreAsync(clientId.Value, allowedScopes ?? ScopeSet.Empty, cancellationToken),
+            normalizedClientId,
+            normalizedClientId,
+            () => UpdateClientPermissionsCoreAsync(normalizedClientId, allowedScopes ?? ScopeSet.Empty, cancellationToken),
             cancellationToken);
+    }
 
     private readonly record struct PermissionsUpdateAttempt(AdminMutationResult Outcome, string TargetName);
 
@@ -76,18 +79,9 @@ public sealed partial class ClientDetailsService
                 inputFailure,
                 cancellationToken);
 
-        PermissionsUpdateAttempt attempt;
-        try
-        {
-            attempt = await _configurationDbContext.ExecuteSerializableAsync(
-                ct => TryUpdateClientPermissionsAsync(clientId, requestedScopes, ct),
-                cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.UpdatePermissions, clientId, clientId, ex, cancellationToken);
-            throw;
-        }
+        PermissionsUpdateAttempt attempt = await _configurationDbContext.ExecuteSerializableAsync(
+            ct => TryUpdateClientPermissionsAsync(clientId, requestedScopes, ct),
+            cancellationToken);
 
         if (!attempt.Outcome.Succeeded)
         {

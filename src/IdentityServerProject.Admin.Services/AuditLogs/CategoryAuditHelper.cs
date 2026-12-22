@@ -68,6 +68,16 @@ internal readonly struct CategoryAuditHelper(IAuditWriter auditWriter, AuditCate
         }
     }
 
+    public Task AuditFailedAsync(
+        AuditAction action,
+        string? targetId,
+        string? targetName,
+        string? details,
+        CancellationToken cancellationToken)
+        => _auditWriter.WriteAsync(new AdminAuditEvent(
+            _category, action, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
+            targetId, targetName, Details: details), cancellationToken);
+
     public async Task AuditFailedAsync(
         AuditAction action,
         string? targetId,
@@ -84,8 +94,7 @@ internal readonly struct CategoryAuditHelper(IAuditWriter auditWriter, AuditCate
             return;
 
         ex.Data[marker] = true;
-        await _auditWriter.WriteAsync(new AdminAuditEvent(
-            _category, action, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
-            targetId, targetName, Details: $"Unexpected error ({ex.GetType().Name})"), cancellationToken);
+        await AuditFailedAsync(action, targetId, targetName,
+            $"Unexpected error ({ex.GetType().Name})", cancellationToken);
     }
 }

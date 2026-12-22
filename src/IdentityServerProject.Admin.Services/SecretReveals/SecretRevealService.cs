@@ -17,7 +17,6 @@ public sealed class SecretRevealService : ISecretRevealService
     private const int HandleGenerationAttempts = 3;
     internal static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
     private readonly CategoryAuditHelper _audit;
-    private readonly IAuditWriter _auditWriter;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ILogger<SecretRevealService> _logger;
     private readonly IDataProtector _protector;
@@ -37,7 +36,6 @@ public sealed class SecretRevealService : ISecretRevealService
         _protector = dataProtectionProvider.CreateProtector(ProtectorPurpose);
         _httpContextAccessor = httpContextAccessor;
         _timeProvider = timeProvider;
-        _auditWriter = auditWriter;
         _audit = new CategoryAuditHelper(auditWriter, AuditCategory.SecretReveal);
         _logger = logger;
     }
@@ -56,8 +54,8 @@ public sealed class SecretRevealService : ISecretRevealService
         string handle = await TryInsertWithRetriesAsync(
             securityContext, protectedPayload, now, expiresUtc, cancellationToken);
 
-        await AuditAsync(AuditAction.Issue, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-            securityContext.TargetId, $"Issued {securityContext.Purpose} secret reveal.", cancellationToken);
+        await _audit.AuditSucceededAsync(AuditAction.Issue, securityContext.TargetId, securityContext.TargetId,
+            $"Issued {securityContext.Purpose} secret reveal.", cancellationToken);
         await TryCleanupExpiredAsync(now, cancellationToken);
 
         return new SecretRevealTicket(SecretRevealHandle.Create(handle), expiresUtc);
@@ -104,9 +102,8 @@ public sealed class SecretRevealService : ISecretRevealService
             }
             catch (Exception ex)
             {
-                await AuditAsync(AuditAction.Issue, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
-                    securityContext.TargetId, $"Secret reveal issuance failed ({ex.GetType().Name}).",
-                    cancellationToken);
+                await _audit.AuditFailedAsync(AuditAction.Issue, securityContext.TargetId, securityContext.TargetId,
+                    $"Secret reveal issuance failed ({ex.GetType().Name}).", cancellationToken);
                 throw;
             }
 
@@ -117,15 +114,15 @@ public sealed class SecretRevealService : ISecretRevealService
         }
 
         var collisionFailure = new InvalidOperationException("Unable to allocate a secret reveal handle.");
-        await AuditAsync(AuditAction.Issue, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
-            securityContext.TargetId, "Secret reveal handle allocation failed.", cancellationToken);
+        await _audit.AuditFailedAsync(AuditAction.Issue, securityContext.TargetId, securityContext.TargetId,
+            "Secret reveal handle allocation failed.", cancellationToken);
         throw collisionFailure;
     }
 
     private async Task ThrowMissingTargetIdAsync(string targetId, CancellationToken cancellationToken)
     {
-        await AuditAsync(AuditAction.Issue, AuditOutcome.Denied, AuditReasonCode.ValidationFailed,
-            targetId, "Secret reveal target is invalid.", cancellationToken);
+        await _audit.AuditDeniedAsync(AuditAction.Issue, AuditReasonCode.ValidationFailed,
+            null, null, "Secret reveal target is invalid.", cancellationToken);
         throw new ArgumentException("A non-empty target ID is required.", nameof(targetId));
     }
 
@@ -134,15 +131,16 @@ public sealed class SecretRevealService : ISecretRevealService
         string paramName,
         CancellationToken cancellationToken)
     {
-        await AuditAsync(AuditAction.Issue, AuditOutcome.Denied, AuditReasonCode.ValidationFailed,
-            normalizedTarget, "Secret reveal payload is invalid.", cancellationToken);
+        await _audit.AuditDeniedAsync(AuditAction.Issue, AuditReasonCode.ValidationFailed,
+            normalizedTarget, normalizedTarget, "Secret reveal payload is invalid.", cancellationToken);
         throw new ArgumentException("A non-empty plaintext value is required.", paramName);
     }
 
     private async Task ThrowUnauthenticatedSubjectAsync(string normalizedTarget, CancellationToken cancellationToken)
     {
-        await AuditAsync(AuditAction.Issue, AuditOutcome.Denied, AuditReasonCode.WrongContext,
-            normalizedTarget, "Secret reveal issuance requires an authenticated subject.", cancellationToken);
+        await _audit.AuditDeniedAsync(AuditAction.Issue, AuditReasonCode.WrongContext,
+            normalizedTarget, normalizedTarget, "Secret reveal issuance requires an authenticated subject.",
+            cancellationToken);
         throw new InvalidOperationException("An authenticated subject is required to issue a secret reveal.");
     }
 
@@ -202,9 +200,8 @@ public sealed class SecretRevealService : ISecretRevealService
         }
         catch (Exception ex)
         {
-            await AuditAsync(AuditAction.Consume, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
-                securityContext.TargetId, $"Secret reveal consumption failed ({ex.GetType().Name}).",
-                cancellationToken);
+            await _audit.AuditFailedAsync(AuditAction.Consume, securityContext.TargetId, securityContext.TargetId,
+                $"Secret reveal consumption failed ({ex.GetType().Name}).", cancellationToken);
             throw;
         }
     }
@@ -227,8 +224,8 @@ public sealed class SecretRevealService : ISecretRevealService
             string plaintext = BindingProtector(
                 securityContext.ActorSubjectId.Value, securityContext.Purpose, securityContext.TargetId)
                 .Unprotect(protectedPayload);
-            await AuditAsync(AuditAction.Consume, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                securityContext.TargetId, $"Consumed {securityContext.Purpose} secret reveal.", cancellationToken);
+            await _audit.AuditSucceededAsync(AuditAction.Consume, securityContext.TargetId, securityContext.TargetId,
+                $"Consumed {securityContext.Purpose} secret reveal.", cancellationToken);
             return SecretRevealConsumeResult.Revealed(plaintext);
         }
         catch (CryptographicException)
@@ -236,9 +233,8 @@ public sealed class SecretRevealService : ISecretRevealService
             _logger.LogWarning(
                 "A consumed secret reveal payload could not be unprotected for target {TargetId}.",
                 securityContext.TargetId);
-            await AuditAsync(AuditAction.Consume, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
-                securityContext.TargetId, "Consumed secret reveal payload could not be unprotected.",
-                cancellationToken);
+            await _audit.AuditFailedAsync(AuditAction.Consume, securityContext.TargetId, securityContext.TargetId,
+                "Consumed secret reveal payload could not be unprotected.", cancellationToken);
             return SecretRevealConsumeResult.Unavailable();
         }
     }
@@ -297,20 +293,4 @@ public sealed class SecretRevealService : ISecretRevealService
         digest = SHA256.HashData(rawHandle);
         return true;
     }
-
-    private Task AuditAsync(
-        AuditAction action,
-        AuditOutcome outcome,
-        AuditReasonCode reasonCode,
-        string targetId,
-        string details,
-        CancellationToken cancellationToken) =>
-        _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.SecretReveal,
-            action,
-            outcome,
-            reasonCode,
-            string.IsNullOrWhiteSpace(targetId) ? null : targetId,
-            string.IsNullOrWhiteSpace(targetId) ? null : targetId,
-            Details: details), cancellationToken);
 }

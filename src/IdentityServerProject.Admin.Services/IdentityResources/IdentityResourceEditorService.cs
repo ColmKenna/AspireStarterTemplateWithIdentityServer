@@ -33,90 +33,57 @@ public sealed class IdentityResourceEditorService(
             AuditAction.Create,
             name,
             command.DisplayName ?? name,
-            () => CreateCoreAsync(name, command.DisplayName, command.Description, command.Enabled, command.Required,
-                command.Emphasize, command.ShowInDiscoveryDocument, command.UserClaims ?? [], cancellationToken),
+            () => CreateCoreAsync(command, cancellationToken),
             cancellationToken);
     }
 
     private async Task<AdminMutationResult> CreateCoreAsync(
-        string name,
-        string? displayName,
-        string? description,
-        bool enabled,
-        bool required,
-        bool emphasize,
-        bool showInDiscoveryDocument,
-        List<string> userClaims,
+        CreateIdentityResourceCommand command,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(name))
-            return await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.ValidationFailed, name, displayName ?? name,
-                "Resource name is required.",
-                AdminMutationResult.ValidationFailure(string.Empty, "Resource name is required."), cancellationToken);
+        string name = command.Name.Value ?? string.Empty;
+        string targetName = command.DisplayName ?? name;
 
-        if (!ScopeValidationHelper.IsValidScopeName(name))
-            return await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.ValidationFailed, name, displayName ?? name,
-                "Resource name contains invalid characters. Spaces are not allowed.",
-                AdminMutationResult.ValidationFailure(string.Empty,
-                    "Resource name contains invalid characters. Spaces are not allowed."), cancellationToken);
+        if (await ScopeResourceWorkflowHelper.ValidateCreateNameAsync(
+                _audit, name, targetName, "Resource", cancellationToken) is { } validationFailure)
+            return validationFailure;
 
         if (BuiltInIdentityResourcePolicy.IsProtectedName(name))
         {
             string message = $"'{name.Trim()}' is a protected identity resource name and cannot be created here.";
-            return await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.ProtectedResource, name, displayName ?? name,
+            return await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.ProtectedResource, name, targetName,
                 message, AdminMutationResult.DeniedResult(string.Empty, message), cancellationToken);
         }
 
-        bool resourceNameIsInUse = await _configurationDbContext.IdentityResources
-            .AsNoTracking()
-            .AnyAsync(r => r.Name == name, cancellationToken);
-
-        if (resourceNameIsInUse)
-            return await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.NameCollision, name, displayName ?? name,
-                "An identity resource with this name already exists.",
-                AdminMutationResult.ConflictResult(string.Empty, "An identity resource with this name already exists."),
-                cancellationToken);
-
-        bool scopeNameIsInUse = await _configurationDbContext.ApiScopes
-            .AsNoTracking()
-            .AnyAsync(s => s.Name == name, cancellationToken);
-
-        if (scopeNameIsInUse)
-            return await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.NameCollision, name, displayName ?? name,
+        if (await ScopeResourceWorkflowHelper.CheckCreateNameCollisionAsync(
+                _configurationDbContext, _audit, name, targetName,
+                checkIdentityResourcesFirst: true,
                 "An API scope with this name already exists.",
-                AdminMutationResult.ConflictResult(string.Empty, "An API scope with this name already exists."),
-                cancellationToken);
+                cancellationToken) is { } collisionFailure)
+            return collisionFailure;
 
-        try
+        var newResource = new IdentityResource
         {
-            var newResource = new IdentityResource
-            {
-                Name = name,
-                DisplayName = displayName,
-                Description = description,
-                Enabled = enabled,
-                Required = required,
-                Emphasize = emphasize,
-                ShowInDiscoveryDocument = showInDiscoveryDocument,
-                UserClaims = userClaims?.Select(c => new IdentityResourceClaim { Type = c }).ToList() ?? []
-            };
+            Name = name,
+            DisplayName = command.DisplayName,
+            Description = command.Description,
+            Enabled = command.Enabled,
+            Required = command.Required,
+            Emphasize = command.Emphasize,
+            ShowInDiscoveryDocument = command.ShowInDiscoveryDocument,
+            UserClaims = command.UserClaims?.Select(c => new IdentityResourceClaim { Type = c }).ToList() ?? []
+        };
 
-            _configurationDbContext.IdentityResources.Add(newResource);
-            await _configurationDbContext.SaveChangesAsync(cancellationToken);
+        _configurationDbContext.IdentityResources.Add(newResource);
+        await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
-            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+        await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _audit.AuditSucceededAsync(
-                AuditAction.Create, name, displayName ?? name,
-                $"Created Identity Resource '{name}'", cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.Create, name, targetName,
+            $"Created Identity Resource '{name}'", cancellationToken);
 
-            return AdminMutationResult.Success();
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.Create, name, displayName ?? name, ex, cancellationToken);
-            throw;
-        }
+        return AdminMutationResult.Success();
     }
 
     public Task<IdentityResourceEditResult> UpdateBasicsAsync(UpdateIdentityResourceBasicsCommand command,
@@ -127,21 +94,17 @@ public sealed class IdentityResourceEditorService(
             AuditAction.Update,
             name,
             command.DisplayName ?? name,
-            () => UpdateBasicsCoreAsync(name, command.DisplayName, command.Description, command.Enabled,
-                command.Required, command.Emphasize, command.ShowInDiscoveryDocument, cancellationToken),
+            () => UpdateBasicsCoreAsync(command, cancellationToken),
             cancellationToken);
     }
 
     private async Task<IdentityResourceEditResult> UpdateBasicsCoreAsync(
-        string name,
-        string? displayName,
-        string? description,
-        bool enabled,
-        bool required,
-        bool emphasize,
-        bool showInDiscoveryDocument,
+        UpdateIdentityResourceBasicsCommand command,
         CancellationToken cancellationToken = default)
     {
+        string name = command.Name.Value ?? string.Empty;
+        string targetName = command.DisplayName ?? name;
+
         IdentityResource? entity = await _configurationDbContext.IdentityResources
             .FirstOrDefaultAsync(r => r.Name == name, cancellationToken);
 
@@ -152,34 +115,26 @@ public sealed class IdentityResourceEditorService(
         if (BuiltInIdentityResourcePolicy.IsProtected(entity))
         {
             string message = BuiltInIdentityResourcePolicy.ProtectedMessage(entity.Name);
-            return await _audit.AuditDeniedAsync(AuditAction.Update, AuditReasonCode.ProtectedResource, name, displayName ?? name,
+            return await _audit.AuditDeniedAsync(AuditAction.Update, AuditReasonCode.ProtectedResource, name, targetName,
                 message, IdentityResourceEditResult.Protected(message), cancellationToken);
         }
 
-        try
-        {
-            entity.DisplayName = displayName;
-            entity.Description = description;
-            entity.Enabled = enabled;
-            entity.Required = required;
-            entity.Emphasize = emphasize;
-            entity.ShowInDiscoveryDocument = showInDiscoveryDocument;
+        entity.DisplayName = command.DisplayName;
+        entity.Description = command.Description;
+        entity.Enabled = command.Enabled;
+        entity.Required = command.Required;
+        entity.Emphasize = command.Emphasize;
+        entity.ShowInDiscoveryDocument = command.ShowInDiscoveryDocument;
 
-            await _configurationDbContext.SaveChangesAsync(cancellationToken);
+        await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
-            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+        await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _audit.AuditSucceededAsync(
-                AuditAction.Update, name, displayName ?? name,
-                $"Updated basic settings for Identity Resource '{name}'", cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.Update, name, targetName,
+            $"Updated basic settings for Identity Resource '{name}'", cancellationToken);
 
-            return IdentityResourceEditResult.Succeeded;
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.Update, name, displayName ?? name, ex, cancellationToken);
-            throw;
-        }
+        return IdentityResourceEditResult.Succeeded;
     }
 
     public Task<IdentityResourceEditResult> AddClaimAsync(ScopeName name, ClaimType claimType,
@@ -221,22 +176,16 @@ public sealed class IdentityResourceEditorService(
         }
 
         if (entity.UserClaims.All(c => c.Type != claimType.Value))
-            try
-            {
-                entity.UserClaims.Add(new IdentityResourceClaim { Type = claimType.Value });
-                await _configurationDbContext.SaveChangesAsync(cancellationToken);
+        {
+            entity.UserClaims.Add(new IdentityResourceClaim { Type = claimType.Value });
+            await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
-                await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-                await _audit.AuditSucceededAsync(
-                    AuditAction.AddClaim, name, name,
-                    $"Added claim '{claimType}' to Identity Resource", cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                await _audit.AuditFailedAsync(AuditAction.AddClaim, name, name, ex, cancellationToken);
-                throw;
-            }
+            await _audit.AuditSucceededAsync(
+                AuditAction.AddClaim, name, name,
+                $"Added claim '{claimType}' to Identity Resource", cancellationToken);
+        }
 
         return IdentityResourceEditResult.Succeeded;
     }
@@ -288,24 +237,16 @@ public sealed class IdentityResourceEditorService(
                 $"Claim '{claimType}' was not found on Identity Resource '{name}'.",
                 IdentityResourceEditResult.NotFound, cancellationToken);
 
-        try
-        {
-            entity.UserClaims.Remove(claim);
-            await _configurationDbContext.SaveChangesAsync(cancellationToken);
+        entity.UserClaims.Remove(claim);
+        await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
-            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+        await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _audit.AuditSucceededAsync(
-                AuditAction.RemoveClaim, name, name,
-                $"Removed claim '{claimType}' from Identity Resource", cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.RemoveClaim, name, name,
+            $"Removed claim '{claimType}' from Identity Resource", cancellationToken);
 
-            return IdentityResourceEditResult.Succeeded;
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.RemoveClaim, name, name, ex, cancellationToken);
-            throw;
-        }
+        return IdentityResourceEditResult.Succeeded;
     }
 
     private async Task<IdentityResource?> LoadIdentityResourceAsync(string name, bool asNoTracking,

@@ -53,13 +53,16 @@ public sealed partial class ClientDetailsService
     }
 
     public Task<AdminMutationResult> UpdateClientAuthenticationAsync(ClientId clientId,
-        ClientAuthenticationInputModel input, CancellationToken cancellationToken = default) =>
-        _audit.ExecuteAuditedAsync(
+        ClientAuthenticationInputModel input, CancellationToken cancellationToken = default)
+    {
+        string normalizedClientId = clientId.Value?.Trim() ?? string.Empty;
+        return _audit.ExecuteAuditedAsync(
             AuditAction.UpdateAuthentication,
-            clientId.Value,
-            clientId.Value,
-            () => UpdateClientAuthenticationCoreAsync(clientId.Value, input, cancellationToken),
+            normalizedClientId,
+            normalizedClientId,
+            () => UpdateClientAuthenticationCoreAsync(normalizedClientId, input, cancellationToken),
             cancellationToken);
+    }
 
     private readonly record struct AuthenticationUpdateAttempt(
         AdminMutationResult Outcome,
@@ -79,18 +82,9 @@ public sealed partial class ClientDetailsService
                 AdminMutationResult.ValidationFailure(errors),
                 cancellationToken);
 
-        AuthenticationUpdateAttempt attempt;
-        try
-        {
-            attempt = await _configurationDbContext.ExecuteSerializableAsync(
-                ct => TryUpdateClientAuthenticationAsync(clientId, validatedInput, normalizedAuth, ct),
-                cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.UpdateAuthentication, clientId, clientId, ex, cancellationToken);
-            throw;
-        }
+        AuthenticationUpdateAttempt attempt = await _configurationDbContext.ExecuteSerializableAsync(
+            ct => TryUpdateClientAuthenticationAsync(clientId, validatedInput, normalizedAuth, ct),
+            cancellationToken);
 
         if (!attempt.Outcome.Succeeded)
         {

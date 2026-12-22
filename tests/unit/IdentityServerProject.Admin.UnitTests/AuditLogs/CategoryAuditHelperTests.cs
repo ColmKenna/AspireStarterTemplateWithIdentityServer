@@ -262,6 +262,64 @@ public class CategoryAuditHelperTests
     }
 
     [Fact]
+    public async Task AuditFailedAsync_CustomDetails_WritesFailedEventWithPersistenceFailureReason()
+    {
+        var recorded = new List<AdminAuditEvent>();
+        var writer = new Mock<IAuditWriter>();
+        writer
+            .Setup(w => w.WriteAsync(It.IsAny<AdminAuditEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<AdminAuditEvent, CancellationToken>((evt, _) => recorded.Add(evt))
+            .Returns(Task.CompletedTask);
+
+        var helper = new CategoryAuditHelper(writer.Object, AuditCategory.SecretReveal);
+
+        await helper.AuditFailedAsync(
+            AuditAction.Issue,
+            "client-1",
+            "client-1",
+            "Secret reveal handle allocation failed.",
+            CancellationToken.None);
+
+        AdminAuditEvent evt = Assert.Single(recorded);
+        Assert.Equal(AuditCategory.SecretReveal, evt.Category);
+        Assert.Equal(AuditAction.Issue, evt.Action);
+        Assert.Equal(AuditOutcome.Failed, evt.Outcome);
+        Assert.Equal(AuditReasonCode.PersistenceFailure, evt.ReasonCode);
+        Assert.Equal("client-1", evt.TargetId);
+        Assert.Equal("client-1", evt.TargetName);
+        Assert.Equal("Secret reveal handle allocation failed.", evt.Details);
+    }
+
+    [Fact]
+    public async Task AuditFailedAsync_CustomDetails_AcceptsNullTargetsAndDetails()
+    {
+        var recorded = new List<AdminAuditEvent>();
+        var writer = new Mock<IAuditWriter>();
+        writer
+            .Setup(w => w.WriteAsync(It.IsAny<AdminAuditEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<AdminAuditEvent, CancellationToken>((evt, _) => recorded.Add(evt))
+            .Returns(Task.CompletedTask);
+
+        var helper = new CategoryAuditHelper(writer.Object, AuditCategory.SecretReveal);
+
+        await helper.AuditFailedAsync(
+            AuditAction.Consume,
+            null,
+            null,
+            details: null,
+            CancellationToken.None);
+
+        AdminAuditEvent evt = Assert.Single(recorded);
+        Assert.Equal(AuditCategory.SecretReveal, evt.Category);
+        Assert.Equal(AuditAction.Consume, evt.Action);
+        Assert.Equal(AuditOutcome.Failed, evt.Outcome);
+        Assert.Equal(AuditReasonCode.PersistenceFailure, evt.ReasonCode);
+        Assert.Null(evt.TargetId);
+        Assert.Null(evt.TargetName);
+        Assert.Null(evt.Details);
+    }
+
+    [Fact]
     public async Task AuditFailedAsync_WritesFailedEventAndMarksExceptionData()
     {
         var recorded = new List<AdminAuditEvent>();
