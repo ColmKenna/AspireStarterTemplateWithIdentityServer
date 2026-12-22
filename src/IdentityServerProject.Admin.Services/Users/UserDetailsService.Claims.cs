@@ -71,7 +71,9 @@ public sealed partial class UserDetailsService
             ClaimMutationStatus.AlreadyExists => (AuditReasonCode.ValidationFailed,
                 "This exact claim is already assigned to the user."),
             ClaimMutationStatus.UserNotFound => (AuditReasonCode.NotFound, "User not found."),
-            ClaimMutationStatus.ValidationFailed => (AuditReasonCode.ValidationFailed, outcome.ErrorMessage!),
+            // The caller's pattern match treats a null message as "not denied".
+            ClaimMutationStatus.ValidationFailed => (AuditReasonCode.ValidationFailed,
+                outcome.ErrorMessage ?? "Validation failed."),
             _ => null
         };
 

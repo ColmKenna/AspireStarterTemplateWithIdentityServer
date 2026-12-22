@@ -70,6 +70,33 @@ public sealed class UserMutationFailureTests
         VerifyAudit(AuditAction.AddClaim, AuditOutcome.Denied);
     }
 
+    [Fact]
+    public async Task Should_FailAndAuditDenied_When_StoreRejectsClaimWithoutMessage()
+    {
+        var claim = new UserClaim("dept", "Sales");
+        _store.Setup(s => s.AddClaimAsync(Target, claim, default))
+            .ReturnsAsync(new ClaimMutationOutcome(ClaimMutationStatus.ValidationFailed, "Alice", null));
+
+        ClaimChangeResult result = await _service.AddClaimAsync(Target, claim);
+
+        Assert.False(result.Success);
+        Assert.Equal("Validation failed.", result.ErrorMessage);
+        VerifyAudit(AuditAction.AddClaim, AuditOutcome.Denied);
+    }
+
+    [Fact]
+    public async Task Should_FailAndAuditDenied_When_StoreRejectsRoleRemovalWithoutMessage()
+    {
+        _store.Setup(s => s.RemoveRoleAsync(Target, "Reader", "SysAdmin", It.IsAny<UserId?>(), default))
+            .ReturnsAsync(new RoleRemovalOutcome(RoleRemovalStatus.ValidationFailed, "Alice", false, null));
+
+        RoleChangeResult result = await _service.RemoveRoleAsync(Target, "Reader");
+
+        Assert.False(result.Success);
+        Assert.Equal("Validation failed.", result.ErrorMessage);
+        VerifyAudit(AuditAction.RemoveRole, AuditOutcome.Denied);
+    }
+
     [Theory]
     [InlineData("", "val", "Claim type is required.")]
     [InlineData("dept", "   ", "Claim value is required.")]
