@@ -14,7 +14,7 @@ public sealed partial class ApiResourceEditorService
         AddApiResourceSecretCommand command,
         CancellationToken cancellationToken = default)
     {
-        string resourceName = command?.ResourceName.Value ?? string.Empty;
+        string resourceName = TrimOrEmpty(command?.ResourceName.Value);
         return _audit.ExecuteAuditedAsync(
             AuditAction.GenerateSecret,
             resourceName,
@@ -58,45 +58,40 @@ public sealed partial class ApiResourceEditorService
             return ApiResourceAddSecretResult.NotFound;
         }
 
-        try
+        string plaintextSecret = CryptoRandom.CreateUniqueId();
+
+        entity.Secrets ??= [];
+        entity.Secrets.Add(new ApiResourceSecret
         {
-            string plaintextSecret = CryptoRandom.CreateUniqueId();
+            Description = description,
+            Value = plaintextSecret.Sha256(),
+            Type = SecretType.SharedSecret.ToSecretTypeValue(),
+            Expiration = expiration,
+            Created = _timeProvider.GetUtcNow().UtcDateTime
+        });
 
-            entity.Secrets ??= [];
-            entity.Secrets.Add(new ApiResourceSecret
-            {
-                Description = description,
-                Value = plaintextSecret.Sha256(),
-                Type = SecretType.SharedSecret.ToSecretTypeValue(),
-                Expiration = expiration,
-                Created = _timeProvider.GetUtcNow().UtcDateTime
-            });
+        await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
-            await _configurationDbContext.SaveChangesAsync(cancellationToken);
+        await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.GenerateSecret, name, name,
+            "Added secret to API Resource", cancellationToken);
 
-            await _audit.AuditSucceededAsync(
-                AuditAction.GenerateSecret, name, name,
-                "Added secret to API Resource", cancellationToken);
-
-            return ApiResourceAddSecretResult.Succeeded(plaintextSecret);
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.GenerateSecret, name, name, ex, cancellationToken);
-            throw;
-        }
+        return ApiResourceAddSecretResult.Succeeded(plaintextSecret);
     }
 
     public Task<AdminMutationResult> RevokeSecretAsync(ScopeName name, int secretId,
-        CancellationToken cancellationToken = default) =>
-        _audit.ExecuteAuditedAsync(
+        CancellationToken cancellationToken = default)
+    {
+        string resourceName = TrimOrEmpty(name.Value);
+        return _audit.ExecuteAuditedAsync(
             AuditAction.RevokeSecret,
-            name.Value,
-            name.Value,
-            () => RevokeSecretCoreAsync(name.Value, secretId, cancellationToken),
+            resourceName,
+            resourceName,
+            () => RevokeSecretCoreAsync(resourceName, secretId, cancellationToken),
             cancellationToken);
+    }
 
     private async Task<AdminMutationResult> RevokeSecretCoreAsync(string name, int secretId,
         CancellationToken cancellationToken = default)
@@ -111,23 +106,15 @@ public sealed partial class ApiResourceEditorService
                 AdminMutationResult.NotFoundResult(),
                 cancellationToken);
 
-        try
-        {
-            entity.Secrets.Remove(secret);
-            await _configurationDbContext.SaveChangesAsync(cancellationToken);
+        entity.Secrets.Remove(secret);
+        await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
-            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+        await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _audit.AuditSucceededAsync(
-                AuditAction.RevokeSecret, name, name,
-                "Revoked secret from API Resource", cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.RevokeSecret, name, name,
+            "Revoked secret from API Resource", cancellationToken);
 
-            return AdminMutationResult.Success();
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.RevokeSecret, name, name, ex, cancellationToken);
-            throw;
-        }
+        return AdminMutationResult.Success();
     }
 }

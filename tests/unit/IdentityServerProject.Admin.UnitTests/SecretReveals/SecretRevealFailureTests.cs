@@ -108,6 +108,59 @@ public class SecretRevealFailureTests
         _store.VerifyNoOtherCalls();
     }
 
+    [Fact]
+    public async Task Should_AuditTrimmedTargetIdAndTargetName_When_StoreThrowsDuringIssueOrConsume()
+    {
+        var untrimmedTarget = new SecretRevealTarget(SecretRevealPurpose.ClientSecretGenerated, "  client-trimmed  ");
+        var failure = new IOException();
+        _store.Setup(s => s.TryInsertAsync(It.IsAny<byte[]>(), It.IsAny<SecretSecurityContext>(), It.IsAny<string>(),
+            It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ThrowsAsync(failure);
+        _store.Setup(s => s.ConsumeAsync(It.IsAny<byte[]>(), It.IsAny<SecretSecurityContext>(),
+            It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ThrowsAsync(failure);
+
+        await Assert.ThrowsAsync<IOException>(() => _service.IssueAsync(untrimmedTarget, "value"));
+        await Assert.ThrowsAsync<IOException>(() =>
+            _service.ConsumeAsync(untrimmedTarget, SecretRevealHandle.Create(new string('A', 43))));
+
+        _audit.Verify(a => a.WriteAsync(It.Is<AdminAuditEvent>(e =>
+                e.Category == AuditCategory.SecretReveal &&
+                e.Action == AuditAction.Issue &&
+                e.Outcome == AuditOutcome.Failed &&
+                e.ReasonCode == AuditReasonCode.PersistenceFailure &&
+                e.TargetId == "client-trimmed" &&
+                e.TargetName == "client-trimmed" &&
+                e.Details == "Secret reveal issuance failed (IOException)."),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        _audit.Verify(a => a.WriteAsync(It.Is<AdminAuditEvent>(e =>
+                e.Category == AuditCategory.SecretReveal &&
+                e.Action == AuditAction.Consume &&
+                e.Outcome == AuditOutcome.Failed &&
+                e.ReasonCode == AuditReasonCode.PersistenceFailure &&
+                e.TargetId == "client-trimmed" &&
+                e.TargetName == "client-trimmed" &&
+                e.Details == "Secret reveal consumption failed (IOException)."),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Should_AuditNullTarget_When_IssueTargetIdIsWhitespace()
+    {
+        var missingTarget = new SecretRevealTarget(SecretRevealPurpose.ClientSecretGenerated, "   ");
+
+        await Assert.ThrowsAsync<ArgumentException>(() => _service.IssueAsync(missingTarget, "value"));
+
+        _audit.Verify(a => a.WriteAsync(It.Is<AdminAuditEvent>(e =>
+                e.Category == AuditCategory.SecretReveal &&
+                e.Action == AuditAction.Issue &&
+                e.Outcome == AuditOutcome.Denied &&
+                e.ReasonCode == AuditReasonCode.ValidationFailed &&
+                e.TargetId == null &&
+                e.TargetName == null &&
+                e.Details == "Secret reveal target is invalid."),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     private void VerifyFailure(AuditAction action) =>
         _audit.Verify(a => a.WriteAsync(It.Is<AdminAuditEvent>(e => e.Action == action &&
             e.Outcome == AuditOutcome.Failed && e.ReasonCode == AuditReasonCode.PersistenceFailure),

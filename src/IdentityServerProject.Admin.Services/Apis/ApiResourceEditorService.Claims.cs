@@ -8,13 +8,16 @@ namespace IdentityServerProject.Services.Apis;
 public sealed partial class ApiResourceEditorService
 {
     public Task<AdminMutationResult> AddClaimAsync(AddApiResourceClaimCommand command,
-        CancellationToken cancellationToken = default) =>
-        _audit.ExecuteAuditedAsync(
+        CancellationToken cancellationToken = default)
+    {
+        string resourceName = TrimOrEmpty(command?.ResourceName.Value);
+        return _audit.ExecuteAuditedAsync(
             AuditAction.AddClaim,
-            command?.ResourceName.Value ?? string.Empty,
-            command?.ResourceName.Value ?? string.Empty,
+            resourceName,
+            resourceName,
             () => AddClaimCoreAsync(command!, cancellationToken),
             cancellationToken);
+    }
 
     private async Task<AdminMutationResult> AddClaimCoreAsync(AddApiResourceClaimCommand command,
         CancellationToken cancellationToken = default)
@@ -45,34 +48,31 @@ public sealed partial class ApiResourceEditorService
                 cancellationToken);
 
         if (entity.UserClaims.All(c => c.Type != claimType))
-            try
-            {
-                entity.UserClaims.Add(new ApiResourceClaim { Type = claimType });
-                await _configurationDbContext.SaveChangesAsync(cancellationToken);
+        {
+            entity.UserClaims.Add(new ApiResourceClaim { Type = claimType });
+            await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
-                await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-                await _audit.AuditSucceededAsync(
-                    AuditAction.AddClaim, name, name,
-                    $"Added claim '{claimType}' to API Resource", cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                await _audit.AuditFailedAsync(AuditAction.AddClaim, name, name, ex, cancellationToken);
-                throw;
-            }
+            await _audit.AuditSucceededAsync(
+                AuditAction.AddClaim, name, name,
+                $"Added claim '{claimType}' to API Resource", cancellationToken);
+        }
 
         return AdminMutationResult.Success();
     }
 
     public Task<AdminMutationResult> RemoveClaimAsync(ScopeName name, ClaimType claimType,
-        CancellationToken cancellationToken = default) =>
-        _audit.ExecuteAuditedAsync(
+        CancellationToken cancellationToken = default)
+    {
+        string resourceName = TrimOrEmpty(name.Value);
+        return _audit.ExecuteAuditedAsync(
             AuditAction.RemoveClaim,
-            name.Value,
-            name.Value,
-            () => RemoveClaimCoreAsync(name.Value, claimType.Value, cancellationToken),
+            resourceName,
+            resourceName,
+            () => RemoveClaimCoreAsync(resourceName, claimType.Value, cancellationToken),
             cancellationToken);
+    }
 
     private async Task<AdminMutationResult> RemoveClaimCoreAsync(string name, string claimType,
         CancellationToken cancellationToken = default)
@@ -89,23 +89,15 @@ public sealed partial class ApiResourceEditorService
                 AdminMutationResult.NotFoundResult(),
                 cancellationToken);
 
-        try
-        {
-            entity.UserClaims.Remove(claim);
-            await _configurationDbContext.SaveChangesAsync(cancellationToken);
+        entity.UserClaims.Remove(claim);
+        await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
-            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+        await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
-            await _audit.AuditSucceededAsync(
-                AuditAction.RemoveClaim, name, name,
-                $"Removed claim '{claimType}' from API Resource", cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.RemoveClaim, name, name,
+            $"Removed claim '{claimType}' from API Resource", cancellationToken);
 
-            return AdminMutationResult.Success();
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.RemoveClaim, name, name, ex, cancellationToken);
-            throw;
-        }
+        return AdminMutationResult.Success();
     }
 }

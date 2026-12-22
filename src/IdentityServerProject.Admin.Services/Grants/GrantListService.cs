@@ -154,22 +154,14 @@ public sealed class GrantListService(
             return RevokeGrantResult.NotFound;
         }
 
-        try
-        {
-            _persistedGrantDbContext.PersistedGrants.Remove(grant);
-            await _persistedGrantDbContext.SaveChangesAsync(cancellationToken);
+        _persistedGrantDbContext.PersistedGrants.Remove(grant);
+        await _persistedGrantDbContext.SaveChangesAsync(cancellationToken);
 
-            await _audit.AuditSucceededAsync(
-                AuditAction.Revoke, keyStr, grant.SubjectId ?? keyStr,
-                $"Revoked grant for client '{grant.ClientId}'", cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.Revoke, keyStr, grant.SubjectId ?? keyStr,
+            $"Revoked grant for client '{grant.ClientId}'", cancellationToken);
 
-            return RevokeGrantResult.Revoked;
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.Revoke, keyStr, keyStr, ex, cancellationToken);
-            throw;
-        }
+        return RevokeGrantResult.Revoked;
     }
 
     private sealed record GrantListRow(

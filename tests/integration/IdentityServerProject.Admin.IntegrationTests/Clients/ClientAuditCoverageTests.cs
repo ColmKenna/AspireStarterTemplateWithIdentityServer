@@ -246,4 +246,49 @@ public class ClientAuditCoverageTests : IClassFixture<AdminWebFactory>
         Assert.Equal(AuditOutcome.Failed, entry.Outcome);
         Assert.Equal(AuditReasonCode.PersistenceFailure, entry.ReasonCode);
     }
+
+    [Fact]
+    public async Task UpdateClientAuthenticationAsync_UntrimmedClientIdPersistenceFailure_AuditsTrimmedTargetIdAndTargetName()
+    {
+        string clientId = $"client-audit-auth-failure-{Guid.NewGuid():N}";
+        var input = new ClientAuthenticationInputModel
+        {
+            GrantTypes = ["client_credentials"],
+            RequireClientSecret = true
+        };
+
+        await Assert.ThrowsAnyAsync<Exception>(() => _factory.RunInScopeAsync(async sp =>
+        {
+            ClientDetailsService service = sp.GetRequiredService<ClientDetailsService>();
+            await sp.GetRequiredService<ConfigurationDbContext>().DisposeAsync();
+            await service.UpdateClientAuthenticationAsync(new ClientId($"  {clientId}  "), input);
+        }));
+
+        AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditAction.UpdateAuthentication, clientId);
+        Assert.Equal(AuditOutcome.Failed, entry.Outcome);
+        Assert.Equal(AuditReasonCode.PersistenceFailure, entry.ReasonCode);
+        Assert.Equal(clientId, entry.TargetId);
+        Assert.Equal(clientId, entry.TargetName);
+    }
+
+    [Fact]
+    public async Task UpdateClientPermissionsAsync_UntrimmedClientIdPersistenceFailure_AuditsTrimmedTargetIdAndTargetName()
+    {
+        string clientId = $"client-audit-perm-failure-{Guid.NewGuid():N}";
+
+        await Assert.ThrowsAnyAsync<Exception>(() => _factory.RunInScopeAsync(async sp =>
+        {
+            ClientDetailsService service = sp.GetRequiredService<ClientDetailsService>();
+            await sp.GetRequiredService<ConfigurationDbContext>().DisposeAsync();
+            await service.UpdateClientPermissionsAsync(
+                new ClientId($"  {clientId}  "),
+                IdentityServerProject.Services.Scopes.ScopeSet.FromStrings(["openid"]));
+        }));
+
+        AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditAction.UpdatePermissions, clientId);
+        Assert.Equal(AuditOutcome.Failed, entry.Outcome);
+        Assert.Equal(AuditReasonCode.PersistenceFailure, entry.ReasonCode);
+        Assert.Equal(clientId, entry.TargetId);
+        Assert.Equal(clientId, entry.TargetName);
+    }
 }

@@ -194,6 +194,25 @@ public class ApiResourceAuditCoverageTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
+    public async Task SetEnabledAsync_UntrimmedScopeNamePersistenceFailure_AuditsTrimmedTargetIdAndTargetName()
+    {
+        string name = $"apires-audit-trimmed-failure-{Guid.NewGuid():N}";
+
+        await Assert.ThrowsAnyAsync<Exception>(() => _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            await sp.GetRequiredService<ConfigurationDbContext>().DisposeAsync();
+            await service.SetEnabledAsync(new ScopeName($"  {name}  "), false);
+        }));
+
+        AuditLogEntry entry = await GetSingleAuditEntryAsync(AuditAction.SetEnabled, name);
+        Assert.Equal(AuditOutcome.Failed, entry.Outcome);
+        Assert.Equal(AuditReasonCode.PersistenceFailure, entry.ReasonCode);
+        Assert.Equal(name, entry.TargetId);
+        Assert.Equal(name, entry.TargetName);
+    }
+
+    [Fact]
     public async Task Should_WriteDeniedAuditEvent_When_AttachScopeValidationFails()
     {
         string invalidResourceName = $"invalid attach {Guid.NewGuid():N}";
