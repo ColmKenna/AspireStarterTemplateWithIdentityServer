@@ -119,18 +119,18 @@ public class AdminAccessibilityMarkupTests : IClassFixture<AdminWebFactory>
 
         var expectedTitles = new (string Url, string ExpectedTitle)[]
         {
-            ($"/Admin/Clients/Details/{clientId}", $"{clientName} - Clients - IdentityServer"),
-            ($"/Admin/Clients/Basics/{clientId}", $"Basics - {clientName} - Clients - IdentityServer"),
-            ($"/Admin/Clients/Authentication/{clientId}", $"Authentication - {clientName} - Clients - IdentityServer"),
-            ($"/Admin/Clients/Permissions/{clientId}", $"Permissions - {clientName} - Clients - IdentityServer"),
-            ($"/Admin/Clients/Secrets/{clientId}", $"Secrets - {clientName} - Clients - IdentityServer"),
-            ($"/Admin/Clients/TokenSettings/{clientId}", $"Token Settings - {clientName} - Clients - IdentityServer"),
-            ($"/Admin/Clients/Clone/{clientId}", $"Clone - {clientName} - Clients - IdentityServer"),
-            ($"/Admin/Apis/Editor?name={apiName}", $"{apiName} - API Resources - IdentityServer"),
-            ($"/Admin/ApiScopes/Edit?name={apiScopeName}", $"{apiScopeName} - API Scopes - IdentityServer"),
-            ($"/Admin/IdentityResources/Edit?name={identityResourceName}", $"{identityResourceName} - Identity Resources - IdentityServer"),
-            ($"/Admin/Users/Details?id={userId}", $"{userName} - Users - IdentityServer"),
-            ($"/Admin/Users/ResetPassword/{userId}", $"Reset Password - {userName} - Users - IdentityServer")
+            ($"/Admin/Clients/Details/{clientId}", $"{clientName} - Clients - {AdminWebFactory.ApplicationName}"),
+            ($"/Admin/Clients/Basics/{clientId}", $"Basics - {clientName} - Clients - {AdminWebFactory.ApplicationName}"),
+            ($"/Admin/Clients/Authentication/{clientId}", $"Authentication - {clientName} - Clients - {AdminWebFactory.ApplicationName}"),
+            ($"/Admin/Clients/Permissions/{clientId}", $"Permissions - {clientName} - Clients - {AdminWebFactory.ApplicationName}"),
+            ($"/Admin/Clients/Secrets/{clientId}", $"Secrets - {clientName} - Clients - {AdminWebFactory.ApplicationName}"),
+            ($"/Admin/Clients/TokenSettings/{clientId}", $"Token Settings - {clientName} - Clients - {AdminWebFactory.ApplicationName}"),
+            ($"/Admin/Clients/Clone/{clientId}", $"Clone - {clientName} - Clients - {AdminWebFactory.ApplicationName}"),
+            ($"/Admin/Apis/Editor?name={apiName}", $"{apiName} - API Resources - {AdminWebFactory.ApplicationName}"),
+            ($"/Admin/ApiScopes/Edit?name={apiScopeName}", $"{apiScopeName} - API Scopes - {AdminWebFactory.ApplicationName}"),
+            ($"/Admin/IdentityResources/Edit?name={identityResourceName}", $"{identityResourceName} - Identity Resources - {AdminWebFactory.ApplicationName}"),
+            ($"/Admin/Users/Details?id={userId}", $"{userName} - Users - {AdminWebFactory.ApplicationName}"),
+            ($"/Admin/Users/ResetPassword/{userId}", $"Reset Password - {userName} - Users - {AdminWebFactory.ApplicationName}")
         };
 
         foreach ((string url, string expectedTitle) in expectedTitles)
@@ -219,7 +219,7 @@ public class AdminAccessibilityMarkupTests : IClassFixture<AdminWebFactory>
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         IDocument doc = await GetDocumentAsync(response);
 
-        Assert.Equal("Admin Dashboard - IdentityServer", doc.Title);
+        Assert.Equal($"Admin Dashboard - {AdminWebFactory.ApplicationName}", doc.Title);
 
         IElement? alertLink = doc.QuerySelector("a.dashboard-alert-link");
         Assert.NotNull(alertLink);

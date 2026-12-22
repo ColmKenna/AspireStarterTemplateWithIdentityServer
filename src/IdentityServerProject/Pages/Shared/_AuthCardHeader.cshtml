@@ -1,10 +1,13 @@
+@using IdentityServerProject.Configuration
+@using Microsoft.Extensions.Options
 @model AuthCardHeaderModel
+@inject IOptions<AccountOptions> Accounts
 
 <div class="auth-card-header">
     <div class="auth-brand">
         <div class="brand-icon" aria-hidden="true">id</div>
         <div class="auth-brand-text">
-            <span class="auth-brand-name">IdentityServer</span>
+            <span class="auth-brand-name">@Accounts.Value.ApplicationName</span>
             <span class="auth-brand-sub">@Model.BrandSubtitle</span>
         </div>
     </div>

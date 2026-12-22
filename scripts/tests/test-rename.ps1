@@ -100,14 +100,14 @@ function Invoke-RemoveSamples {
 }
 
 # Every remaining use of the sample's name, except the scripts that have to spell it and the
-# fixtures and historical documents that rename-template.ps1 leaves alone.
+# fixtures that rename-template.ps1 leaves alone.
 function Get-SampleNameReferences {
     param([string]$Root)
     @(Get-ChildItem -LiteralPath $Root -Recurse -File -Force |
         Where-Object {
             $relative = [IO.Path]::GetRelativePath($Root, $_.FullName).Replace('\', '/')
             $_.Name -notin @('rename-template.ps1', 'remove-samples.ps1', 'test-rename.ps1') -and
-            $relative -notmatch '(^|/)(bin|obj|node_modules)/|^docs/|^tests/(unit|integration)/[^/]+\.Admin\.|^src/[^/]+/tests/'
+            $relative -notmatch '(^|/)(bin|obj|node_modules)/|^tests/(unit|integration)/[^/]+\.Admin\.|^src/[^/]+/tests/'
         } |
         Select-String -Pattern 'Sales' |
         ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
@@ -219,6 +219,9 @@ try {
         Assert-That ($appHost.Contains($name)) "AppHost uses $name"
     }
 
+    $settings = Get-Content -LiteralPath (Join-Path $copyA "src/$PrefixA/appsettings.json") -Raw | ConvertFrom-Json
+    Assert-That ($settings.Accounts.ApplicationName -ceq 'Contoso Identity') 'pages and emails show the new name'
+
     $migrationsDirectory = Join-Path $copyA "src/$PrefixA/Migrations"
     Assert-That -Condition (Test-Path -LiteralPath (Join-Path $migrationsDirectory 'Application')) `
         -Because 'migration history is preserved, not regenerated'
@@ -237,6 +240,10 @@ try {
     Assert-That -Condition (Select-String -LiteralPath (Join-Path $copyA '.github/workflows/ci.yml') `
             -Pattern "$PrefixA.slnx" -SimpleMatch -Quiet) `
         -Because 'the CI workflow targets the renamed solution'
+
+    $workflow = Get-Content -LiteralPath (Join-Path $copyA '.github/workflows/ci.yml') -Raw
+    Assert-That ($workflow -notmatch 'rename|template:|Without Samples') 'the CI workflow drops the jobs that test the template'
+    Assert-That ($workflow.Contains('npm run typecheck') -and $workflow.Contains('check-contrast.py')) 'the CI workflow keeps the jobs around them'
 
     $projectPath = "../$PrefixA/$PrefixA.csproj"
     Assert-That -Condition (Select-String -LiteralPath (Join-Path $copyA 'src/AppHost/AppHost.cs') `

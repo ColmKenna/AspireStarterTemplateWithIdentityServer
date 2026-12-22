@@ -9,11 +9,15 @@
     names, OAuth client IDs, Aspire resource names and page titles change with it. Also gives the
     generated instance its own identity so two instances generated from this template can run
     side by side: fresh UserSecretsId values, its own Data Protection application name, and its
-    own SQL Server data volume.
+    own SQL Server data volume. The name shown on its pages and in its emails
+    (Accounts:ApplicationName) is set from the prefix too.
 
     EF Core migration history is preserved. Migrations, their .Designer.cs files, and the model
     snapshots are rewritten in place rather than regenerated, so existing schema upgrades stay
     reproducible and the reviewed migration bundles keep working.
+
+    CI jobs that test the template itself are removed, because they need the original names. They sit
+    between lines containing 'template:begin' and 'template:end'.
 
     To delete the sample applications instead, run scripts/remove-samples.ps1 before or after this.
 
@@ -85,7 +89,9 @@ $TemplatePattern = @(
     '(?<package>(?<![A-Za-z0-9])sales(?=[-.]))'
 ) -join '|'
 # Test fixtures here use 'sales' as arbitrary scope and client data, not as this product's name.
-$FixturePattern = '^(tests[\\/](unit|integration)[\\/]IdentityServerProject\.Admin\.|src[\\/]IdentityServerProject[\\/]tests[\\/]|docs[\\/])'
+$FixturePattern = '^(tests[\\/](unit|integration)[\\/]IdentityServerProject\.Admin\.|src[\\/]IdentityServerProject[\\/]tests[\\/])'
+# Parts of shared files that only make sense in the template, such as the CI jobs that rename it.
+$TemplateOnlyPattern = '(?ms)^[^\n]*\btemplate:begin\b[^\n]*\n.*?^[^\n]*\btemplate:end\b[^\n]*(?:\n|\z)'
 $DefaultHttpsPort = 7201
 # The identity server's URL, its AppHost endpoint, and the port list in test-first-run.ps1.
 # Never the bare number, which also turns up inside hashes and lockfiles.
@@ -197,6 +203,7 @@ rename lands as a reviewable diff, or pass -Force to proceed anyway.
 $slug = ($NewPrefix -replace '[^A-Za-z0-9]+', '-').Trim('-').ToLowerInvariant()
 if (-not $slug) { $slug = 'app' }
 $VolumeName = "$slug-sqlserver-data"
+$displayName = $NewPrefix.Replace('.', ' ')
 $typeName = $NewPrefix.Replace('.', '')
 $variableName = $typeName.Substring(0, 1).ToLowerInvariant() + $typeName.Substring(1)
 
@@ -209,7 +216,7 @@ $Replacement = [System.Text.RegularExpressions.MatchEvaluator] {
     if ($groups['type'].Success) { return $typeName }
     if ($groups['variable'].Success) { return $variableName }
     if ($groups['snake'].Success) { return $slug.Replace('-', '_') }
-    return $NewPrefix.Replace('.', ' ')
+    return $displayName
 }
 
 # Named for the original sample domain. The content pass updates references to it, and step 5
@@ -263,6 +270,7 @@ foreach ($file in Get-ChildItem -LiteralPath $Root -Recurse -File -Force) {
 
     $relativePath = [IO.Path]::GetRelativePath($Root, $file.FullName)
     $pattern = if ($relativePath -match $FixturePattern) { "(?<project>$ProjectPattern|\bSales(?=\.slnx\b))" } else { $TemplatePattern }
+    $content = [regex]::Replace($content, $TemplateOnlyPattern, '')
     $content = [regex]::Replace($content, $pattern, $Replacement)
 
     # Every reference moves together. Moving only the endpoint leaves the sample applications
@@ -312,6 +320,16 @@ foreach ($projectFile in Get-ChildItem -LiteralPath $Root -Recurse -File -Force 
     }
 }
 if ($secretsUpdated -eq 0) { Write-Change 'no UserSecretsId entries found' }
+
+# The name people see on every page and in emails. The step above leaves it alone, because
+# 'IdentityServer' on its own is Duende's product name everywhere else.
+$settingsFile = Join-Path $Root "src/$OldPrefix/appsettings.json"
+$content = [System.IO.File]::ReadAllText($settingsFile)
+$updated = $content -replace '(?<="ApplicationName":\s*")[^"]*', $displayName
+if ($updated -ne $content) {
+    Write-Change "src/$OldPrefix/appsettings.json -> application name '$displayName'"
+    if (-not $Preview) { [System.IO.File]::WriteAllText($settingsFile, $updated, $utf8NoBom) }
+}
 
 # A named data volume, so two generated instances do not share one SQL Server data directory.
 # Left unnamed, Aspire derives the name from the AppHost project — which this script does not
