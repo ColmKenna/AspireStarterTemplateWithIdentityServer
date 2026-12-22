@@ -16,6 +16,7 @@
         <!-- samples:end -->
         <PackageReference Include="Aspire.Hosting.SqlServer"/>
         <PackageReference Include="Microsoft.Bcl.Cryptography"/>
+        <PackageReference Include="YamlDotNet"/>
     </ItemGroup>
 
 </Project>
