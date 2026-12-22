@@ -100,8 +100,10 @@ public sealed partial class UserDetailsService
                 RoleChangeResult.Failed(
                     $"'{outcome.TargetName}' is the last SysAdmin. Assign the role to another user before removing it here.",
                     AuditReasonCode.LastAdministrator)),
-            RoleRemovalStatus.ValidationFailed => (AuditReasonCode.ValidationFailed, outcome.ErrorMessage!,
-                RoleChangeResult.Failed(outcome.ErrorMessage!, AuditReasonCode.ValidationFailed,
+            // The caller's pattern match treats a null message as "not denied".
+            RoleRemovalStatus.ValidationFailed => (AuditReasonCode.ValidationFailed,
+                outcome.ErrorMessage ?? "Validation failed.",
+                RoleChangeResult.Failed(outcome.ErrorMessage ?? "Validation failed.", AuditReasonCode.ValidationFailed,
                     AdminMutationStatus.ValidationFailed)),
             _ => null
         };
