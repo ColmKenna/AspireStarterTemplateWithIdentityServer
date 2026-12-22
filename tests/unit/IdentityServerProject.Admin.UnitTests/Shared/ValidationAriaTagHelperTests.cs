@@ -679,4 +679,136 @@ public class ValidationAriaTagHelperTests
         Assert.False(output.Attributes.ContainsName("aria-invalid"));
         Assert.False(output.Attributes.ContainsName("aria-describedby"));
     }
+
+    [Fact]
+    public void Process_HtmlContentHiddenType_IsSkipped()
+    {
+        var attrs = new TagHelperAttributeList
+        {
+            { "type", new HtmlString("hidden") },
+            { "id", "Input_Username" }
+        };
+        var (helper, context, output) = CreateTagHelper(
+            "input",
+            nameof(SampleFormModel.Username),
+            "Input.Username",
+            modelError: "Invalid",
+            initialAttributes: attrs);
+
+        helper.Process(context, output);
+
+        Assert.False(output.Attributes.ContainsName("aria-invalid"));
+        Assert.False(output.Attributes.ContainsName("aria-describedby"));
+    }
+
+    [Fact]
+    public void Process_HtmlContentNameInContextAllAttributesWithHtmlFieldPrefix_ResolvesPrefixedModelStateKey()
+    {
+        var metadataProvider = new EmptyModelMetadataProvider();
+        var viewData = new ViewDataDictionary<SampleFormModel>(metadataProvider, new ModelStateDictionary());
+        viewData.TemplateInfo.HtmlFieldPrefix = "Input";
+
+        var viewContext = new ViewContext { ViewData = viewData };
+        viewContext.ModelState.AddModelError("Input.RedirectUris", "Invalid URI.");
+
+        var helper = new ValidationAriaTagHelper
+        {
+            For = null,
+            ValidationErrorId = "  redirect-uris-error  ",
+            ViewContext = viewContext
+        };
+
+        var contextAttributes = new TagHelperAttributeList
+        {
+            { "name", new HtmlString("  RedirectUris  ") }
+        };
+        var context = new TagHelperContext("input", contextAttributes, new Dictionary<object, object>(), "ctx-name-id");
+        var output = new TagHelperOutput(
+            "input",
+            new TagHelperAttributeList(),
+            (_, _) => Task.FromResult<TagHelperContent>(new DefaultTagHelperContent()));
+
+        helper.Process(context, output);
+
+        Assert.Equal("true", output.Attributes["aria-invalid"].Value);
+        Assert.Equal("redirect-uris-error", output.Attributes["aria-describedby"].Value);
+    }
+
+    [Fact]
+    public void Process_WhitespaceOnlyHelpId_DoesNotModifyDescribedBy()
+    {
+        var attrs = new TagHelperAttributeList { { "id", "Input_Username" } };
+        var (helper, context, output) = CreateTagHelper(
+            "input",
+            nameof(SampleFormModel.Username),
+            "Input.Username",
+            modelError: null,
+            initialAttributes: attrs,
+            helpId: "   \t  ");
+
+        helper.Process(context, output);
+
+        Assert.False(output.Attributes.ContainsName("aria-describedby"));
+    }
+
+    [Fact]
+    public void Process_HelpIdWithExistingExplicitValidationErrorIdWithoutErrorSuffix_InsertsHelpIdBeforeExplicitErrorId()
+    {
+        var attrs = new TagHelperAttributeList
+        {
+            { "id", "Input_Username" },
+            { "aria-describedby", "custom-validation-msg" }
+        };
+        var (helper, context, output) = CreateTagHelper(
+            "input",
+            nameof(SampleFormModel.Username),
+            "Input.Username",
+            modelError: null,
+            initialAttributes: attrs,
+            explicitErrorId: "custom-validation-msg",
+            helpId: "username-help");
+
+        helper.Process(context, output);
+
+        Assert.False(output.Attributes.ContainsName("aria-invalid"));
+        Assert.Equal("username-help custom-validation-msg", output.Attributes["aria-describedby"].Value);
+    }
+
+    [Fact]
+    public void ValidationMessageIdTagHelper_WithHtmlFieldPrefix_SetsPrefixedSanitizedId_AndSkipsWhenNullContext()
+    {
+        var metadataProvider = new EmptyModelMetadataProvider();
+        ModelMetadata containerMetadata = metadataProvider.GetMetadataForType(typeof(SampleFormModel));
+        ModelMetadata propertyMetadata = metadataProvider.GetMetadataForProperty(typeof(SampleFormModel), nameof(SampleFormModel.Username));
+        var modelExplorer = new ModelExplorer(metadataProvider, new ModelExplorer(metadataProvider, containerMetadata, new SampleFormModel()), propertyMetadata, string.Empty);
+
+        var viewData = new ViewDataDictionary<SampleFormModel>(metadataProvider, new ModelStateDictionary());
+        viewData.TemplateInfo.HtmlFieldPrefix = "Input";
+        var viewContext = new ViewContext { ViewData = viewData };
+
+        var helper = new ValidationMessageIdTagHelper
+        {
+            For = new ModelExpression("Username", modelExplorer),
+            ViewContext = viewContext
+        };
+
+        var output = new TagHelperOutput(
+            "span",
+            new TagHelperAttributeList(),
+            (_, _) => Task.FromResult<TagHelperContent>(new DefaultTagHelperContent()));
+        helper.Process(new TagHelperContext("span", new TagHelperAttributeList(), new Dictionary<object, object>(), "span-prefix"), output);
+        Assert.Equal("Input_Username-error", output.Attributes["id"].Value);
+
+        var nullContextHelper = new ValidationMessageIdTagHelper
+        {
+            For = new ModelExpression("Username", modelExplorer),
+            ViewContext = null
+        };
+        var skippedOutput = new TagHelperOutput(
+            "span",
+            new TagHelperAttributeList(),
+            (_, _) => Task.FromResult<TagHelperContent>(new DefaultTagHelperContent()));
+        nullContextHelper.Process(new TagHelperContext("span", new TagHelperAttributeList(), new Dictionary<object, object>(), "span-null"), skippedOutput);
+        Assert.False(skippedOutput.Attributes.ContainsName("id"));
+    }
 }
