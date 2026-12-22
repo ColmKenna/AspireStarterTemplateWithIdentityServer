@@ -257,6 +257,15 @@ builder.Services
 
 To use names of your own, create them under **API Resources** and **API Scopes** in the admin console.
 
+### Sign in on a device without a browser
+
+A TV or a command-line tool can let its user sign in on a phone or computer instead:
+
+1. In the admin console, create a client for it. Then choose **Manage flows & URIs** on the client's page, select only the `device_code` grant type, and clear **Require Client Secret**, because a device can't keep a secret.
+2. The device sends its client ID and scopes to `/connect/deviceauthorization`. The answer contains a code, the address of the `/device` page, and a link to that page with the code filled in.
+3. The device shows the code and the address, or the link as a QR code. The user opens it, signs in, and chooses **Allow** or **Deny**.
+4. Meanwhile, the device asks `/connect/token` for its tokens every 5 seconds. The code works for 5 minutes.
+
 <!-- samples:begin -->
 ### Learn from the samples
 
@@ -578,6 +587,7 @@ Package versions are set in `Directory.Packages.props`, and the SDK version in `
 - **Registration** (`/Account/Register`): a new user must open a link sent by email before they can sign in. The page answers the same way whether or not the address already has an account.
 - **Forgotten password** (`/Account/ForgotPassword`): a reset link works once, for up to 3 hours, and ends the user's other sessions.
 - **Two-factor sign-in** (`/Account/Manage`): any authenticator app, plus 10 single-use recovery codes. An administrator can turn it off for someone who has lost both, from **Users → Details**.
+- **Device sign-in** (`/device`): a user approves a TV or command-line tool by entering the code it shows. See [Sign in on a device without a browser](#sign-in-on-a-device-without-a-browser).
 
 ### Admin console
 

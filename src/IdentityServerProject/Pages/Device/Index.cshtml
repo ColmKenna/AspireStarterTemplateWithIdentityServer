@@ -1,0 +1,46 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Connect a device";
+}
+
+@if (Model.Approved == true)
+{
+    <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Device connected", "You can close this page and go back to the device")'/>
+}
+else if (Model.Approved == false)
+{
+    <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Device not connected", "It did not get access to your account. You can close this page")'/>
+}
+else if (Model.ClientName is not null)
+{
+    <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", $"Connect {Model.ClientName}?")'/>
+    <div class="device-request">
+        <p>Allow this only if you started it yourself, and your device shows this code:</p>
+        <p class="device-code">@Model.UserCode</p>
+        <p>It will be signed in as <strong>@User.Identity?.Name</strong>, with access to:</p>
+        <ul>
+            @foreach (string permission in Model.Permissions)
+            {
+                <li>@permission</li>
+            }
+        </ul>
+    </div>
+    <form method="post" class="device-answer">
+        <input type="hidden" name="userCode" value="@Model.UserCode"/>
+        <button type="submit" name="approved" value="true" class="btn-primary">Allow</button>
+        <button type="submit" name="approved" value="false" class="btn-secondary">Deny</button>
+    </form>
+}
+else
+{
+    <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Connect a device", "Enter the code that the device shows")'/>
+    <partial name="_AuthError" model="Model.ErrorMessage"/>
+    <form method="get" asp-page="/Device/Index" class="auth-form">
+        <div class="form-field">
+            <label for="user-code" class="form-label">Code</label>
+            <input id="user-code" name="userCode" value="@Model.UserCode" class="form-control" inputmode="numeric" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus required/>
+        </div>
+        <button type="submit" class="btn-primary auth-submit-btn">Continue</button>
+    </form>
+}
