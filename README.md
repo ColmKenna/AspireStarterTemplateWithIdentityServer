@@ -365,8 +365,8 @@ pwsh -File ./scripts/Create-MigrationBundles.ps1
 If you deploy the sample API, also run `./artifacts/migrations/ordering` with the `OrderingDb` connection string.
 
 <!-- samples:end -->
-- Build them on the same kind of system that will run them. For a Linux server, run the script on Linux, for example in CI.
-- On Windows, their names end in `.exe`.
+- They run on the kind of system that built them. To build them for another kind, name it, for example `-RuntimeIdentifier linux-x64`.
+- For Windows, their names end in `.exe`.
 - The machine that runs them needs the .NET 11 runtime.
 - Running them again is safe. Do so for each release, before you start the new version.
 
@@ -454,7 +454,7 @@ npm run build
 <!-- samples:end -->
 **Browser tests** run against the started application. See [tests/e2e](tests/e2e/README.md).
 
-CI runs the .NET tests and a colour contrast check on each pull request. It doesn't run the admin console tests or the browser tests, so run those yourself when you change a page.
+CI runs the .NET tests, the admin console tests and a colour contrast check on each pull request. It doesn't run the browser tests, so run those yourself when you change a page.
 
 <!-- template:begin -->
 ### Test the template itself
@@ -587,6 +587,7 @@ Package versions are set in `Directory.Packages.props`, and the SDK version in `
 - **Registration** (`/Account/Register`): a new user must open a link sent by email before they can sign in. The page answers the same way whether or not the address already has an account.
 - **Forgotten password** (`/Account/ForgotPassword`): a reset link works once, for up to 3 hours, and ends the user's other sessions.
 - **Two-factor sign-in** (`/Account/Manage`): any authenticator app, plus 10 single-use recovery codes. An administrator can turn it off for someone who has lost both, from **Users → Details**.
+- **Consent** (`/consent`): users choose what an application may use. To ask them, open the client, choose **Configure token lifetimes**, and select **Require Consent**. The **Required** and **Emphasize** settings of each scope apply here.
 - **Device sign-in** (`/device`): a user approves a TV or command-line tool by entering the code it shows. See [Sign in on a device without a browser](#sign-in-on-a-device-without-a-browser).
 
 ### Admin console

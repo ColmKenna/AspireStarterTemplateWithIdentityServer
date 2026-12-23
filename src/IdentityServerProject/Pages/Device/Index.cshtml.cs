@@ -2,6 +2,7 @@ using Duende.IdentityServer.Events;
 using Duende.IdentityServer.Extensions;
 using Duende.IdentityServer.Models;
 using Duende.IdentityServer.Services;
+using IdentityServerProject.Pages.Consent;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace IdentityServerProject.Pages.Device;
@@ -22,7 +23,7 @@ public sealed class IndexModel(
     /// <summary>The application that is asking, once a code has been found.</summary>
     public string? ClientName { get; private set; }
 
-    public IReadOnlyList<string> Permissions { get; private set; } = [];
+    public IReadOnlyList<RequestedPermission> Permissions { get; private set; } = [];
 
     /// <summary>The user's answer, once they have given one.</summary>
     public bool? Approved { get; private set; }
@@ -34,15 +35,21 @@ public sealed class IndexModel(
         if (UserCode.Length > 0) await FindRequestAsync();
     }
 
-    public async Task OnPostAsync(string? userCode, bool approved)
+    public async Task OnPostAsync(string? userCode, bool approved, string[] scopes)
     {
         UserCode = Normalize(userCode);
-        DeviceFlowAuthorizationRequest? request = await FindRequestAsync();
+        DeviceFlowAuthorizationRequest? request = await FindRequestAsync(scopes);
         if (request is null) return;
 
-        string[] requestedScopes = request.ValidatedResources.RawScopeValues.ToArray();
+        string[] selectedScopes = RequestedPermission.SelectedScopes(Permissions);
+        if (approved && selectedScopes.Length == 0)
+        {
+            ErrorMessage = "Choose at least one permission, or deny the request.";
+            return;
+        }
+
         ConsentResponse consent = approved
-            ? new ConsentResponse { ScopesValuesConsented = requestedScopes }
+            ? new ConsentResponse { ScopesValuesConsented = selectedScopes }
             : new ConsentResponse { Error = InteractionError.AccessDenied };
 
         DeviceFlowInteractionResult result =
@@ -54,10 +61,11 @@ public sealed class IndexModel(
         }
 
         Approved = approved;
+        IEnumerable<string> requestedScopes = request.ValidatedResources.RawScopeValues;
         await events.RaiseAsync(
             approved
                 ? new ConsentGrantedEvent(
-                    User.GetSubjectId(), request.Client.ClientId, requestedScopes, requestedScopes, consent.RememberConsent)
+                    User.GetSubjectId(), request.Client.ClientId, requestedScopes, selectedScopes, consent.RememberConsent)
                 : new ConsentDeniedEvent(User.GetSubjectId(), request.Client.ClientId, requestedScopes),
             HttpContext.RequestAborted);
     }
@@ -66,7 +74,7 @@ public sealed class IndexModel(
     private static string Normalize(string? userCode) =>
         (userCode ?? string.Empty).Replace(" ", string.Empty).Replace("-", string.Empty);
 
-    private async Task<DeviceFlowAuthorizationRequest?> FindRequestAsync()
+    private async Task<DeviceFlowAuthorizationRequest?> FindRequestAsync(string[]? selectedScopes = null)
     {
         DeviceFlowAuthorizationRequest? request = await IsDeviceWaitingAsync()
             ? await interaction.GetAuthorizationContextAsync(UserCode, HttpContext.RequestAborted)
@@ -78,13 +86,7 @@ public sealed class IndexModel(
         }
 
         ClientName = request.Client.ClientName ?? request.Client.ClientId;
-        Resources resources = request.ValidatedResources.Resources;
-        Permissions =
-        [
-            .. resources.IdentityResources.Select(resource => resource.DisplayName ?? resource.Name),
-            .. resources.ApiScopes.Select(scope => scope.DisplayName ?? scope.Name),
-            .. resources.OfflineAccess ? ["Stay signed in"] : Array.Empty<string>()
-        ];
+        Permissions = RequestedPermission.List(request.ValidatedResources, selectedScopes);
         return request;
     }
 

@@ -15,21 +15,17 @@ else if (Model.Approved == false)
 else if (Model.ClientName is not null)
 {
     <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", $"Connect {Model.ClientName}?")'/>
-    <div class="device-request">
+    <partial name="_AuthError" model="Model.ErrorMessage"/>
+    <form method="post" class="access-request">
+        <input type="hidden" name="userCode" value="@Model.UserCode"/>
         <p>Allow this only if you started it yourself, and your device shows this code:</p>
         <p class="device-code">@Model.UserCode</p>
-        <p>It will be signed in as <strong>@User.Identity?.Name</strong>, with access to:</p>
-        <ul>
-            @foreach (string permission in Model.Permissions)
-            {
-                <li>@permission</li>
-            }
-        </ul>
-    </div>
-    <form method="post" class="device-answer">
-        <input type="hidden" name="userCode" value="@Model.UserCode"/>
-        <button type="submit" name="approved" value="true" class="btn-primary">Allow</button>
-        <button type="submit" name="approved" value="false" class="btn-secondary">Deny</button>
+        <p>It will be signed in as <strong>@User.Identity?.Name</strong>.</p>
+        <partial name="_RequestedPermissions" model="Model.Permissions"/>
+        <div class="access-answer">
+            <button type="submit" name="approved" value="true" class="btn-primary">Allow</button>
+            <button type="submit" name="approved" value="false" class="btn-secondary">Deny</button>
+        </div>
     </form>
 }
 else
