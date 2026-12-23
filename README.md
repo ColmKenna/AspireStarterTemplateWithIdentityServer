@@ -454,7 +454,7 @@ npm run build
 <!-- samples:end -->
 **Browser tests** run against the started application. See [tests/e2e](tests/e2e/README.md).
 
-CI runs the .NET tests and a colour contrast check on each pull request. It doesn't run the admin console tests or the browser tests, so run those yourself when you change a page.
+CI runs the .NET tests, the admin console tests and a colour contrast check on each pull request. It doesn't run the browser tests, so run those yourself when you change a page.
 
 <!-- template:begin -->
 ### Test the template itself
