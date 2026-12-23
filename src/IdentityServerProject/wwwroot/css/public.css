@@ -1,5 +1,5 @@
 /* =============================================================================
-   Public and auth pages — sign-in, sign-out, access denied, consent and error.
+   Public and auth pages — sign-in, sign-out, access denied, consent, device and error.
    Loaded by _Layout after shared.css, which supplies the tokens, reset, buttons
    and form controls these rules build on.
    ============================================================================= */
@@ -240,4 +240,33 @@ body.public-page .public-container {
     gap: 8px;
     margin: 14px 0;
     list-style: none;
+}
+
+/* ============ Device sign-in ============ */
+.device-request {
+    display: grid;
+    gap: 14px;
+}
+
+.device-request ul {
+    padding-left: 20px;
+}
+
+.device-code {
+    font-family: monospace;
+    font-size: 1.6rem;
+    letter-spacing: .12em;
+    text-align: center;
+}
+
+.device-answer {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 24px;
+}
+
+.device-answer button {
+    justify-content: center;
+    font-size: .95rem;
 }

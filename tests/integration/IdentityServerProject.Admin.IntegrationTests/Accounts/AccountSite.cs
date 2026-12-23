@@ -4,6 +4,9 @@ using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
+using Duende.IdentityServer.EntityFramework.DbContexts;
+using Duende.IdentityServer.EntityFramework.Mappers;
+using Duende.IdentityServer.Models;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Data;
 using IdentityServerProject.Email;
@@ -12,6 +15,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -44,6 +48,7 @@ public sealed class AccountSite : IDisposable
             {
                 services.AddSingleton<IEmailTransport>(Mailbox);
                 services.AddSingleton(this);
+                services.AddSingleton(Clock);
                 services.AddAuthentication(options =>
                     {
                         options.DefaultAuthenticateScheme = IdentityConstants.ApplicationScheme;
@@ -56,14 +61,28 @@ public sealed class AccountSite : IDisposable
 
     public Mailbox Mailbox { get; } = new();
 
+    public TimeProvider Clock { get; init; } = TimeProvider.System;
+
     /// <summary>The claims the provider returns, or null when the user cancels there.</summary>
     public Claim[]? ExternalUser { get; set; }
 
-    public Browser OpenBrowser() => new(_factory.CreateClient(new WebApplicationFactoryClientOptions
+    public Browser OpenBrowser() => new(CreateClient());
+
+    /// <summary>For calls that an application makes itself, without a browser.</summary>
+    public HttpClient CreateClient() => _factory.CreateClient(new WebApplicationFactoryClientOptions
     {
         BaseAddress = new Uri("https://localhost"),
         AllowAutoRedirect = false
-    }));
+    });
+
+    public async Task AddClientAsync(Client client, params IdentityResource[] identityResources)
+    {
+        await using AsyncServiceScope scope = _factory.Services.CreateAsyncScope();
+        ConfigurationDbContext configuration = scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>();
+        configuration.IdentityResources.AddRange(identityResources.Select(resource => resource.ToEntity()));
+        configuration.Clients.Add(client.ToEntity());
+        await configuration.SaveChangesAsync();
+    }
 
     public async Task<T> WithUsersAsync<T>(Func<UserManager<ApplicationUser>, Task<T>> action)
     {
@@ -169,6 +188,9 @@ public sealed class Browser(HttpClient client) : IDisposable
         }
 
         string action = button.GetAttribute("formaction") ?? form.GetAttribute("action") ?? _path;
+        if (form.Method == "get")
+            return OpenAsync(QueryHelpers.AddQueryString(action.Split('?')[0], values!));
+
         return SendAsync(new HttpRequestMessage(HttpMethod.Post, action.Length == 0 ? _path : action)
         {
             Content = new FormUrlEncodedContent(values)
