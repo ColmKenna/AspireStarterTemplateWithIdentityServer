@@ -45,16 +45,14 @@ public sealed class DeviceSignInTests : IAsyncLifetime
         Assert.Equal("Connect Living room TV?", Heading(browser));
         Assert.Contains(code.UserCode, browser.Text);
         Assert.Contains(Email, browser.Text);
-        Assert.Equal(
-            ["Your user identifier", "Your email address", "Stay signed in"],
-            browser.Page.QuerySelectorAll("li").Select(item => item.TextContent));
-
+        browser.Clear("Your email address");
         await browser.PressAsync("Allow");
 
         Assert.Equal("Device connected", Heading(browser));
         (HttpStatusCode status, JsonElement tokens) = await RequestTokensAsync(device, code);
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Equal(_userId, new JwtSecurityToken(tokens.GetProperty("id_token").GetString()).Subject);
+        Assert.Equal("openid offline_access", tokens.GetProperty("scope").GetString());
         Assert.False(string.IsNullOrEmpty(tokens.GetProperty("refresh_token").GetString()));
     }
 

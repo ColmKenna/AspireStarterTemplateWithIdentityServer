@@ -1,20 +1,18 @@
 @page
 @model IndexModel
 @{
-    ViewData["Title"] = "Consent";
+    ViewData["Title"] = "Allow access";
 }
 
-<h1>@Model.ClientName is requesting access to:</h1>
+<partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", $"Allow {Model.ClientName}?")'/>
+<partial name="_AuthError" model="Model.ErrorMessage"/>
 
-<ul>
-    @foreach (var scope in Model.ScopesRequested)
-    {
-        <li>@(scope.DisplayName ?? scope.Value)</li>
-    }
-</ul>
-
-<form method="post">
+<form method="post" class="access-request">
     <input type="hidden" name="returnUrl" value="@Model.ReturnUrl"/>
-    <button type="submit" name="consented" value="true">Allow</button>
-    <button type="submit" name="consented" value="false">Deny</button>
+    <p>You will be signed in to it as <strong>@User.Identity?.Name</strong>.</p>
+    <partial name="_RequestedPermissions" model="Model.Permissions"/>
+    <div class="access-answer">
+        <button type="submit" name="consented" value="true" class="btn-primary">Allow</button>
+        <button type="submit" name="consented" value="false" class="btn-secondary">Deny</button>
+    </div>
 </form>

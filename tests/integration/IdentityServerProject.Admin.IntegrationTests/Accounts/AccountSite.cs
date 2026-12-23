@@ -170,6 +170,16 @@ public sealed class Browser(HttpClient client) : IDisposable
         return response.StatusCode;
     }
 
+    /// <summary>Clears the checkbox whose label starts with this text.</summary>
+    public void Clear(string labelText)
+    {
+        IHtmlInputElement checkbox = Page.QuerySelectorAll("label")
+            .Single(label => label.TextContent.Trim().StartsWith(labelText, StringComparison.Ordinal))
+            .QuerySelector<IHtmlInputElement>("input[type=checkbox]")!;
+        Assert.True(checkbox.IsChecked && !checkbox.IsDisabled);
+        checkbox.IsChecked = false;
+    }
+
     /// <summary>Fills in the form that holds the button with this text, then presses the button.</summary>
     public Task PressAsync(string buttonText, params (string Name, string Value)[] inputs)
     {
@@ -177,15 +187,18 @@ public sealed class Browser(HttpClient client) : IDisposable
             .First(candidate => candidate.TextContent.Trim().StartsWith(buttonText, StringComparison.Ordinal));
         IHtmlFormElement form = button.Form!;
 
-        Dictionary<string, string> values = form.QuerySelectorAll<IHtmlInputElement>("input[name]")
-            .ToDictionary(input => input.Name!, input => input.Value);
-        if (!string.IsNullOrEmpty(button.Name))
-            values[button.Name] = button.Value;
+        List<KeyValuePair<string, string>> values = form.QuerySelectorAll<IHtmlInputElement>("input[name]")
+            .Where(input => !input.IsDisabled && (input.Type != "checkbox" || input.IsChecked))
+            .Select(input => KeyValuePair.Create(input.Name!, input.Value))
+            .ToList();
         foreach ((string name, string value) in inputs)
         {
-            Assert.Contains(name, values.Keys);
-            values[name] = value;
+            Assert.Equal(1, values.RemoveAll(input => input.Key == name));
+            values.Add(KeyValuePair.Create(name, value));
         }
+
+        if (!string.IsNullOrEmpty(button.Name))
+            values.Add(KeyValuePair.Create(button.Name, button.Value));
 
         string action = button.GetAttribute("formaction") ?? form.GetAttribute("action") ?? _path;
         if (form.Method == "get")

@@ -587,6 +587,7 @@ Package versions are set in `Directory.Packages.props`, and the SDK version in `
 - **Registration** (`/Account/Register`): a new user must open a link sent by email before they can sign in. The page answers the same way whether or not the address already has an account.
 - **Forgotten password** (`/Account/ForgotPassword`): a reset link works once, for up to 3 hours, and ends the user's other sessions.
 - **Two-factor sign-in** (`/Account/Manage`): any authenticator app, plus 10 single-use recovery codes. An administrator can turn it off for someone who has lost both, from **Users → Details**.
+- **Consent** (`/consent`): users choose what an application may use. To ask them, open the client, choose **Configure token lifetimes**, and select **Require Consent**. The **Required** and **Emphasize** settings of each scope apply here.
 - **Device sign-in** (`/device`): a user approves a TV or command-line tool by entering the code it shows. See [Sign in on a device without a browser](#sign-in-on-a-device-without-a-browser).
 
 ### Admin console

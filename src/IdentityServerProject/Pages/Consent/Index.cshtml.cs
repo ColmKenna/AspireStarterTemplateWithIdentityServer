@@ -16,7 +16,8 @@ public sealed class IndexModel(
 
     public string? ReturnUrl { get; set; }
     public string? ClientName { get; set; }
-    public IEnumerable<ScopeViewModel> ScopesRequested { get; set; } = [];
+    public string? ErrorMessage { get; private set; }
+    public IReadOnlyList<RequestedPermission> Permissions { get; private set; } = [];
 
     public async Task<IActionResult> OnGetAsync(string returnUrl)
     {
@@ -24,27 +25,30 @@ public sealed class IndexModel(
             await _interaction.GetAuthorizationContextAsync(returnUrl, HttpContext.RequestAborted);
         if (request is null) return RedirectToPage("/Error");
 
-        ReturnUrl = returnUrl;
-        ClientName = request.Client.ClientName ?? request.Client.ClientId;
-        ScopesRequested = request.ValidatedResources.Resources.ApiScopes
-            .Select(s => new ScopeViewModel(s.Name, s.DisplayName))
-            .Concat(request.ValidatedResources.Resources.IdentityResources
-                .Select(s => new ScopeViewModel(s.Name, s.DisplayName)));
-
+        ShowRequest(returnUrl, request, RequestedPermission.List(request.ValidatedResources));
         return Page();
     }
 
-    public async Task<IActionResult> OnPostAsync(string returnUrl, bool consented)
+    public async Task<IActionResult> OnPostAsync(string returnUrl, bool consented, string[] scopes)
     {
         AuthorizationRequest? request =
             await _interaction.GetAuthorizationContextAsync(returnUrl, HttpContext.RequestAborted);
         if (request is null) return RedirectToPage("/Error");
 
+        IReadOnlyList<RequestedPermission> permissions = RequestedPermission.List(request.ValidatedResources, scopes);
+        string[] selectedScopes = RequestedPermission.SelectedScopes(permissions);
+        if (consented && selectedScopes.Length == 0)
+        {
+            ShowRequest(returnUrl, request, permissions);
+            ErrorMessage = "Choose at least one permission, or deny the request.";
+            return Page();
+        }
+
         ConsentResponse grantedConsent = consented
             ? new ConsentResponse
             {
                 RememberConsent = true,
-                ScopesValuesConsented = request.ValidatedResources.ParsedScopes.Select(s => s.RawValue).ToArray()
+                ScopesValuesConsented = selectedScopes
             }
             : new ConsentResponse { Error = InteractionError.AccessDenied };
 
@@ -57,7 +61,7 @@ public sealed class IndexModel(
                     User.GetSubjectId(),
                     request.Client.ClientId,
                     requestedScopes,
-                    grantedConsent.ScopesValuesConsented ?? [],
+                    selectedScopes,
                     grantedConsent.RememberConsent),
                 HttpContext.RequestAborted);
         else
@@ -68,5 +72,11 @@ public sealed class IndexModel(
         return Redirect(returnUrl);
     }
 
-    public record ScopeViewModel(string Value, string? DisplayName);
+    private void ShowRequest(
+        string returnUrl, AuthorizationRequest request, IReadOnlyList<RequestedPermission> permissions)
+    {
+        ReturnUrl = returnUrl;
+        ClientName = request.Client.ClientName ?? request.Client.ClientId;
+        Permissions = permissions;
+    }
 }

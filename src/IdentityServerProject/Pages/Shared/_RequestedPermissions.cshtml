@@ -1,0 +1,31 @@
+@using IdentityServerProject.Pages.Consent
+@model IReadOnlyList<RequestedPermission>
+
+@* Goes inside the form that has the Allow button. The page receives the choice as "scopes". *@
+<fieldset class="requested-permissions">
+    <legend>Choose what it can use:</legend>
+    @foreach (RequestedPermission permission in Model)
+    {
+        <label class="requested-permission">
+            <input type="checkbox" name="scopes" value="@permission.Scope" checked="@permission.IsSelected" disabled="@permission.IsRequired"/>
+            <span>
+                @if (permission.IsEmphasized)
+                {
+                    <strong>@permission.Name</strong>
+                }
+                else
+                {
+                    @permission.Name
+                }
+                @if (permission.IsRequired)
+                {
+                    <text> (required)</text>
+                }
+                @if (!string.IsNullOrEmpty(permission.Description))
+                {
+                    <small class="form-text">@permission.Description</small>
+                }
+            </span>
+        </label>
+    }
+</fieldset>
