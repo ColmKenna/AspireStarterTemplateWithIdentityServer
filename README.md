@@ -365,8 +365,8 @@ pwsh -File ./scripts/Create-MigrationBundles.ps1
 If you deploy the sample API, also run `./artifacts/migrations/ordering` with the `OrderingDb` connection string.
 
 <!-- samples:end -->
-- Build them on the same kind of system that will run them. For a Linux server, run the script on Linux, for example in CI.
-- On Windows, their names end in `.exe`.
+- They run on the kind of system that built them. To build them for another kind, name it, for example `-RuntimeIdentifier linux-x64`.
+- For Windows, their names end in `.exe`.
 - The machine that runs them needs the .NET 11 runtime.
 - Running them again is safe. Do so for each release, before you start the new version.
 

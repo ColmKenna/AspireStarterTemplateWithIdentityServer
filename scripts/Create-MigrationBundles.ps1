@@ -7,7 +7,9 @@ $ErrorActionPreference = "Stop"
 
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $identityProject = Join-Path $repositoryRoot "src/IdentityServerProject/IdentityServerProject.csproj"
-$resolvedOutputDir = [System.IO.Path]::GetFullPath((Join-Path $repositoryRoot $OutputDir))
+$resolvedOutputDir = [System.IO.Path]::GetFullPath($OutputDir, $repositoryRoot)
+
+$targetsWindows = if ([string]::IsNullOrWhiteSpace($RuntimeIdentifier)) { $IsWindows } else { $RuntimeIdentifier -like "win*" }
 
 New-Item -ItemType Directory -Path $resolvedOutputDir -Force | Out-Null
 
@@ -36,7 +38,7 @@ foreach ($project in $bundles.Project | Select-Object -Unique) {
 }
 
 foreach ($bundle in $bundles) {
-    $artifactName = if ($IsWindows) { "$($bundle.Name).exe" } else { $bundle.Name }
+    $artifactName = if ($targetsWindows) { "$($bundle.Name).exe" } else { $bundle.Name }
     $artifactPath = Join-Path $resolvedOutputDir $artifactName
     $arguments = @(
         "ef", "migrations", "bundle",
@@ -49,7 +51,9 @@ foreach ($bundle in $bundles) {
     )
 
     if (-not [string]::IsNullOrWhiteSpace($RuntimeIdentifier)) {
-        $arguments += @("--runtime", $RuntimeIdentifier)
+        # Not --runtime: that only changes the build the tool inspects, and the bundle is still
+        # made for this machine.
+        $arguments += @("--target-runtime", $RuntimeIdentifier)
     }
 
     Write-Host "Building $($bundle.Context) migration bundle: $artifactPath"
